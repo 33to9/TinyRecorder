@@ -252,5 +252,13 @@ struct CameraPopoverView: View {
                 }
             }
         }.padding(5)
+        // iPhones/iPads appear a moment after the first device list is opened (see
+        // SCContext.allowScreenCaptureDevices), and can be plugged in or removed meanwhile
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            devices = SCContext.getiDevice()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            devices = SCContext.getiDevice()
+        }
     }
 }

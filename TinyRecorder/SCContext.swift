@@ -7,6 +7,7 @@
 
 import AVFAudio
 import AVFoundation
+import CoreMediaIO
 import Foundation
 import ScreenCaptureKit
 import UserNotifications
@@ -1017,7 +1018,26 @@ class SCContext {
         return discoverySession.devices.filter({ !$0.localizedName.contains("CADefaultDeviceAggregate") })
     }
     
+    /// Set once the system has been asked to list iPhones/iPads as capture devices.
+    private static var screenCaptureDevicesAllowed = false
+
+    /// Asks the system to list connected iPhones/iPads as capture devices. Done on first use
+    /// instead of at launch, so an idle TinyRecorder leaves them alone (#7: video playback in
+    /// other apps paused now and then while TinyRecorder was open). The devices then show up
+    /// a moment later, announced by AVCaptureDeviceWasConnectedNotification.
+    static func allowScreenCaptureDevices() {
+        if screenCaptureDevicesAllowed { return }
+        screenCaptureDevicesAllowed = true
+        var allow: UInt32 = 1
+        var prop = CMIOObjectPropertyAddress(
+            mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyAllowScreenCaptureDevices),
+            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        CMIOObjectSetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &prop, 0, nil, UInt32(MemoryLayout<UInt32>.size), &allow)
+    }
+
     static func getiDevice() -> [AVCaptureDevice] {
+        allowScreenCaptureDevices()
         // `.externalUnknown` is deprecated since macOS 14 in favour of `.external`; query both
         // so connected iPhones/iPads are found whichever type the running macOS reports.
         var types: [AVCaptureDevice.DeviceType] = [.externalUnknown]
