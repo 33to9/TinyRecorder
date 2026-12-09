@@ -19,7 +19,7 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check for hardcoded non-English UI text
         # Each language must show only its own text: write UI strings in English and
@@ -169,7 +169,7 @@ jobs:
           shasum -a 256 TinyRecorder_v${VERSION}.dmg TinyRecorder_v${VERSION}_macOS.zip
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TinyRecorder-${{ env.VERSION }}
           path: |
@@ -179,7 +179,7 @@ jobs:
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: TinyRecorder ${{ env.VERSION }}
           body: |
@@ -220,7 +220,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Generate and commit appcast.xml
         env:
@@ -292,7 +292,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Update cask in homebrew-tap
         env:
