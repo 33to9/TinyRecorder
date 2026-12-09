@@ -472,8 +472,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         // NSPanel 默认在 App 失去焦点时隐藏；权限这一步需要切到系统设置，引导窗必须留在屏幕上
         panel.hidesOnDeactivate = false
         // 关闭窗口 = 跳过剩余步骤；但还没拿到录屏权限时，下次启动继续引导
-        var closeObserver: NSObjectProtocol?
-        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
+        if let old = onboardingCloseObserver { NotificationCenter.default.removeObserver(old) }
+        onboardingCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
             // Not when the app quits (e.g. the relaunch after granting the permission)
             if !onboardingFinishing && !Analytics.isQuitting {
                 let step = OnboardingView.Step(rawValue: ud.integer(forKey: onboardingStepKey)) ?? .permission
@@ -485,7 +485,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
                 // 引导结束后不留进度，以后从偏好设置重新打开时从头开始
                 ud.removeObject(forKey: onboardingStepKey)
             }
-            if let o = closeObserver { NotificationCenter.default.removeObserver(o) }
+            if let o = onboardingCloseObserver {
+                NotificationCenter.default.removeObserver(o)
+                onboardingCloseObserver = nil
+            }
         }
         panel.titlebarAppearsTransparent = true
         panel.isRestorable = false
@@ -824,6 +827,8 @@ var onboardingTitle: String { "Welcome to TinyRecorder".local }
 var onboardingIsReplay = false
 /// Set by "Start Recording", so closing the window then isn't reported as leaving the onboarding.
 var onboardingFinishing = false
+/// The onboarding window's willClose observer; it removes itself when the window closes (main thread).
+private var onboardingCloseObserver: NSObjectProtocol?
 
 /// First-run onboarding in one window: screen recording permission → microphone (optional)
 /// → default format → where to start recording. Granting the screen permission needs a
