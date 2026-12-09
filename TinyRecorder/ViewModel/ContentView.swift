@@ -287,6 +287,8 @@ struct SelectorView: View {
 
 /// Incremented for every countdown shown; a countdown only fires while it is still the latest.
 var countdownGeneration = 0
+/// The open picker window's willClose observer, which reports leaving the picker (main thread).
+private var pickerWindowCloseObserver: NSObjectProtocol?
 
 struct CountdownView: View {
     @State var countdownValue: Int = 00
@@ -465,10 +467,11 @@ extension AppDelegate {
         window.orderFrontRegardless()
         if let picker {
             let selectionID = Analytics.pickerOpened(picker)
-            var closeObserver: NSObjectProtocol?
-            closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            // One picker window at a time: the previous one's observer isn't needed any more
+            // (opening this picker already ended its session)
+            if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
+            pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
-                if let o = closeObserver { NotificationCenter.default.removeObserver(o) }
             }
         }
     }
