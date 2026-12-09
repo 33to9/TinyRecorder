@@ -377,16 +377,16 @@ class WindowSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
                         }
                     }
                     // Safety net: don't keep the view waiting forever for a silent stream.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                        if generation == self.setupGeneration && !self.isReady { self.isReady = true }
-                    }
+                    // (Waiting in this task rather than in a DispatchQueue closure, which
+                    // can't capture self here; nothing else in the task comes after it.)
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    if generation == self.setupGeneration && !self.isReady { self.isReady = true }
                 } else {
                     for w in windows {
                         self.addThumbnail(WindowThumbnail(image: NSImage.unknowScreen, window: w))
                     }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        if generation == self.setupGeneration { self.isReady = true }
-                    }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    if generation == self.setupGeneration { self.isReady = true }
                 }
             }
         }

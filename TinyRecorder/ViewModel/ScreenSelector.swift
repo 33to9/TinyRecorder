@@ -245,7 +245,7 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
                     }
                     // A newer refresh started meanwhile: abandon this one.
                     if generation != self.setupGeneration {
-                        stream.stopCapture(completionHandler: nil)
+                        try? await stream.stopCapture()
                         return
                     }
                 }
