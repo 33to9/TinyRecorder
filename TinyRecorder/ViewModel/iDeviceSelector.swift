@@ -56,8 +56,12 @@ struct iDevicePopoverView: View {
                 ForEach(devices.indices, id: \.self) { index in
                     Button(action: {
                         let device = devices[index], mute = mute, preset = preset
+                        // Picking a device is the request; before the camera permission check
+                        let id = Analytics.recordingRequested(.idevice, picker: "device")
                         closePopover()
-                        SCContext.withCameraAccess {
+                        SCContext.withCameraAccess(denied: {
+                            Analytics.recordingBlocked(reason: "cameraPermission", step: "permission", type: .idevice, id: id)
+                        }) {
                             closeAllWindow()
                             DispatchQueue.global().async {
                                 AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset)
@@ -113,6 +117,9 @@ struct iDevicePopoverView: View {
                     .padding(.bottom, 1)
             }
         }.padding(5)
+        .onAppear { Analytics.pickerOpened("device") }
+        // Closed without picking a device (after picking one the session has already ended)
+        .onDisappear { Analytics.pickerClosed("device") }
         // Keep the list current when a device is plugged in or removed while the popover is open.
         // Notification names as strings: their Swift spellings differ between SDK versions.
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in

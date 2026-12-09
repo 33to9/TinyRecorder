@@ -42,6 +42,7 @@ struct AppSelector: View {
                                                 Button(action: {
                                                     if !selected.contains(item) {
                                                         selected.append(item)
+                                                        Analytics.pickerTargetSelected("application")
                                                     } else {
                                                         selected.removeAll{ $0 == item }
                                                     }
@@ -161,6 +162,8 @@ struct AppSelector: View {
     }
     
     func startRecording() {
+        // Before closing the picker, so its session ends as started rather than closed
+        Analytics.recordingRequested(.application, picker: "application")
         closeAllWindow()
         appDelegate.createCountdownPanel(screen: display) {
             SCContext.autoStop = autoStop

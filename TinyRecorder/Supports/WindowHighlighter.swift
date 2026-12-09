@@ -88,6 +88,8 @@ struct HighlightMask: View {
                 .frame(width: 640, height: 90)
                 .padding(.horizontal, 40)
                 .onDisappear {
+                    // The sheet's Cancel button (after Start the session has already ended)
+                    Analytics.pickerClosed(WindowHighlighter.shared.pickerKind)
                     if let mask = WindowHighlighter.shared.mask {
                         mask.close()
                     }
@@ -99,6 +101,7 @@ struct HighlightMask: View {
                     display = d
                     window = w
                     WindowHighlighter.shared.stopMouseMonitor()
+                    Analytics.pickerTargetSelected(WindowHighlighter.shared.pickerKind)
                     showSheet = true
                     return
                 }
@@ -108,16 +111,25 @@ struct HighlightMask: View {
     }
     
     func startRecording() {
+        let mode = WindowHighlighter.shared.Mode
+        // Before closing the sheet, so the picker session ends as started rather than closed
+        Analytics.recordingRequested(mode == 2 ? .screenarea : .window, picker: WindowHighlighter.shared.pickerKind)
         closeAllWindow()
-        switch WindowHighlighter.shared.Mode {
+        switch mode {
         case 2:
             var dashWindow = NSWindow()
-            guard let screen = display, let nsScreen = display?.nsScreen, var area = window?.frame else { return }
+            guard let screen = display, let nsScreen = display?.nsScreen, var area = window?.frame else {
+                Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
+                return
+            }
             area = CGRectTransform(cgRect: area)
             // 窗口跨屏或部分在屏幕外时，只录它在这块屏幕上的部分（超出显示器的区域无法录制）
             let local = NSRect(x: area.origin.x - nsScreen.frame.minX, y: area.origin.y - nsScreen.frame.minY, width: area.width, height: area.height)
                 .intersection(NSRect(origin: .zero, size: nsScreen.frame.size))
-            guard !local.isNull, local.width >= 2, local.height >= 2 else { return }
+            guard !local.isNull, local.width >= 2, local.height >= 2 else {
+                Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
+                return
+            }
             SCContext.screenArea = local
             area = NSRect(x: local.origin.x + nsScreen.frame.minX, y: local.origin.y + nsScreen.frame.minY, width: local.width, height: local.height)
             let frame = NSRect(x: Int(area.origin.x - 3),
@@ -142,6 +154,8 @@ struct HighlightMask: View {
                     SCContext.autoStop = autoStop
                     appDelegate.prepRecord(type: "window" , screens: d, windows: [w], applications: nil)
                 }
+            } else {
+                Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable")
             }
         }
     }
@@ -155,10 +169,13 @@ class WindowHighlighter {
     var targetWindowID: Int?
     var mask: EscPanel?
     var Mode: Int = 1
+    /// Picker name in the statistics: click a window to record it (mode 1) or its area (mode 2).
+    var pickerKind: String { Mode == 2 ? "windowArea" : "windowClick" }
     
     func registerMouseMonitor(mode: Int = 1) {
         closeAllWindow()
         Mode = mode
+        Analytics.pickerOpened(pickerKind)
         DispatchQueue.main.async {
             var message = ""
             var id = ""
@@ -200,6 +217,7 @@ class WindowHighlighter {
         if keyMonitorL == nil {
             keyMonitorL = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
                 if event.keyCode == 53 && !event.isARepeat {
+                    Analytics.pickerClosed(self.pickerKind)
                     self.mask?.close()
                     self.stopMouseMonitor()
                     return nil
@@ -334,6 +352,7 @@ class WindowHighlighter {
 
 class EscPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) {
+        Analytics.pickerClosed(WindowHighlighter.shared.pickerKind)
         self.close()
         WindowHighlighter.shared.stopMouseMonitor()
     }

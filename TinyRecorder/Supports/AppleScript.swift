@@ -32,6 +32,7 @@ extension NSScriptCommand {
     /// once the panel is hidden. Returns true if there was one.
     func cancelPendingCountdown() -> Bool {
         guard countdownPanel.isVisible else { return false }
+        Analytics.recordingCancelled(step: "countdown", reason: "script")
         // Same as the countdown's Cancel button: also drop the area frame of an area recording.
         for w in NSApp.windows.filter({
             $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local
@@ -40,19 +41,27 @@ extension NSScriptCommand {
     }
 
     /// Common precondition for the recording commands. Returns an error message if the
-    /// command can't run now, nil otherwise.
-    func scriptRecordingPrecondition() -> String? {
+    /// command can't run now, nil otherwise. `request`: the command records right away (not
+    /// through a picker), so it is a recording request (statistics).
+    func scriptRecordingPrecondition(request: StreamType? = nil) -> String? {
         // streamType 覆盖 iPhone/iPad 录制（没有 SCStream）和正在启动中的录制
         if SCContext.streamType != nil { return "Already recording!".local }
         // A recording is counting down and about to start; a second one would race it.
         if countdownPanel.isVisible { return "Already recording!".local }
+        // The tinyrecorder command passes the hidden client "cli" parameter; only that value
+        // is recognised, so a script can't put arbitrary text into the statistics.
+        let source = scriptArgs["client"] as? String == "cli" ? "cli" : "script"
+        if let request {
+            Analytics.recordingSource = source
+            Analytics.recordingRequested(request)
+        }
         if !CGPreflightScreenCaptureAccess() {
+            if request != nil { Analytics.recordingBlocked(reason: "screenPermission", step: "permission", type: request) }
             DispatchQueue.main.async { AppDelegate.shared.showScreenPermissionGuide() }
             return "Screen Recording Permission".local
         }
-        // The tinyrecorder command passes the hidden client "cli" parameter; only that value
-        // is recognised, so a script can't put arbitrary text into the statistics.
-        Analytics.recordingSource = scriptArgs["client"] as? String == "cli" ? "cli" : "script"
+        // For the picker the command opens
+        if request == nil { Analytics.recordingSource = source }
         return nil
     }
 
@@ -71,19 +80,24 @@ extension NSScriptCommand {
     /// countdown, the recording or a selector window is on its way. Errors go back to the
     /// script instead of an alert, so a script (or an AI agent driving it) never waits on a
     /// dialog nobody sees.
-    func runRecordingCommand(_ start: @escaping () -> String?) -> Any? {
-        if let error = scriptRecordingPrecondition() { return scriptFail(error) }
+    func runRecordingCommand(request: StreamType? = nil, _ start: @escaping () -> String?) -> Any? {
+        if let error = scriptRecordingPrecondition(request: request) { return scriptFail(error) }
         suspendExecution()
         SCContext.refreshAvailableContent { ok in
             DispatchQueue.main.async {
                 guard ok else {
+                    if request != nil { Analytics.startFailed(step: "content", type: request, error: SCContext.lastContentError) }
                     Analytics.recordingSource = nil
                     self.resume(error: "Couldn't read the screens and windows. Check the Screen Recording permission.")
                     return
                 }
                 let error = start()
                 // Nothing will start, so don't let this command's source tag the next recording.
-                if error != nil { Analytics.recordingSource = nil }
+                if error != nil {
+                    // The arguments don't fit (no such window, invalid output path…)
+                    if request != nil { Analytics.recordingBlocked(reason: "invalidRequest", step: "request", type: request) }
+                    Analytics.recordingSource = nil
+                }
                 self.resume(error: error)
             }
         }
@@ -230,7 +244,7 @@ enum ScriptTargets {
 class selectScreen: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let index = scriptArgs["index"] as? Int
-        return runRecordingCommand {
+        return runRecordingCommand(request: index != nil ? .screen : nil) {
             closeAllWindow()
             guard let index else {
                 AppDelegate.shared.createNewWindow(view: ScreenSelector(), title: "Screen Selector".local)
@@ -257,7 +271,7 @@ class selectArea: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let rectText = scriptArgs["rect"] as? String
         let displayNumber = scriptArgs["display"] as? Int
-        return runRecordingCommand {
+        return runRecordingCommand(request: rectText != nil ? .screenarea : nil) {
             closeAllWindow()
             guard let rectText else {
                 if displayNumber != nil || self.scriptArgs["output"] != nil {
@@ -302,7 +316,7 @@ class selectArea: NSScriptCommand {
 class selectApps: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let name = scriptArgs["name"] as? String
-        return runRecordingCommand {
+        return runRecordingCommand(request: name != nil ? .application : nil) {
             closeAllWindow()
             guard let name else {
                 AppDelegate.shared.createNewWindow(view: AppSelector(), title: "App Selector".local)
@@ -343,7 +357,7 @@ class selectWindows: NSScriptCommand {
         let title = scriptArgs["title"] as? String
         let appName = scriptArgs["app"] as? String
         let windowID = scriptArgs["id"] as? Int
-        return runRecordingCommand {
+        return runRecordingCommand(request: title != nil || windowID != nil ? .window : nil) {
             closeAllWindow()
             guard title != nil || windowID != nil else {
                 AppDelegate.shared.createNewWindow(view: WinSelector(), title: "Window Selector".local)
@@ -373,7 +387,7 @@ class selectWindows: NSScriptCommand {
 class recordAudio: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let mic = scriptArgs["mic"] as? Bool
-        return runRecordingCommand {
+        return runRecordingCommand(request: .systemaudio) {
             let m = UserDefaults.standard.bool(forKey: "recordMic")
             let output = self.scriptRecordingOutput(audio: true, mic: mic ?? m)
             if let error = output.error { return error }
@@ -398,7 +412,7 @@ class stopRecordingCommand: NSScriptCommand {
             return cancelPendingCountdown() ? nil : scriptFail("Not recording.")
         }
         guard scriptArgs["wait"] as? Bool == true else {
-            DispatchQueue.main.async { stopActiveRecording() }
+            DispatchQueue.main.async { stopActiveRecording(reason: "script") }
             return nil
         }
         // "with waiting until saved": answer with the saved file once it's written (and mixed
@@ -410,7 +424,7 @@ class stopRecordingCommand: NSScriptCommand {
         SCContext.whenSaved(recordingID: id) { file, error in
             self.resume(error: error, result: file?.path)
         }
-        DispatchQueue.main.async { stopActiveRecording() }
+        DispatchQueue.main.async { stopActiveRecording(reason: "script") }
         return nil
     }
 }

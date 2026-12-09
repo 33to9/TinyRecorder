@@ -216,7 +216,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         // Stop here instead of only in applicationWillTerminate: with "Record Microphone to Main
         // Track" the audio is mixed asynchronously after stopping, and exiting before it ends
         // leaves the temporary "X.mp4.mp4.mp4" file behind. Wait for the mix (at most 60 s).
-        stopActiveRecording()
+        Analytics.appWillQuit(countdownVisible: countdownPanel.isVisible)
+        stopActiveRecording(reason: "appQuit")
         guard SCContext.pendingMixes > 0 else { return .terminateNow }
         var replied = false
         let reply = {
@@ -230,8 +231,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
-        if SCContext.streamType == .idevice { AVOutputClass.shared.stopRecording() }
-        else if SCContext.stream != nil { SCContext.stopRecording() }
+        stopActiveRecording(reason: "appQuit")
+        Analytics.appWillTerminate()
     }
     
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -370,20 +371,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         KeyboardShortcuts.onKeyDown(for: .startWithAudio) {
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
             if SCContext.streamType != nil { stopActiveRecording(); return }
-            AppDelegate.shared.withFreshScreenContent {
-                if SCContext.streamType != nil { return }
+            // The key press is the request, before the permission check
+            Analytics.recordingSource = "hotkey"
+            Analytics.recordingRequested(.systemaudio)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError) }) {
+                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
                 closeAllWindow()
-                Analytics.recordingSource = "hotkey"
                 AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
             }
         }
         KeyboardShortcuts.onKeyDown(for: .startWithScreen) {
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
             if SCContext.streamType != nil { stopActiveRecording(); return }
-            AppDelegate.shared.withFreshScreenContent {
-                if SCContext.streamType != nil { return }
+            Analytics.recordingSource = "hotkey"
+            Analytics.recordingRequested(.screen)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError) }) {
+                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
                 closeAllWindow()
-                Analytics.recordingSource = "hotkey"
                 AppDelegate.shared.prepRecord(type: "display", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
             }
         }
@@ -401,12 +405,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
             if SCContext.streamType != nil { stopActiveRecording(); return }
             let frontmostApp = NSWorkspace.shared.frontmostApplication
-            AppDelegate.shared.withFreshScreenContent {
-                if SCContext.streamType != nil { return }
+            Analytics.recordingSource = "hotkey"
+            Analytics.recordingRequested(.window)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .window, error: SCContext.lastContentError) }) {
+                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
                 closeAllWindow()
-                Analytics.recordingSource = "hotkey"
-                guard let pid = frontmostApp?.processIdentifier else { return }
-                guard let scWindow = SCContext.getWindows().first(where: { $0.owningApplication?.processID == pid && $0.title != "" && $0.isOnScreen }) else { return }
+                // The frontmost app has no window that can be recorded
+                guard let pid = frontmostApp?.processIdentifier,
+                      let scWindow = SCContext.getWindows().first(where: { $0.owningApplication?.processID == pid && $0.title != "" && $0.isOnScreen }) else {
+                    Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable")
+                    return
+                }
                 AppDelegate.shared.prepRecord(type: "window", screens: SCContext.getSCDisplayWithMouse(), windows: [scWindow], applications: nil, fastStart: true)
             }
         }
@@ -416,6 +425,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         closeAllWindow()
         DispatchQueue.global(qos: .utility).async { SCContext.recoverLeftoverMixFiles() }
+        // After checkDuplicateInstance's retries, so an instance still quitting is done
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { Analytics.reportPreviousRun() }
         // Remember where the main toolbar was dragged to (#159)
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: nil, queue: .main) { note in
             guard let w = note.object as? NSWindow, w is EscPanel, w.title == "TinyRecorder".local, w.isVisible else { return }
@@ -463,7 +474,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         // 关闭窗口 = 跳过剩余步骤；但还没拿到录屏权限时，下次启动继续引导
         var closeObserver: NSObjectProtocol?
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { _ in
-            if !onboardingFinishing {
+            // Not when the app quits (e.g. the relaunch after granting the permission)
+            if !onboardingFinishing && !Analytics.isQuitting {
                 let step = OnboardingView.Step(rawValue: ud.integer(forKey: onboardingStepKey)) ?? .permission
                 Analytics.onboardingClosed(atStep: step.analyticsName, replay: onboardingIsReplay)
             }
@@ -496,13 +508,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
 
     /// Runs `action` on the main queue with freshly updated shareable content.
     /// Without screen recording permission the permission guide is shown instead.
-    func withFreshScreenContent(_ action: @escaping () -> Void) {
+    /// `onFailure` runs on the main queue when it can't: with "permission" (no permission)
+    /// or "content" (the content can't be read; see SCContext.lastContentError).
+    func withFreshScreenContent(onFailure: ((_ step: String) -> Void)? = nil, _ action: @escaping () -> Void) {
         guard CGPreflightScreenCaptureAccess() else {
             showScreenPermissionGuide()
+            onFailure?("permission")
             return
         }
-        SCContext.updateAvailableContent {
-            DispatchQueue.main.async { action() }
+        SCContext.refreshAvailableContent { ok in
+            DispatchQueue.main.async { if ok { action() } else { onFailure?("content") } }
         }
     }
 
@@ -1219,11 +1234,11 @@ func relaunchApp() {
 let mainPanelOriginKey = "mainPanelOrigin"
 
 /// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad).
-/// Does nothing while a recording is still starting up.
-func stopActiveRecording() {
+/// Does nothing while a recording is still starting up. `reason`: see Analytics.recordingFinished.
+func stopActiveRecording(reason: String = "user") {
     // iPhone/iPad 录制走 AVCaptureSession，没有 SCStream，要单独停止
-    if SCContext.streamType == .idevice { AVOutputClass.shared.stopRecording() }
-    else if SCContext.stream != nil { SCContext.stopRecording() }
+    if SCContext.streamType == .idevice { AVOutputClass.shared.stopRecording(reason: reason) }
+    else if SCContext.stream != nil { SCContext.stopRecording(reason: reason) }
 }
 
 func closeMainWindow() {

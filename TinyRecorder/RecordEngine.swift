@@ -16,17 +16,20 @@ import AECAudioStream
 /// 录制启动/运行时的错误（用于中止录制并提示用户）
 struct RecordingError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    /// Short untranslated name sent with the statistics instead of the message.
+    let code: String?
+    init(_ message: String, code: String? = nil) { self.message = message; self.code = code }
     var errorDescription: String? { return message }
 }
 
 extension AppDelegate {
     /// 中止一次尚未成功开始（或启动失败）的录制：清理资源、重置状态并提示用户。可在任意线程调用。
-    func abortRecording(reason: String) {
+    /// `step`, `error` and `analyticsReason` only go to the statistics (see Analytics.startFailed).
+    func abortRecording(reason: String, step: String = "capture", error: Error? = nil, analyticsReason: String? = nil) {
         print("Recording aborted: \(reason)")
         SCContext.recOutputBase = nil
         SCContext.recQuiet = false
-        Analytics.recordingFailed(stage: "start", type: SCContext.streamType, error: nil)
+        Analytics.startFailed(step: step, type: SCContext.streamType, error: error, reason: analyticsReason)
         Analytics.recordingID = nil
         SCContext.streamQueue.sync { SCContext.isStopping = true }
         SCContext.stopMicCapture()
@@ -64,8 +67,13 @@ extension AppDelegate {
         case "application": SCContext.streamType = .application
         case "area": SCContext.streamType = .screenarea
         case "audio":   SCContext.streamType = .systemaudio
-            default: return // if we don't even know what to record I don't think we should even try
+            default:
+                Analytics.startFailed(step: "request", type: nil, reason: "unknownType")
+                return // if we don't even know what to record I don't think we should even try
         }
+        // The attempt this start belongs to (asked for by a Start button, hotkey or script)
+        let requestedType = SCContext.streamType
+        Analytics.beginStart(requestedType)
         // 重置上一次录制遗留的状态，并对本次录制相关设置做快照（停止时使用快照而不是当前设置）
         SCContext.resetForNewRecording()
         SCContext.recMic = recordMic
@@ -80,6 +88,7 @@ extension AppDelegate {
         if fd.fileExists(atPath: outputPath, isDirectory: &isDirectory) {
             if !isDirectory.boolValue {
                 SCContext.streamType = nil
+                Analytics.startFailed(step: "output", type: requestedType, reason: "outputPathIsFile")
                 _ = createAlert(title: "Failed to Record".local, message: "The output path is a file instead of a folder!".local, button1: "OK").runModal()
                 return
             }
@@ -88,6 +97,7 @@ extension AppDelegate {
                 try fd.createDirectory(atPath: outputPath, withIntermediateDirectories: true, attributes: nil)
             } catch {
                 SCContext.streamType = nil
+                Analytics.startFailed(step: "output", type: requestedType, error: error, reason: "outputFolder")
                 _ = createAlert(title: "Failed to Record".local, message: "Unable to create output folder!".local, button1: "OK").runModal()
                 return
             }
@@ -95,23 +105,37 @@ extension AppDelegate {
         
         // file preparation
         guard let content = SCContext.availableContent else {
-            abortRecording(reason: "Unable to get the list of shareable content. Please check the screen recording permission.")
+            abortRecording(reason: "Unable to get the list of shareable content. Please check the screen recording permission.", step: "content", analyticsReason: "noShareableContent")
             return
         }
+        // No display / window / app given: nothing to record (e.g. the pointer is on a display
+        // missing from the shareable content)
         if let screens = screens {
             SCContext.screen = content.displays.first(where: { $0 == screens })
-        } else { SCContext.streamType = nil; return }
+        } else {
+            SCContext.streamType = nil
+            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            return
+        }
         
         if let windows = windows {
             SCContext.window = content.windows.filter({ windows.contains($0) })
-        } else { if SCContext.streamType == .window { SCContext.streamType = nil; return } }
+        } else if SCContext.streamType == .window {
+            SCContext.streamType = nil
+            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            return
+        }
         
         if let applications = applications {
             SCContext.application = content.applications.filter({ applications.contains($0) })
-        } else { if SCContext.streamType == .application { SCContext.streamType = nil; return } }
+        } else if SCContext.streamType == .application {
+            SCContext.streamType = nil
+            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            return
+        }
         
         guard let screen = SCContext.screen ?? SCContext.getSCDisplayWithMouse() else {
-            abortRecording(reason: "Unable to find the display to record.")
+            abortRecording(reason: "Unable to find the display to record.", step: "content", analyticsReason: "targetUnavailable")
             return
         }
         let qrSelf = SCContext.getSelf()
@@ -145,7 +169,7 @@ extension AppDelegate {
         if SCContext.streamType == .window || SCContext.streamType == .windows {
             if var includ = SCContext.window {
                 if includ.isEmpty {
-                    abortRecording(reason: "The selected window is no longer available.")
+                    abortRecording(reason: "The selected window is no longer available.", step: "content", analyticsReason: "targetUnavailable")
                     return
                 }
                 if includ.count > 1 {
@@ -219,18 +243,20 @@ extension AppDelegate {
             do {
                 try prepareAudioRecording()
             } catch {
-                abortRecording(reason: error.localizedDescription)
+                abortRecording(reason: error.localizedDescription, step: "output", error: error)
                 return
             }
         }
         guard let filter = SCContext.filter else {
-            abortRecording(reason: "Unable to create the capture filter.")
+            abortRecording(reason: "Unable to create the capture filter.", step: "content", analyticsReason: "noFilter")
             return
         }
         Task { await record(filter: filter, fastStart: fastStart) }
     }
 
     func record(filter: SCContentFilter, fastStart: Bool = true) async {
+        // The attempt prepRecord() started, so a late start can't be taken for another one
+        let attemptID = Analytics.pendingRequestID
         let audioOnly = SCContext.streamType == .systemaudio
         
         let conf: SCStreamConfiguration
@@ -258,7 +284,7 @@ extension AppDelegate {
             } else {
                 guard let display = SCContext.screen ?? SCContext.getSCDisplayWithMouse(),
                       let pointPixelScaleOld = display.nsScreen?.backingScaleFactor else {
-                    abortRecording(reason: "Unable to find the display to record.")
+                    abortRecording(reason: "Unable to find the display to record.", step: "content", analyticsReason: "targetUnavailable")
                     return
                 }
                 if SCContext.streamType == .application || SCContext.streamType == .windows || SCContext.streamType == .screen {
@@ -268,7 +294,7 @@ extension AppDelegate {
                 }
                 if SCContext.streamType == .window {
                     guard let frame = SCContext.window?.first?.frame else {
-                        abortRecording(reason: "The selected window is no longer available.")
+                        abortRecording(reason: "The selected window is no longer available.", step: "content", analyticsReason: "targetUnavailable")
                         return
                     }
                     conf.width = Int(frame.width)
@@ -276,7 +302,7 @@ extension AppDelegate {
                 }
                 if SCContext.streamType == .screenarea {
                     guard let frame = SCContext.screenArea else {
-                        abortRecording(reason: "Unable to get the selected area.")
+                        abortRecording(reason: "Unable to get the selected area.", step: "content", analyticsReason: "targetUnavailable")
                         return
                     }
                     conf.width = Int(frame.width)
@@ -348,7 +374,7 @@ extension AppDelegate {
         if SCContext.streamType == .screenarea {
             if let nsRect = SCContext.screenArea {
                 guard let areaDisplay = SCContext.screen ?? SCContext.getSCDisplayWithMouse() else {
-                    abortRecording(reason: "Unable to find the display to record.")
+                    abortRecording(reason: "Unable to find the display to record.", step: "content", analyticsReason: "targetUnavailable")
                     return
                 }
                 let newY = areaDisplay.frame.height - nsRect.size.height - nsRect.origin.y
@@ -358,7 +384,7 @@ extension AppDelegate {
                     conf.height = Int(conf.sourceRect.height) * (highRes == 2 ? Int(filter.pointPixelScale) : 1)
                 } else {
                     guard let pointPixelScaleOld = areaDisplay.nsScreen?.backingScaleFactor else {
-                        abortRecording(reason: "Unable to find the display to record.")
+                        abortRecording(reason: "Unable to find the display to record.", step: "content", analyticsReason: "targetUnavailable")
                         return
                     }
                     conf.width = Int(conf.sourceRect.width) * (highRes == 2 ? Int(pointPixelScaleOld) : 1)
@@ -410,20 +436,28 @@ extension AppDelegate {
         SCContext.streamQueue.sync { SCContext.activeStream = ObjectIdentifier(stream) }
         // 先申请防睡眠：失败中止 / 停止时都会无条件调用 allowSleep()，不会泄漏
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
+        // Which part of the start-up failed, for the statistics
+        var step = "capture"
         do {
             // 所有回调使用同一个串行队列，避免与停止流程竞争
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: SCContext.streamQueue)
             if #available(macOS 13, *) { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: SCContext.streamQueue) }
             if !audioOnly {
+                step = "output"
                 try initVideo(conf: conf)
             } else {
                 //SCContext.startTime = Date.now
-                if SCContext.recMic { try startMicRecording() }
             }
+            // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
+            if SCContext.recMic {
+                step = "microphone"
+                try startMicRecording()
+            }
+            step = "capture"
             try await stream.startCapture()
         } catch {
             print("capture failed: \(error)")
-            abortRecording(reason: error.localizedDescription)
+            abortRecording(reason: error.localizedDescription, step: step, error: error)
             return
         }
         // 启动期间用户可能已经停止了录制
@@ -436,7 +470,7 @@ extension AppDelegate {
         }
         if !audioOnly { registerGlobalMouseMonitor() }
         HiddenAppsWatcher.start(stream: stream, filter: filter)
-        Analytics.recordingStarted(SCContext.streamType)
+        Analytics.recordingStarted(SCContext.streamType, id: attemptID)
         DispatchQueue.main.async { updateStatusBar() }
     }
 
@@ -471,10 +505,10 @@ extension AppDelegate {
                 let writer = try AVAssetWriter(outputURL: SCContext.filePath2.url, fileType: fileType)
                 let micInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: settings)
                 micInput.expectsMediaDataInRealTime = true
-                guard writer.canAdd(micInput) else { throw RecordingError("Unable to add the microphone track to the recording.") }
+                guard writer.canAdd(micInput) else { throw RecordingError("Unable to add the microphone track to the recording.", code: "micTrack") }
                 writer.add(micInput)
                 guard writer.startWriting() else {
-                    throw writer.error ?? RecordingError("Unable to start writing the microphone track.")
+                    throw writer.error ?? RecordingError("Unable to start writing the microphone track.", code: "micWriterStart")
                 }
                 SCContext.micInput = micInput
                 SCContext.vW = writer
@@ -747,7 +781,7 @@ extension AppDelegate {
             default: assertionFailure("loaded unknown video format".local)
         }
 
-        guard let videoFileType = fileType else { throw RecordingError("Unknown video format: \(fileEnding)") }
+        guard let videoFileType = fileType else { throw RecordingError("Unknown video format: \(fileEnding)", code: "videoFormat") }
         if SCContext.recRemuxAudio && SCContext.recMic && SCContext.recWinSound {
             SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding).\(fileEnding).\(fileEnding)"
         } else {
@@ -809,7 +843,7 @@ extension AppDelegate {
         
         let videoInput = AVAssetWriterInput(mediaType: AVMediaType.video, outputSettings: videoSettings)
         videoInput.expectsMediaDataInRealTime = true
-        guard writer.canAdd(videoInput) else { throw RecordingError("Unable to add the video track with the current encoder settings.") }
+        guard writer.canAdd(videoInput) else { throw RecordingError("Unable to add the video track with the current encoder settings.", code: "videoTrack") }
         writer.add(videoInput)
         SCContext.vwInput = videoInput
 
@@ -832,10 +866,9 @@ extension AppDelegate {
             SCContext.micInput = micInput
         }
         guard writer.startWriting() else {
-            throw writer.error ?? RecordingError("Unable to start writing the video file.")
+            throw writer.error ?? RecordingError("Unable to start writing the video file.", code: "videoWriterStart")
         }
-        // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
-        if SCContext.recMic { try startMicRecording() }
+        // The microphone is started by record() right after this
     }
     
     func startMicRecording() throws {
@@ -858,7 +891,7 @@ extension AppDelegate {
             }
         } else {
             guard AudioRecorder.shared.setupAudioCapture() else {
-                throw RecordingError("Unable to access the selected microphone.")
+                throw RecordingError("Unable to access the selected microphone.", code: "micDevice")
             }
             AudioRecorder.shared.start()
         }
@@ -1062,13 +1095,14 @@ extension AppDelegate {
             // Stopping from the system's screen sharing indicator is the user's own choice;
             // anything else (sleep, lock, display change, -3821 ...) used to end the recording
             // with only "Recording Completed", so say why it stopped (#222 #142 #290).
-            if (error as NSError).code != SCStreamError.Code.userStopped.rawValue {
+            let fromIndicator = (error as NSError).code == SCStreamError.Code.userStopped.rawValue
+            if !fromIndicator {
                 SCContext.showNotification(title: "Recording Stopped by macOS".local,
                                            body: String(format: "Reason: %@\nWhat was recorded until then has been saved.".local, error.localizedDescription),
                                            id: "quickrecorder.error.\(UUID().uuidString)")
             }
             SCContext.stream = nil
-            SCContext.stopRecording()
+            SCContext.stopRecording(reason: fromIndicator ? "systemIndicator" : "system", error: fromIndicator ? nil : error)
         }
     }
 }

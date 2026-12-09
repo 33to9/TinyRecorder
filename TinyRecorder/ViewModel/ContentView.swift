@@ -46,11 +46,15 @@ struct ContentView: View {
                     if #available(macOS 13, *) {
                         ZStack(alignment: Alignment(horizontal: .center, vertical: .bottom)) {
                             Button(action: {
+                                // No picker: the click is the request
+                                Analytics.recordingRequested(.systemaudio)
                                 if let display = SCContext.getSCDisplayWithMouse() {
                                     closeMainWindow()
                                     appDelegate.createCountdownPanel(screen: display) {
                                         AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil)
                                     }
+                                } else {
+                                    Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable")
                                 }
                             }, label: {
                                 SelectorView(title: "System Audio".local, symbol: "waveform").cornerRadius(8)
@@ -288,6 +292,8 @@ struct CountdownView: View {
     @State var countdownValue: Int = 00
     @State private var timer: Timer?
     var generation: Int = 0
+    /// The recording attempt this countdown starts (statistics).
+    var attemptID: String?
     var atEnd: () -> Void
 
     var body: some View {
@@ -299,6 +305,7 @@ struct CountdownView: View {
                 .offset(y: -10)
             Button(action: {
                 timer?.invalidate()
+                Analytics.recordingCancelled(step: "countdown", reason: "user", id: attemptID)
                 for w in NSApp.windows.filter({
                     $0.title == "Countdown Panel".local ||
                     $0.title == "Area Overlayer".local
@@ -321,6 +328,9 @@ struct CountdownView: View {
                 // 或者已经有录制在进行：取消，不再自动开始录制
                 if generation != countdownGeneration || !countdownPanel.isVisible || SCContext.streamType != nil {
                     timer.invalidate()
+                    // Does nothing if the Cancel button or a script already reported it
+                    let replaced = generation != countdownGeneration || SCContext.streamType != nil
+                    Analytics.recordingCancelled(step: "countdown", reason: replaced ? "superseded" : "closed", id: attemptID)
                     return
                 }
                 if countdownValue > 1 {
@@ -344,6 +354,7 @@ extension AppDelegate {
         stopAreaSelectorScreenMonitor()
         showAreaSelector(size: size)
         var currentDisplay = SCContext.getSCDisplayWithMouse()
+        if currentDisplay != nil { Analytics.pickerOpened("area") }
         areaSelectorScreenMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .rightMouseDown, .leftMouseDown, .otherMouseDown]) { _ in
             let display = SCContext.getSCDisplayWithMouse()
             if display != currentDisplay {
@@ -367,6 +378,8 @@ extension AppDelegate {
 
     /// Closes every area selector window and removes the monitors that belong to it.
     func closeAreaSelection() {
+        // Left without starting (after Start the session has already ended)
+        Analytics.pickerClosed("area")
         for w in NSApp.windows.filter({ $0.isVisible && ($0.title == "Area Selector".local || $0.title == "Start Recording".local) }) { w.close() }
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
@@ -406,7 +419,10 @@ extension AppDelegate {
     
     /// `seconds` overrides the Delay Before Recording setting (a script's --no-countdown).
     func createCountdownPanel(screen: SCDisplay, seconds: Int? = nil, action: @escaping () -> Void) {
-        guard let screen = screen.nsScreen else { return }
+        guard let screen = screen.nsScreen else {
+            Analytics.startFailed(step: "content", type: nil, reason: "targetUnavailable")
+            return
+        }
         let countdown = seconds ?? ud.integer(forKey: "countdown")
         if countdown == 0 {
             action()
@@ -415,7 +431,9 @@ extension AppDelegate {
             let wY = (screen.frame.height - 120) / 2 + screen.frame.minY
             let frame =  NSRect(x: wX, y: wY, width: 120, height: 120)
             countdownGeneration += 1
-            let contentView = NSHostingView(rootView: CountdownView(countdownValue: countdown, generation: countdownGeneration, atEnd: action))
+            Analytics.countdownShown()
+            let contentView = NSHostingView(rootView: CountdownView(countdownValue: countdown, generation: countdownGeneration,
+                                                                    attemptID: Analytics.pendingRequestID, atEnd: action))
             contentView.frame = frame
             countdownPanel.contentView = contentView
             countdownPanel.setFrame(frame, display: true)
@@ -426,6 +444,10 @@ extension AppDelegate {
     func createNewWindow(view: some View, title: String, random: Bool = false, only: Bool = true) {
         guard let screen = SCContext.getScreenWithMouse() else { return }
         if only { closeAllWindow() }
+        // The recording pickers (statistics)
+        let picker: String? = title == "Screen Selector".local ? "screen"
+            : title == "App Selector".local ? "application"
+            : title == "Window Selector".local ? "window" : nil
         var seed = 0.0
         if random { seed = CGFloat(Int(arc4random_uniform(401)) - 200) }
         let wX = (screen.frame.width - 780) / 2 + seed + screen.frame.minX
@@ -441,6 +463,14 @@ extension AppDelegate {
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(self)
         window.orderFrontRegardless()
+        if let picker {
+            let selectionID = Analytics.pickerOpened(picker)
+            var closeObserver: NSObjectProtocol?
+            closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                Analytics.pickerClosed(picker, selectionID: selectionID)
+                if let o = closeObserver { NotificationCenter.default.removeObserver(o) }
+            }
+        }
     }
 }
 

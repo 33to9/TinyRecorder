@@ -79,11 +79,15 @@ struct ContentViewNew: View {
                 HStack {
                     ZStack(alignment: Alignment(horizontal: .center, vertical: .bottom)) {
                         Button(action: {
+                            // No picker: the click is the request
+                            Analytics.recordingRequested(.systemaudio)
                             if let display = SCContext.getSCDisplayWithMouse() {
                                 closeMainWindow()
                                 appDelegate.createCountdownPanel(screen: display) {
                                     AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil)
                                 }
+                            } else {
+                                Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable")
                             }
                         }, label: {
                             SelectorView(title: "System Audio".local, symbol: "waveform").cornerRadius(8)

@@ -256,10 +256,15 @@ struct AreaSelector: View {
     }
     
     func startRecording() {
+        // Before closing the picker, so its session ends as started rather than closed
+        Analytics.recordingRequested(.screenarea, picker: "area")
         closeAllWindow()
         appDelegate.stopAreaSelectorScreenMonitor()
         var window = NSWindow()
-        guard let area = SCContext.screenArea, let nsScreen = screen.nsScreen else { return }
+        guard let area = SCContext.screenArea, let nsScreen = screen.nsScreen else {
+            Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
+            return
+        }
         let frame = NSRect(x: Int(area.origin.x + nsScreen.frame.minX - 4),
                            y: Int(area.origin.y + nsScreen.frame.minY - 4),
                            width: Int(area.width + 8), height: Int(area.height + 8))
@@ -290,6 +295,8 @@ class ScreenshotOverlayView: NSView {
         }
     }
     var initialLocation: NSPoint?
+    /// The area when the mouse went down, to tell whether the user moved or resized it.
+    private var rectAtMouseDown: NSRect?
     var dragIng: Bool = false
     var activeHandle: ResizeHandle = .none
     var lastMouseLocation: NSPoint?
@@ -455,6 +462,7 @@ class ScreenshotOverlayView: NSView {
     override func mouseDown(with event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
         initialLocation = location
+        rectAtMouseDown = selectionRect
         lastMouseLocation = location
         activeHandle = handleForPoint(location)
         if let rect = selectionRect, NSPointInRect(location, rect) { dragIng = true }
@@ -558,6 +566,7 @@ class ScreenshotOverlayView: NSView {
         AppDelegate.shared.isResizing = false
         if let rect = selectionRect {
             SCContext.screenArea = rect
+            if rect != rectAtMouseDown { Analytics.pickerTargetSelected("area") }
         }
     }
 }

@@ -85,6 +85,8 @@ class SCContext {
     static var application: [SCRunningApplication]?
     static var streamType: StreamType?
     static var availableContent: SCShareableContent?
+    /// Why the last refreshAvailableContent failed (for the statistics; nil when it succeeded).
+    static var lastContentError: Error?
     static let excludedApps = ["", "com.apple.dock", "com.apple.screencaptureui", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.systemuiserver", "com.apple.WindowManager", "dev.mnpn.Azayaka", "com.gaosun.eul", "com.pointum.hazeover", "net.matthewpalmer.Vanilla", "com.dwarvesv.minimalbar", "com.bjango.istatmenus.status"]
     
     static func updateAvailableContentSync() -> SCShareableContent? {
@@ -139,11 +141,13 @@ class SCContext {
     static func refreshAvailableContent(_ completion: @escaping (Bool) -> Void) {
         // 无权限时直接引导用户去授权，而不是调用 SCK（会再次触发系统授权框）
         guard CGPreflightScreenCaptureAccess() else {
+            lastContentError = nil
             requestPermissions()
             completion(false)
             return
         }
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
+            lastContentError = error
             if let error = error {
                 switch error {
                 case SCStreamError.userDeclined: requestPermissions()
@@ -453,11 +457,11 @@ class SCContext {
     static func handleWriterFailure(_ error: Error?) {
         if writerFailureReported || isStopping { return }
         writerFailureReported = true
-        Analytics.recordingFailed(stage: "writing", type: streamType, error: error)
+        Analytics.recordingFailed(stage: "writing", step: "encoding", type: streamType, error: error)
         let err = error?.localizedDescription ?? "Unknown Error".local
         print("Writer failed during recording: \(err)")
         showNotification(title: "Recording Failed".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
-        DispatchQueue.main.async { stopRecording() }
+        DispatchQueue.main.async { stopRecording(reason: "writeError", error: error) }
     }
     
     /// 追加一段麦克风音频（须在 streamQueue 上调用）
@@ -531,7 +535,7 @@ class SCContext {
         let input = audioEngine.inputNode
         let format = input.inputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
-            throw RecordingError("No available microphone input.")
+            throw RecordingError("No available microphone input.", code: "noMicInput")
         }
         // The microphone track is at most stereo: convert interfaces with more inputs to their
         // first two channels, otherwise appending failed and stopped the recording (#133)
@@ -614,7 +618,9 @@ class SCContext {
     static func reportSaveFailure(_ error: Error?, type: StreamType? = nil, recordingID: String?) {
         let err = error?.localizedDescription ?? "No content was captured.".local
         print("Failed to save recording: \(err)")
-        Analytics.recordingFailed(stage: "saving", type: type ?? streamType, error: error, id: recordingID)
+        // No error: not a single frame arrived before the stop
+        Analytics.recordingFailed(stage: "saving", step: "saving", type: type ?? streamType, error: error,
+                                  reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
         savingFinished(recordingID: recordingID, file: nil, error: err)
         showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
     }
@@ -669,7 +675,12 @@ class SCContext {
     /// Called once a recording file is saved: reports it and optionally copies it to the
     /// clipboard (#289). `recordingID` is the one captured when the recording stopped.
     static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?) {
-        Analytics.recordingSaved(type, id: recordingID)
+        // Counted as saved only once the file is really there
+        if fd.fileExists(atPath: url.path) {
+            Analytics.recordingSaved(type, id: recordingID)
+        } else {
+            Analytics.recordingFailed(stage: "saving", step: "saving", type: type, error: nil, reason: "fileMissing", id: recordingID)
+        }
         savingFinished(recordingID: recordingID, file: url, error: nil)
         copyRecordingToClipboard(url)
     }
@@ -683,7 +694,9 @@ class SCContext {
         }
     }
 
-    static func stopRecording() {
+    /// `reason` and `error` only go to the statistics (Recording.finished's stopReason, see
+    /// Analytics.recordingFinished).
+    static func stopRecording(reason: String = "user", error stopError: Error? = nil) {
         guard streamType != nil else { return }
         // 防重入；并在串行队列上置位，保证此后的回调都不会再写入
         let firstCall: Bool = streamQueue.sync { () -> Bool in
@@ -712,6 +725,16 @@ class SCContext {
         let currentType = streamType
         // Saving finishes asynchronously, after the recording state is reset below
         let recordingID = Analytics.recordingID
+        // Stopped while the capture was still starting: nothing was recorded. Cancelled by
+        // the user, or a start failure when an error stopped it. (Its writer then fails to
+        // save, which isn't reported: there is no recording ID.)
+        if recordingID == nil {
+            if reason == "system" || reason == "writeError" {
+                Analytics.startFailed(step: reason == "writeError" ? "encoding" : "capture", type: currentType, error: stopError)
+            } else {
+                Analytics.recordingCancelled(step: "starting", reason: discardRequested ? "discard" : reason)
+            }
+        }
         // A script asked for no preview, trimmer or "completed" notification for this recording.
         let quiet = recQuiet
         recQuiet = false
@@ -748,7 +771,7 @@ class SCContext {
             showNotification(title: "Recording Discarded".local, body: "The recording was moved to the Trash.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
             return
         }
-        Analytics.recordingFinished(currentType, startedAt: startTime)
+        Analytics.recordingFinished(currentType, startedAt: startTime, reason: reason, error: stopError)
         Analytics.recordingID = nil
         let path: String = filePath ?? ""
         let remuxVideo = recMic && recWinSound && recRemuxAudio
@@ -782,7 +805,7 @@ class SCContext {
                                 print("Failed to export video: \(error.localizedDescription)")
                                 finalURL = recoverUnmixedRecording(videoURL: path.url)
                                 // The recording is kept, only without the mixed audio
-                                Analytics.recordingFailed(stage: "mixing", type: currentType, error: error, id: recordingID)
+                                Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
                                 recordingSaved(finalURL, type: currentType, recordingID: recordingID)
                                 let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
                                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
@@ -849,7 +872,7 @@ class SCContext {
                             DispatchQueue.main.async { showPreview(path: outPutUrl.path, image: NSImage(named: "audioIcon")) }
                         }
                     } catch {
-                        Analytics.recordingFailed(stage: "converting", type: currentType, error: error, id: recordingID)
+                        Analytics.recordingFailed(stage: "converting", step: "converting", type: currentType, error: error, id: recordingID)
                         savingFinished(recordingID: recordingID, file: nil, error: error.localizedDescription)
                         showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
                     }
@@ -900,7 +923,8 @@ class SCContext {
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
     private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool) {
         guard micSaved else {
-            Analytics.recordingFailed(stage: "saving", type: .systemaudio, error: error, id: recordingID)
+            Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: error,
+                                      reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
             let err = error?.localizedDescription ?? "No content was captured.".local
             savingFinished(recordingID: recordingID, file: nil, error: err)
             let body = String(format: "File saved to: %@".local, path) + "\n" + err
@@ -1005,16 +1029,18 @@ class SCContext {
     /// Runs `granted` on the main thread once camera access is available. Asks first when the
     /// user hasn't decided yet, so a recording never starts while the system prompt is still
     /// open (which used to record black frames); shows the Open Settings alert when denied.
-    static func withCameraAccess(_ granted: @escaping () -> Void) {
+    /// `denied` runs (on any thread) when access isn't granted.
+    static func withCameraAccess(denied: (() -> Void)? = nil, _ granted: @escaping () -> Void) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             DispatchQueue.main.async(execute: granted)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { ok in
-                if ok { DispatchQueue.main.async(execute: granted) }
+                if ok { DispatchQueue.main.async(execute: granted) } else { denied?() }
             }
         default:
             requestCameraPermission()
+            denied?()
         }
     }
     

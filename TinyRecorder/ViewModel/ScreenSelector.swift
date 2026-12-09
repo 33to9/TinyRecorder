@@ -31,6 +31,7 @@ struct ScreenSelector: View {
                                     if index <= viewModel.screenThumbnails.count - 1 {
                                         Button(action: {
                                             selected = viewModel.screenThumbnails[index].screen
+                                            Analytics.pickerTargetSelected("screen")
                                         }, label: {
                                             ZStack {
                                                 VStack(spacing: 4) {
@@ -151,12 +152,16 @@ struct ScreenSelector: View {
     }
     
     func startRecording() {
+        // Before closing the picker, so its session ends as started rather than closed
+        Analytics.recordingRequested(.screen, picker: "screen")
         closeAllWindow()
         if let screen = selected {
             appDelegate.createCountdownPanel(screen: screen) {
                 SCContext.autoStop = autoStop
                 appDelegate.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
             }
+        } else {
+            Analytics.startFailed(step: "content", type: .screen, reason: "targetUnavailable")
         }
     }
 }

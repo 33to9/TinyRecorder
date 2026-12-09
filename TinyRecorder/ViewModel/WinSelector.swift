@@ -63,6 +63,7 @@ struct WinSelector: View {
                                                 Button(action: {
                                                     if !selected.contains(item.window) {
                                                         selected.append(item.window)
+                                                        Analytics.pickerTargetSelected("window")
                                                     } else {
                                                         selected.removeAll{ $0 == item.window }
                                                     }
@@ -247,6 +248,8 @@ struct WinSelector: View {
     }
     
     func startRecording() {
+        // Before closing the picker, so its session ends as started rather than closed
+        Analytics.recordingRequested(selected.count < 2 ? .window : .windows, picker: "window")
         closeAllWindow()
         appDelegate.createCountdownPanel(screen: display) {
             SCContext.autoStop = autoStop

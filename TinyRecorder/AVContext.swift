@@ -56,15 +56,34 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     static let shared = AVOutputClass()
     var output: AVCaptureMovieFileOutput!
     var dataOutput: AVCaptureVideoDataOutput!
-    /// The stopped recording whose file is being written; its result arrives in fileOutput(_:didFinishRecordingTo:)
-    private var savingRecordingID: String?
+    /// The recording ID of each recording file (statistics). Its start and its result arrive
+    /// in the fileOutput callbacks, possibly after the next recording started.
+    private var fileIDs = [URL: String]()
+    private let fileIDsLock = NSLock()
+    /// The iPhone/iPad recording in progress.
+    private var currentRecordingID: String?
     //var captureSession: AVCaptureSession!
+
+    private func setRecordingID(_ id: String, for url: URL) {
+        fileIDsLock.lock(); defer { fileIDsLock.unlock() }
+        fileIDs[url.standardizedFileURL] = id
+    }
+
+    private func recordingID(for url: URL, remove: Bool = false) -> String? {
+        fileIDsLock.lock(); defer { fileIDsLock.unlock() }
+        let key = url.standardizedFileURL
+        let id = fileIDs[key]
+        if remove { fileIDs[key] = nil }
+        return id
+    }
     
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         //print(sampleBuffer.nsImage?.size)
     }
     
     public func startRecording(with device: AVCaptureDevice, mute: Bool = false, preset: AVCaptureSession.Preset = .high, didOutput: Bool = true) {
+        // didOutput: an iPhone/iPad recording; otherwise only a camera preview
+        let attemptID = didOutput ? Analytics.beginStart(.idevice) : nil
         // 先停掉上一个会话（例如录制中把摄像头画中画从 FaceTime 摄像头换成 iPhone），
         // 否则旧会话失去引用后仍在运行，摄像头指示灯会一直亮到退出 App
         if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
@@ -85,6 +104,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
               SCContext.previewSession.canAddOutput(dataOutput) else {
             print("Failed to set up camera or device")
             SCContext.requestCameraPermission()
+            if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
             return
         }
         
@@ -112,16 +132,21 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             let wantsH265 = ud.string(forKey: "encoder") == Encoder.h265.rawValue
             let codec: AVVideoCodecType = wantsH265 && hevcHardwareEncoderAvailable ? .hevc : .h264
             let videoSettings: [String: Any] = [ AVVideoCodecKey: codec ]
-            guard let connection = output.connection(with: .video) else { return }
+            guard let connection = output.connection(with: .video) else {
+                if let attemptID { Analytics.startFailed(step: "output", type: .idevice, reason: "noVideoConnection", id: attemptID) }
+                return
+            }
             output.setOutputSettings(videoSettings, for: connection)
             let fileEnding = ud.string(forKey: "videoFormat") ?? ""
             SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
             SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding)"
+            if let attemptID { setRecordingID(attemptID, for: SCContext.filePath.url) }
+            currentRecordingID = attemptID
             SCContext.captureSession.startRunning()
             output.startRecording(to: SCContext.filePath.url, recordingDelegate: self)
             SCContext.streamType = StreamType.idevice
             SCContext.startTime = Date.now
-            Analytics.recordingStarted(.idevice)
+            // Recording.started is sent once the file output reports that it started
         }
         
         SCContext.previewSession.startRunning()
@@ -132,7 +157,20 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         }
     }
 
-    public func stopRecording() {
+    /// `reason`: see Analytics.recordingFinished.
+    public func stopRecording(reason: String = "user") {
+        let wasRunning = SCContext.captureSession?.isRunning == true
+        // Before stopping: the file's result can arrive on another thread right after.
+        if SCContext.streamType == .idevice, let id = currentRecordingID ?? Analytics.recordingID {
+            if Analytics.hasStarted(id) {
+                // A session no longer running ended by itself (device unplugged, capture error)
+                Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: wasRunning ? reason : "sessionEnded", id: id)
+            } else if wasRunning {
+                // Stopped before the file output reported that it started
+                Analytics.recordingCancelled(step: "starting", reason: reason, id: id)
+            }
+            // Not started and the session already ended: the file's result reports the failure
+        }
         if let session = SCContext.captureSession, session.isRunning {
             output?.stopRecording()
             session.stopRunning()
@@ -140,8 +178,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         // 设备被拔掉时会话已自行停止：仍要复位录制状态，否则界面一直停在“录制中”
         SCContext.previewSession?.stopRunning()
         guard SCContext.streamType == .idevice else { return }
-        Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime)
-        savingRecordingID = Analytics.recordingID
+        currentRecordingID = nil
         Analytics.recordingID = nil
         SCContext.streamType = nil
         SCContext.startTime = nil
@@ -160,6 +197,11 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         }
     }
 
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        // The capture is running: the iPhone/iPad counterpart of SCStream.startCapture succeeding
+        if let id = recordingID(for: fileURL) { Analytics.recordingStarted(.idevice, id: id) }
+    }
+
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         // 带 error 回调时文件也可能已完整写入（AVErrorRecordingSuccessfullyFinishedKey 为 true）
         var succeeded = true
@@ -167,14 +209,28 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             succeeded = (error.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) ?? false
             print("Device recording finished with error: \(error.localizedDescription)")
         }
+        let id = recordingID(for: outputFileURL, remove: true)
+        if let id {
+            if !succeeded && !Analytics.hasStarted(id) {
+                // It never started recording
+                Analytics.startFailed(step: "capture", type: .idevice, error: error, id: id)
+            } else {
+                // A saved file proves it started, even if the start callback didn't come
+                if !Analytics.hasStarted(id) { Analytics.recordingStarted(.idevice, id: id) }
+                // Ended without the user stopping it (does nothing after a normal stop)
+                Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: "sessionEnded", error: error, id: id)
+                if !succeeded {
+                    Analytics.recordingFailed(stage: "saving", step: "saving", type: .idevice, error: error, id: id)
+                }
+            }
+        }
         if succeeded {
-            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: savingRecordingID)
+            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id)
             SCContext.showNotification(title: "Recording Completed".local,
                                        body: String(format: "File saved to: %@".local, outputFileURL.path),
                                        id: "quickrecorder.completed.\(UUID().uuidString)")
         } else {
-            Analytics.recordingFailed(stage: "saving", type: .idevice, error: error, id: savingRecordingID)
-            SCContext.savingFinished(recordingID: savingRecordingID, file: nil, error: error?.localizedDescription ?? "Unknown Error".local)
+            SCContext.savingFinished(recordingID: id, file: nil, error: error?.localizedDescription ?? "Unknown Error".local)
             SCContext.showNotification(title: "Failed to save file".local,
                                        body: error?.localizedDescription ?? "Unknown Error".local,
                                        id: "quickrecorder.error.\(UUID().uuidString)")
