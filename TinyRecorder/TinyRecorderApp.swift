@@ -38,6 +38,9 @@ var areaSelectorScreenMonitor: Any?
 /// True while the area selector is being moved to another display. Window-close handlers
 /// of the old "Start Recording" panel check it so they don't tear down the new selector.
 var isSwitchingAreaSelectorScreen = false
+/// The display the area selector is on; the screen monitor moves the selector when the
+/// pointer's display differs from it.
+var areaSelectorDisplay: SCDisplay?
 var hideMousePointer = false
 var hideScreenMagnifier = false
 let updateTimer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()

@@ -297,6 +297,8 @@ class ScreenshotOverlayView: NSView {
     var initialLocation: NSPoint?
     /// The area when the mouse went down, to tell whether the user moved or resized it.
     private var rectAtMouseDown: NSRect?
+    /// Where the mouse went down (`initialLocation` follows the drag).
+    private var mouseDownLocation: NSPoint?
     var dragIng: Bool = false
     var activeHandle: ResizeHandle = .none
     var lastMouseLocation: NSPoint?
@@ -462,6 +464,7 @@ class ScreenshotOverlayView: NSView {
     override func mouseDown(with event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
         initialLocation = location
+        mouseDownLocation = location
         rectAtMouseDown = selectionRect
         lastMouseLocation = location
         activeHandle = handleForPoint(location)
@@ -560,14 +563,30 @@ class ScreenshotOverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        let wasMoving = dragIng && activeHandle == .none
         initialLocation = nil
         activeHandle = .none
         dragIng = false
         AppDelegate.shared.isResizing = false
-        if let rect = selectionRect {
-            SCContext.screenArea = rect
-            if rect != rectAtMouseDown { Analytics.pickerTargetSelected("area") }
+        guard let rect = selectionRect else { return }
+        SCContext.screenArea = rect
+        // Moved onto another display: an area can't span two displays, so while dragging
+        // it stops at this display's edge; on release it moves to the display under the
+        // pointer, with the point where it was grabbed under the pointer (#9)
+        if wasMoving, let grab = mouseDownLocation, let start = rectAtMouseDown,
+           let here = window?.screen?.displayID,
+           let target = SCContext.getScreenWithMouse(), target.displayID != here {
+            let mouse = NSEvent.mouseLocation
+            let origin = NSPoint(x: mouse.x - target.frame.minX - (grab.x - start.minX),
+                                 y: mouse.y - target.frame.minY - (grab.y - start.minY))
+            Analytics.pickerTargetSelected("area")
+            // After this event: the move closes the window handling it
+            DispatchQueue.main.async {
+                AppDelegate.shared.moveAreaSelectorToMouseScreen(size: rect.size, origin: origin)
+            }
+            return
         }
+        if rect != rectAtMouseDown { Analytics.pickerTargetSelected("area") }
     }
 }
 

@@ -357,12 +357,12 @@ extension AppDelegate {
     func startAreaSelection(size: NSSize = NSSize(width: 600, height: 450)) {
         stopAreaSelectorScreenMonitor()
         showAreaSelector(size: size)
-        var currentDisplay = SCContext.getSCDisplayWithMouse()
-        if currentDisplay != nil { Analytics.pickerOpened("area") }
+        areaSelectorDisplay = SCContext.getSCDisplayWithMouse()
+        if areaSelectorDisplay != nil { Analytics.pickerOpened("area") }
         areaSelectorScreenMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .rightMouseDown, .leftMouseDown, .otherMouseDown]) { _ in
             let display = SCContext.getSCDisplayWithMouse()
-            if display != currentDisplay {
-                currentDisplay = display
+            if display != areaSelectorDisplay {
+                areaSelectorDisplay = display
                 // The old "Start Recording" panel's close handler checks this flag so it
                 // won't close the new selector / remove the monitors.
                 isSwitchingAreaSelectorScreen = true
@@ -373,6 +373,18 @@ extension AppDelegate {
         }
     }
 
+    /// Moves the area selector to the display under the pointer, with an area of `size`
+    /// whose bottom-left corner is at `origin` in that display's coordinates (clamped to
+    /// the display). Used when the area is dragged onto another display (#9).
+    func moveAreaSelectorToMouseScreen(size: NSSize, origin: NSPoint) {
+        guard let display = SCContext.getSCDisplayWithMouse() else { return }
+        // So the screen monitor doesn't move it again with the default area
+        areaSelectorDisplay = display
+        isSwitchingAreaSelectorScreen = true
+        closeAllWindow()
+        showAreaSelector(size: size, origin: origin)
+        isSwitchingAreaSelectorScreen = false
+    }
     func stopAreaSelectorScreenMonitor() {
         if let monitor = areaSelectorScreenMonitor {
             NSEvent.removeMonitor(monitor)
