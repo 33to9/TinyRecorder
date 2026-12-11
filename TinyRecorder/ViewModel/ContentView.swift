@@ -40,6 +40,8 @@ struct ContentView: View {
                             SurpriseView(snowflakes: images, width: (!showOnDock && !showMenubar) ? 1055 : 930, height: 100)
                         }
                     }.opacity(0.5)
+                    // Dragging the toolbar's empty space moves it (#8)
+                    if !fromStatusBar { WindowDragArea() }
                 }.cornerRadius(14)
                 HStack {
                     if !fromStatusBar { Spacer() }

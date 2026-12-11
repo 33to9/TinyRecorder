@@ -69,3 +69,19 @@ struct WindowAccessor: NSViewRepresentable {
         }
     }
 }
+
+/// Empty space that moves its window when dragged. Put it behind a borderless panel's
+/// controls: `isMovableByWindowBackground` alone may not move a window from SwiftUI
+/// content, which left the main toolbar stuck in place (#8).
+struct WindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class DragView: NSView {
+        // The toolbar is a non-activating panel: its first click must start the drag too
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+}
