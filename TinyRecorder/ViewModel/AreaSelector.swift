@@ -127,6 +127,8 @@ struct AreaSelector: View {
         ZStack {
             Color(nsColor: NSColor.windowBackgroundColor)
                 .cornerRadius(10)
+            // Dragging the toolbar's empty space moves it (#8)
+            WindowDragArea().cornerRadius(10)
             VStack {
                 HStack(spacing: 6) {
                     Spacer()

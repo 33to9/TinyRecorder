@@ -412,8 +412,13 @@ extension AppDelegate {
         //screenshotWindow.orderFront(self)
         screenshotWindow.orderFrontRegardless()
         if !noPanel {
-            let wX = (screen.frame.width - 790) / 2 + screen.frame.minX
-            let wY = screen.visibleFrame.minY + 80
+            var wX = (screen.frame.width - 790) / 2 + screen.frame.minX
+            var wY = screen.visibleFrame.minY + 80
+            // Reopen where the user last dragged it on this display (#8), kept on screen
+            if let saved = savedPanelOrigin(forKey: areaPanelOriginKey, on: screen, size: NSSize(width: 790, height: 90)) {
+                wX = saved.x
+                wY = saved.y
+            }
             let contentView = NSHostingView(rootView: AreaSelector(screen: scDisplay))
             contentView.frame = NSRect(x: wX, y: wY, width: 790, height: 90)
             contentView.focusRingType = .none
@@ -433,6 +438,27 @@ extension AppDelegate {
         }
     }
     
+    /// A recording toolbar's saved position on `screen` (global coordinates), moved so a
+    /// panel of `size` stays inside the visible area. Stored under `key` per display,
+    /// relative to the display's origin (#8).
+    func savedPanelOrigin(forKey key: String, on screen: NSScreen, size: NSSize) -> NSPoint? {
+        guard let id = screen.displayID,
+              let saved = ud.dictionary(forKey: key)?[String(id)] as? String else { return nil }
+        let offset = NSPointFromString(saved)
+        let visible = screen.visibleFrame
+        return NSPoint(x: min(max(screen.frame.minX + offset.x, visible.minX), visible.maxX - size.width),
+                       y: min(max(screen.frame.minY + offset.y, visible.minY), visible.maxY - size.height))
+    }
+
+    /// Remembers where the toolbar `panel` now is under `key`, for the display it is on (#8).
+    func savePanelOrigin(_ panel: NSWindow, forKey key: String) {
+        guard let screen = panel.screen, let id = screen.displayID else { return }
+        let offset = NSPoint(x: panel.frame.minX - screen.frame.minX, y: panel.frame.minY - screen.frame.minY)
+        var all = ud.dictionary(forKey: key) ?? [:]
+        all[String(id)] = NSStringFromPoint(offset)
+        ud.set(all, forKey: key)
+    }
+
     /// `seconds` overrides the Delay Before Recording setting (a script's --no-countdown).
     func createCountdownPanel(screen: SCDisplay, seconds: Int? = nil, action: @escaping () -> Void) {
         guard let screen = screen.nsScreen else {

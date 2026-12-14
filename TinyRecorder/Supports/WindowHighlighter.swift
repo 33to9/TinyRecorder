@@ -18,111 +18,114 @@ struct HighlightMask: View {
     let app: String
     let title: String
     let windowID: Int
-    var appDelegate = AppDelegate.shared
-    @State var window: SCWindow?
-    @State var display: SCDisplay?
     @State var color: Color = .blue
-    @State var showSheet: Bool = false
-    @State private var isPopoverShowing = false
-    @State private var disableFilter = false
-    @State private var donotCapture = false
-    @State private var autoStop = 0
-    
+
     var body: some View {
         color
             .opacity(0.2)
             .cornerRadius(10)
             .help("\(app) - \(title)")
-            .sheet(isPresented: $showSheet) {
-                HStack(spacing: 4) {
-                    Button(action: {
-                        showSheet = false
-                    }, label: {
-                        VStack{
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.gray)
-                            Text("Cancel")
-                                .foregroundStyle(.secondary)
-                                .font(.system(size: 12))
-                        }
-                    }).buttonStyle(.plain)
-                    Spacer()
-                    OptionsView()
-                    Spacer()
-                    Button(action: {
-                        isPopoverShowing = true
-                    }, label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.blue)
-                    })
-                    .buttonStyle(.plain)
-                    .padding(.top, 42.5)
-                    .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
-                        HStack {
-                            Text(" Stop after".local)
-                            TextField("", value: $autoStop, formatter: NumberFormatter())
-                                .textFieldStyle(RoundedBorderTextFieldStyle())
-                            Stepper("", value: $autoStop)
-                                .padding(.leading, -10)
-                            Text("minutes ".local)
-                        }
-                        .fixedSize()
-                        .padding()
-                    })
-                    Button(action: {
-                        startRecording()
-                    }, label: {
-                        VStack{
-                            Image(systemName: "record.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.red)
-                            Text("Start")
-                                .foregroundStyle(.secondary)
-                                .font(.system(size: 12))
-                        }
-                    }).buttonStyle(.plain)
-                }
-                .focusable(false)
-                .frame(width: 640, height: 90)
-                .padding(.horizontal, 40)
-                .onDisappear {
-                    // The sheet's Cancel button (after Start the session has already ended)
-                    Analytics.pickerClosed(WindowHighlighter.shared.pickerKind)
-                    if let mask = WindowHighlighter.shared.mask {
-                        mask.close()
-                    }
-                }
-            }
             .onPressGesture {
                 if let w = WindowHighlighter.shared.getSCWindowWithID(UInt32(windowID)),
                    let d = SCContext.getSCDisplayWithMouse() {
-                    display = d
-                    window = w
                     WindowHighlighter.shared.stopMouseMonitor()
                     Analytics.pickerTargetSelected(WindowHighlighter.shared.pickerKind)
-                    showSheet = true
+                    // A panel of its own rather than a sheet on this mask: a sheet can't be
+                    // moved away from the window it covers (#8)
+                    WindowHighlighter.shared.showStartBar(window: w, display: d)
                     return
                 }
                 color = .red
                 withAnimation(.easeInOut(duration: 0.6)) { color = .blue }
             }
     }
-    
+}
+
+/// The toolbar (Cancel, options, Start) shown after clicking a window to record it or its area.
+struct WindowStartBar: View {
+    let window: SCWindow
+    let display: SCDisplay
+    var appDelegate = AppDelegate.shared
+    @State private var isPopoverShowing = false
+    @State private var autoStop = 0
+
+    static let size = NSSize(width: 720, height: 90)
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: NSColor.windowBackgroundColor)
+                .cornerRadius(10)
+            // Dragging the toolbar's empty space moves it (#8)
+            WindowDragArea().cornerRadius(10)
+            HStack(spacing: 4) {
+                Button(action: {
+                    WindowHighlighter.shared.startBar?.close()
+                }, label: {
+                    VStack{
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.gray)
+                        Text("Cancel")
+                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12))
+                    }
+                }).buttonStyle(.plain)
+                Spacer()
+                OptionsView()
+                Spacer()
+                Button(action: {
+                    isPopoverShowing = true
+                }, label: {
+                    Image(systemName: "timer")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.blue)
+                })
+                .buttonStyle(.plain)
+                .padding(.top, 42.5)
+                .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
+                    HStack {
+                        Text(" Stop after".local)
+                        TextField("", value: $autoStop, formatter: NumberFormatter())
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                        Stepper("", value: $autoStop)
+                            .padding(.leading, -10)
+                        Text("minutes ".local)
+                    }
+                    .fixedSize()
+                    .padding()
+                })
+                Button(action: {
+                    startRecording()
+                }, label: {
+                    VStack{
+                        Image(systemName: "record.circle.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.red)
+                        Text("Start")
+                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12))
+                    }
+                }).buttonStyle(.plain)
+            }
+            .padding(.horizontal, 40)
+        }
+        .focusable(false)
+        .frame(width: WindowStartBar.size.width, height: WindowStartBar.size.height)
+    }
+
     func startRecording() {
         let mode = WindowHighlighter.shared.Mode
-        // Before closing the sheet, so the picker session ends as started rather than closed
+        // Before closing the toolbar, so the picker session ends as started rather than closed
         Analytics.recordingRequested(mode == 2 ? .screenarea : .window, picker: WindowHighlighter.shared.pickerKind)
         closeAllWindow()
         switch mode {
         case 2:
             var dashWindow = NSWindow()
-            guard let screen = display, let nsScreen = display?.nsScreen, var area = window?.frame else {
+            guard let nsScreen = display.nsScreen else {
                 Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
                 return
             }
-            area = CGRectTransform(cgRect: area)
+            var area = CGRectTransform(cgRect: window.frame)
             // 窗口跨屏或部分在屏幕外时，只录它在这块屏幕上的部分（超出显示器的区域无法录制）
             let local = NSRect(x: area.origin.x - nsScreen.frame.minX, y: area.origin.y - nsScreen.frame.minY, width: area.width, height: area.height)
                 .intersection(NSRect(origin: .zero, size: nsScreen.frame.size))
@@ -144,18 +147,14 @@ struct HighlightMask: View {
             dashWindow.backgroundColor = NSColor.clear
             dashWindow.contentView = NSHostingView(rootView: DashWindow())
             dashWindow.orderFront(self)
-            appDelegate.createCountdownPanel(screen: screen) {
+            appDelegate.createCountdownPanel(screen: display) {
                 SCContext.autoStop = autoStop
                 appDelegate.prepRecord(type: "area", screens: display, windows: nil, applications: nil)
             }
         default:
-            if let d = display, let w = window {
-                appDelegate.createCountdownPanel(screen: d) {
-                    SCContext.autoStop = autoStop
-                    appDelegate.prepRecord(type: "window" , screens: d, windows: [w], applications: nil)
-                }
-            } else {
-                Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable")
+            appDelegate.createCountdownPanel(screen: display) {
+                SCContext.autoStop = autoStop
+                appDelegate.prepRecord(type: "window" , screens: display, windows: [window], applications: nil)
             }
         }
     }
@@ -168,6 +167,9 @@ class WindowHighlighter {
     var keyMonitorL: Any?
     var targetWindowID: Int?
     var mask: EscPanel?
+    /// The Start toolbar for the clicked window (see showStartBar)
+    var startBar: EscPanel?
+    private var startBarObservers: [NSObjectProtocol] = []
     var Mode: Int = 1
     /// Picker name in the statistics: click a window to record it (mode 1) or its area (mode 2).
     var pickerKind: String { Mode == 2 ? "windowArea" : "windowClick" }
@@ -293,6 +295,64 @@ class WindowHighlighter {
         mask?.makeKey()
     }
     
+    /// Shows the movable Start toolbar for the clicked window. It opens where it was last
+    /// dragged on this display, or else at the top of the window like the sheet it replaces.
+    /// Closing it (Cancel, Esc) also closes the window highlight, and the other way round.
+    func showStartBar(window: SCWindow, display: SCDisplay) {
+        // A leftover toolbar goes, but not the highlight of the window just clicked
+        startBarObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        startBarObservers.removeAll()
+        if let old = startBar { startBar = nil; old.close() }
+        let size = WindowStartBar.size
+        let panel = EscPanel(contentRect: NSRect(origin: .zero, size: size),
+                             styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = NSHostingView(rootView: WindowStartBar(window: window, display: display))
+        panel.title = windowStartBarTitle
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = .screenSaver
+        panel.collectionBehavior = [.canJoinAllSpaces]
+        panel.isReleasedWhenClosed = false
+        panel.isMovableByWindowBackground = true
+        if let screen = display.nsScreen ?? mask?.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            var origin = NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+            if let saved = AppDelegate.shared.savedPanelOrigin(forKey: windowStartBarOriginKey, on: screen, size: size) {
+                origin = saved
+            } else if let target = mask?.frame {
+                origin = NSPoint(x: min(max(target.midX - size.width / 2, visible.minX), visible.maxX - size.width),
+                                 y: min(max(target.maxY - size.height, visible.minY), visible.maxY - size.height))
+            }
+            panel.setFrameOrigin(origin)
+        }
+        startBar = panel
+        let center = NotificationCenter.default
+        startBarObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.dismissStartBar(closing: panel)
+        })
+        if let mask {
+            startBarObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: mask, queue: .main) { [weak self] _ in
+                self?.dismissStartBar(closing: mask)
+            })
+        }
+        panel.orderFrontRegardless()
+        // Key, so Esc cancels it
+        panel.makeKey()
+    }
+
+    /// Closes the Start toolbar and the window highlight together, except `closing`
+    /// (the one already closing). Leaving without starting ends the picker session.
+    private func dismissStartBar(closing: NSWindow?) {
+        startBarObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        startBarObservers.removeAll()
+        guard let bar = startBar else { return }
+        startBar = nil
+        // Does nothing after Start: that already ended the session
+        Analytics.pickerClosed(pickerKind)
+        if bar !== closing, bar.isVisible { bar.close() }
+        if let m = mask, m !== closing, m.isVisible { m.close() }
+    }
+
     func getWindowUnderMouse() -> [String: Any]? {
         let mousePosition = NSEvent.mouseLocation
         guard let windowList = getAllCGWindows() else { return nil }

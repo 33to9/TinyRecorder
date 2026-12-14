@@ -428,6 +428,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
             guard let w = note.object as? NSWindow, w is EscPanel, w.title == "TinyRecorder".local, w.isVisible else { return }
             ud.set(NSStringFromPoint(w.frame.origin), forKey: mainPanelOriginKey)
         }
+        // ...and the Screen Area / selected window toolbars, per display (#8)
+        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: nil, queue: .main) { note in
+            guard let w = note.object as? NSPanel, w.isVisible else { return }
+            if w.title == "Start Recording".local {
+                AppDelegate.shared.savePanelOrigin(w, forKey: areaPanelOriginKey)
+            } else if w.title == windowStartBarTitle {
+                AppDelegate.shared.savePanelOrigin(w, forKey: windowStartBarOriginKey)
+            }
+        }
         // 测试用：带 `-resetOnboarding YES` 启动时按新用户重新走引导（不清权限）
         if ud.bool(forKey: "resetOnboarding") {
             ud.removeObject(forKey: firstRunSetupKey)
@@ -1233,6 +1242,12 @@ func relaunchApp() {
 
 /// UserDefaults key for the main toolbar's last position
 let mainPanelOriginKey = "mainPanelOrigin"
+/// UserDefaults key for the Screen Area toolbar's last position on each display
+let areaPanelOriginKey = "areaPanelOrigin"
+/// UserDefaults key for the selected window's Start toolbar's last position on each display
+let windowStartBarOriginKey = "windowStartBarOrigin"
+/// Title of the Start toolbar shown after clicking a window (Window Area / click to select)
+let windowStartBarTitle = "Window Start Bar"
 
 /// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad).
 /// Does nothing while a recording is still starting up. `reason`: see Analytics.recordingFinished.
