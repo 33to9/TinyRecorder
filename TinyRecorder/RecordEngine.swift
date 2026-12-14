@@ -55,6 +55,11 @@ extension AppDelegate {
     }
     
     @objc func prepRecord(type: String, screens: SCDisplay?, windows: [SCWindow]?, applications: [SCRunningApplication]?, fastStart: Bool = false) {
+        guard SCContext.streamType == nil else {
+            SCContext.nextOutputBase = nil
+            SCContext.nextQuiet = false
+            return
+        }
         // A script's output path belongs to this recording only.
         SCContext.recOutputBase = SCContext.nextOutputBase
         SCContext.nextOutputBase = nil
@@ -111,7 +116,7 @@ extension AppDelegate {
         // No display / window / app given: nothing to record (e.g. the pointer is on a display
         // missing from the shareable content)
         if let screens = screens {
-            SCContext.screen = content.displays.first(where: { $0 == screens })
+            SCContext.screen = content.displays.first(where: { $0.displayID == screens.displayID })
         } else {
             SCContext.streamType = nil
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
@@ -119,15 +124,17 @@ extension AppDelegate {
         }
         
         if let windows = windows {
-            SCContext.window = content.windows.filter({ windows.contains($0) })
-        } else if SCContext.streamType == .window {
+            let windowIDs = Set(windows.map(\.windowID))
+            SCContext.window = content.windows.filter({ windowIDs.contains($0.windowID) })
+        } else if SCContext.streamType == .window || SCContext.streamType == .windows {
             SCContext.streamType = nil
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
             return
         }
         
         if let applications = applications {
-            SCContext.application = content.applications.filter({ applications.contains($0) })
+            let processIDs = Set(applications.map(\.processID))
+            SCContext.application = content.applications.filter({ processIDs.contains($0.processID) })
         } else if SCContext.streamType == .application {
             SCContext.streamType = nil
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
@@ -346,10 +353,12 @@ extension AppDelegate {
         
 
         //  conf.minimumFrameInterval = CMTime(value: 1, timescale: audioOnly ? CMTimeScale.max : CMTimeScale(frameRate))
-        // 纯音频：1 fps 即可（屏幕帧会被丢弃）；>=60 fps：CMTime.zero 表示不限速；其余按设定帧率限速
+        // Audio-only: 1 fps (screen frames are discarded). Otherwise throttle to the
+        // selected frame rate (including 60+ fps so high-refresh displays don't emit
+        // 100+ fps when 60 fps is selected).
         if audioOnly {
             conf.minimumFrameInterval = CMTime(value: 1, timescale: 1)
-        } else if frameRate >= 60 || frameRate <= 0 {
+        } else if frameRate <= 0 {
             conf.minimumFrameInterval = CMTime.zero
         } else {
             conf.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(frameRate))
@@ -503,6 +512,9 @@ extension AppDelegate {
                 let sampleRate = SCContext.getSampleRate() ?? 48000
                 let settings = SCContext.updateAudioSettings(rate: sampleRate)
                 let writer = try AVAssetWriter(outputURL: SCContext.filePath2.url, fileType: fileType)
+                if fileType == .m4a {
+                    writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
+                }
                 let micInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: settings)
                 micInput.expectsMediaDataInRealTime = true
                 guard writer.canAdd(micInput) else { throw RecordingError("Unable to add the microphone track to the recording.", code: "micTrack") }

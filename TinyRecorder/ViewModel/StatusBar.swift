@@ -26,8 +26,8 @@ import AppKit
 func installStatusBarEventLocationFix() {
     // Only macOS 27+ is affected; leave older systems completely untouched.
     guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 else { return }
-    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
-        guard event.type == .leftMouseDown || event.type == .leftMouseUp,
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { event in
+        guard event.type == .leftMouseDown || event.type == .leftMouseDragged || event.type == .leftMouseUp,
               let window = event.window,
               window === statusBarItem?.button?.window else { return event }
 
@@ -197,7 +197,9 @@ struct StatusBarItem: View {
                     recordingLength = SCContext.getRecordingLength()
                     // 按实际录制时长（不含暂停）判断自动停止；暂停期间不会触发
                     if SCContext.autoStop != 0 && !SCContext.isPaused && SCContext.timePassed / 60 >= CGFloat(SCContext.autoStop) { SCContext.stopRecording(reason: "autoStop") }
-                    if let visible = statusBarItem.button?.window?.occlusionState.contains(.visible) {
+                    if let statusWindow = statusBarItem.button?.window {
+                        let visible = statusWindow.occlusionState.contains(.visible)
+                            && statusWindow.screen?.frame.contains(statusWindow.frame) == true
                         if visible {
                             statusBarOccludedSince = nil
                             NSApp.windows.first(where: { $0.title == "Recording Controller".local })?.close(); return
