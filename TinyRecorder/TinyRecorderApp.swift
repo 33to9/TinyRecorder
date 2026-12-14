@@ -361,6 +361,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         KeyboardShortcuts.onKeyDown(for: .stop) { stopActiveRecording() }
         KeyboardShortcuts.onKeyDown(for: .discard) { if SCContext.stream != nil { SCContext.discardRecording() } }
         KeyboardShortcuts.onKeyDown(for: .pauseResume) { if SCContext.stream != nil { SCContext.pauseRecording() }}
+        KeyboardShortcuts.onKeyDown(for: .toggleMicMute) { SCContext.toggleMicrophoneMute() }
         // Recording shortcuts always go through AppDelegate.shared (the instance the rest of
         // the app uses) and refresh the shareable content first, so they never run on stale
         // content or crash when screen recording permission is missing.
@@ -1291,6 +1292,9 @@ func getStatusBarWidth() -> CGFloat {
     case .idevice: width = miniStatusBar ? 68.0 : 138.0
     case .systemaudio: width = miniStatusBar ? 68.0 : 114.0
     default: width = miniStatusBar ? 78.0 : 158.0
+    }
+    if SCContext.streamType != nil && SCContext.recMic && SCContext.streamType != .idevice {
+        width += 20.0
     }
     return width
 }

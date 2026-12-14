@@ -23,6 +23,7 @@
 		18A551F62D0749C3008FC5F6 /* AppleScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A551EE2D0749C3008FC5F6 /* AppleScript.swift */; };
 		18A551F72D0749C3008FC5F6 /* GroupForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A551EF2D0749C3008FC5F6 /* GroupForm.swift */; };
 		18A551F82D0749C3008FC5F6 /* SleepPreventer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A551F12D0749C3008FC5F6 /* SleepPreventer.swift */; };
+		D15C50012E00000000000002 /* DiskSpace.swift in Sources */ = {isa = PBXBuildFile; fileRef = D15C50012E00000000000001 /* DiskSpace.swift */; };
 		18A551F92D0749C3008FC5F6 /* Sparkle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A551F22D0749C3008FC5F6 /* Sparkle.swift */; };
 		A7E1C0DE2E00000000000002 /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E1C0DE2E00000000000001 /* Analytics.swift */; };
 		A7E1C0DE2E00000000000005 /* TelemetryDeck in Frameworks */ = {isa = PBXBuildFile; productRef = A7E1C0DE2E00000000000004 /* TelemetryDeck */; };
@@ -68,6 +69,7 @@
 		18A551F02D0749C3008FC5F6 /* Scriptable.sdef */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Scriptable.sdef; sourceTree = "<group>"; };
 		C11A0002C11A0002C11A0002 /* tinyrecorder */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = tinyrecorder; sourceTree = "<group>"; };
 		18A551F12D0749C3008FC5F6 /* SleepPreventer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepPreventer.swift; sourceTree = "<group>"; };
+		D15C50012E00000000000001 /* DiskSpace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskSpace.swift; sourceTree = "<group>"; };
 		18A551F22D0749C3008FC5F6 /* Sparkle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sparkle.swift; sourceTree = "<group>"; };
 		A7E1C0DE2E00000000000001 /* Analytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Analytics.swift; sourceTree = "<group>"; };
 		18A551F32D0749C3008FC5F6 /* WindowAccessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAccessor.swift; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				18A551EF2D0749C3008FC5F6 /* GroupForm.swift */,
 				18A551F02D0749C3008FC5F6 /* Scriptable.sdef */,
 				18A551F12D0749C3008FC5F6 /* SleepPreventer.swift */,
+				D15C50012E00000000000001 /* DiskSpace.swift */,
 				18A551F22D0749C3008FC5F6 /* Sparkle.swift */,
 				C11A0002C11A0002C11A0002 /* tinyrecorder */,
 				18A551F32D0749C3008FC5F6 /* WindowAccessor.swift */,
@@ -329,6 +332,7 @@
 				18944C642D0AD36C00B6C811 /* SurpriseView.swift in Sources */,
 				18A551F72D0749C3008FC5F6 /* GroupForm.swift in Sources */,
 				18A551F82D0749C3008FC5F6 /* SleepPreventer.swift in Sources */,
+				D15C50012E00000000000002 /* DiskSpace.swift in Sources */,
 				18CEED922D08312C00FBC4BF /* PreviewView.swift in Sources */,
 				18A551F92D0749C3008FC5F6 /* Sparkle.swift in Sources */,
 				A7E1C0DE2E00000000000002 /* Analytics.swift in Sources */,

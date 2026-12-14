@@ -12,81 +12,136 @@ struct ScreenSelector: View {
     @Environment(\.colorScheme) var colorScheme
     @StateObject var viewModel = ScreenSelectorViewModel()
     
-    @State private var selected: SCDisplay?
+    @State private var selectedDisplayID: CGDirectDisplayID?
     @State private var isPopoverShowing = false
     @State private var autoStop = 0
     var appDelegate = AppDelegate.shared
+
+    private var selectedScreen: SCDisplay? {
+        guard let id = selectedDisplayID else { return nil }
+        return viewModel.screenThumbnails.first(where: { $0.screen.displayID == id })?.screen
+    }
     
     var body: some View {
         ZStack {
             VStack(spacing: 15) {
                 Text("Please select the screen to record")
-                let count = viewModel.screenThumbnails.count
-                ScrollView(.vertical) {
-                    VStack(spacing: 14){
-                        ForEach(0..<viewModel.screenThumbnails.count/2 + 1, id: \.self) { rowIndex in
-                            HStack(spacing: 30) {
-                                ForEach(0..<2, id: \.self) { columnIndex in
-                                    let index = 2 * rowIndex + columnIndex
-                                    if index <= viewModel.screenThumbnails.count - 1 {
-                                        Button(action: {
-                                            selected = viewModel.screenThumbnails[index].screen
-                                            Analytics.pickerTargetSelected("screen")
-                                        }, label: {
-                                            ZStack {
-                                                VStack(spacing: 4) {
-                                                    ZStack{
-                                                        if colorScheme == .light {
-                                                            Image(nsImage: viewModel.screenThumbnails[index].image)
-                                                                .resizable()
-                                                                .aspectRatio(contentMode: .fit)
-                                                                .colorMultiply(.black)
-                                                                .blur(radius: 0.5)
-                                                                .opacity(1)
-                                                        } else {
-                                                            Image(nsImage: viewModel.screenThumbnails[index].image)
-                                                                .resizable()
-                                                                .aspectRatio(contentMode: .fit)
-                                                                .colorMultiply(.black)
-                                                                .colorInvert()
-                                                                .blur(radius: 0.5)
-                                                                .opacity(1)
+                Group {
+                    switch viewModel.phase {
+                    case .loading:
+                        VStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading screens…")
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .needsPermission:
+                        VStack(spacing: 12) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(.secondary)
+                            Text("Screen recording permission is required.")
+                                .foregroundStyle(.secondary)
+                            Button("Open Settings") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .failed(let message):
+                        VStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.system(size: 32))
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: message)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 40)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .ready:
+                        if viewModel.screenThumbnails.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "display")
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(.secondary)
+                                Text("No displays found.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            let count = viewModel.screenThumbnails.count
+                            ScrollView(.vertical) {
+                                VStack(spacing: 14){
+                                    ForEach(0..<viewModel.screenThumbnails.count/2 + 1, id: \.self) { rowIndex in
+                                        HStack(spacing: 30) {
+                                            ForEach(0..<2, id: \.self) { columnIndex in
+                                                let index = 2 * rowIndex + columnIndex
+                                                if index <= viewModel.screenThumbnails.count - 1 {
+                                                    let item = viewModel.screenThumbnails[index]
+                                                    let isSelected = selectedDisplayID == item.screen.displayID
+                                                    Button(action: {
+                                                        selectedDisplayID = item.screen.displayID
+                                                        Analytics.pickerTargetSelected("screen")
+                                                    }, label: {
+                                                        ZStack {
+                                                            VStack(spacing: 4) {
+                                                                ZStack{
+                                                                    if colorScheme == .light {
+                                                                        Image(nsImage: item.image)
+                                                                            .resizable()
+                                                                            .aspectRatio(contentMode: .fit)
+                                                                            .colorMultiply(.black)
+                                                                            .blur(radius: 0.5)
+                                                                            .opacity(1)
+                                                                    } else {
+                                                                        Image(nsImage: item.image)
+                                                                            .resizable()
+                                                                            .aspectRatio(contentMode: .fit)
+                                                                            .colorMultiply(.black)
+                                                                            .colorInvert()
+                                                                            .blur(radius: 0.5)
+                                                                            .opacity(1)
+                                                                    }
+                                                                    Image(nsImage: item.image)
+                                                                        .resizable()
+                                                                        .aspectRatio(contentMode: .fit)
+                                                                }.frame(width: count == 1 ? 672 : 320, height: count == 1 ? 378 : 180, alignment: .center)
+                                                                let screenName = NSScreen.screens.first(where: { $0.displayID == item.screen.displayID })?.localizedName ?? "Display ".local + "\(item.screen.displayID)"
+                                                                Text(verbatim: screenName)
+                                                                    .foregroundStyle(.secondary)
+                                                                    .lineLimit(1)
+                                                                    .truncationMode(.tail)
+                                                                    .offset(y:count == 1 ? 5 : 2)
+                                                            }
+                                                            .padding(count == 1 ? 19 : 10)
+                                                            .background(
+                                                                Rectangle()
+                                                                    .foregroundStyle(.blue)
+                                                                    .cornerRadius(5)
+                                                                    .opacity(isSelected ? 0.2 : 0.0)
+                                                            )
+                                                            Group {
+                                                                Image(systemName: "circle.fill")
+                                                                    .font(.system(size: count == 1 ? 62 : 31))
+                                                                    .foregroundStyle(.white)
+                                                                    .opacity(isSelected ? 1.0 : 0.0)
+                                                                Image(systemName: "checkmark.circle.fill")
+                                                                    .font(.system(size: count == 1 ? 54 : 27))
+                                                                    .foregroundStyle(.green)
+                                                                    .opacity(isSelected ? 1.0 : 0.0)
+                                                            }.offset(x: count == 1 ? 270 : 120, y: count == 1 ? 130 : 50)
                                                         }
-                                                        Image(nsImage: viewModel.screenThumbnails[index].image)
-                                                            .resizable()
-                                                            .aspectRatio(contentMode: .fit)
-                                                    }.frame(width: count == 1 ? 672 : 320, height: count == 1 ? 378 : 180, alignment: .center)
-                                                    let screenName = NSScreen.screens.first(where: { $0.displayID == viewModel.screenThumbnails[index].screen.displayID })?.localizedName ?? "Display ".local + "\(viewModel.screenThumbnails[index].screen.displayID)"
-                                                    Text(screenName)
-                                                        .foregroundStyle(.secondary)
-                                                        .lineLimit(1)
-                                                        .truncationMode(.tail)
-                                                        .offset(y:count == 1 ? 5 : 2)
+                                                    }).buttonStyle(.plain)
                                                 }
-                                                .padding(count == 1 ? 19 : 10)
-                                                .background(
-                                                    Rectangle()
-                                                        .foregroundStyle(.blue)
-                                                        .cornerRadius(5)
-                                                        .opacity((selected == viewModel.screenThumbnails[index].screen) ? 0.2 : 0.0)
-                                                )
-                                                Group {
-                                                    Image(systemName: "circle.fill")
-                                                        .font(.system(size: count == 1 ? 62 : 31))
-                                                        .foregroundStyle(.white)
-                                                        .opacity((selected == viewModel.screenThumbnails[index].screen) ? 1.0 : 0.0)
-                                                    Image(systemName: "checkmark.circle.fill")
-                                                        .font(.system(size: count == 1 ? 54 : 27))
-                                                        .foregroundStyle(.green)
-                                                        .opacity((selected == viewModel.screenThumbnails[index].screen) ? 1.0 : 0.0)
-                                                }.offset(x: count == 1 ? 270 : 120, y: count == 1 ? 130 : 50)
                                             }
-                                        }).buttonStyle(.plain)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.leading, 35)
                                     }
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 35)
                         }
                     }
                 }
@@ -143,19 +198,21 @@ struct ScreenSelector: View {
                         }
                     })
                     .buttonStyle(.plain)
-                    .disabled(selected == nil)
+                    .disabled(selectedScreen == nil)
                 }.padding(.horizontal, 40)
                 Spacer()
             }
             .padding(.top, -5)
         }.frame(width: 780, height:555)
+        .onDisappear { viewModel.stopAllStreams() }
     }
     
     func startRecording() {
         // Before closing the picker, so its session ends as started rather than closed
         Analytics.recordingRequested(.screen, picker: "screen")
+        viewModel.stopAllStreams()
         closeAllWindow()
-        if let screen = selected {
+        if let screen = selectedScreen {
             appDelegate.createCountdownPanel(screen: screen) {
                 SCContext.autoStop = autoStop
                 appDelegate.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
@@ -167,12 +224,13 @@ struct ScreenSelector: View {
 }
 
 class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCStreamOutput {
+    @Published var phase: PickerLoadPhase = .loading
     @Published var screenThumbnails = [ScreenThumbnail]()
     // All of the state below is only touched on the main queue (stream output is
     // delivered on .main and setup runs on the main actor).
     private var allScreens = [SCDisplay]()
     private var streams = [SCStream]()
-    private var streamScreens = [ObjectIdentifier: SCDisplay]()
+    private var streamScreens = [ObjectIdentifier: CGDirectDisplayID]()
     private var setupGeneration = 0
     
     override init() {
@@ -185,33 +243,56 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         if CMSampleBufferGetImageBuffer(sampleBuffer) == nil { return }
         let key = ObjectIdentifier(stream)
-        guard let currentScreen = streamScreens[key] else { return }
+        guard let displayID = streamScreens[key] else { return }
         // Only the first frame is needed.
         streamScreens[key] = nil
-        let nsImage = sampleBuffer.nsImage ?? SCContext.getWallpaper(currentScreen) ?? NSImage.unknowScreen
-        let thumbnail = ScreenThumbnail(image: nsImage, screen: currentScreen)
-        DispatchQueue.main.async {
-            if !self.screenThumbnails.contains(where: { $0.screen == currentScreen }) { self.screenThumbnails.append(thumbnail) }
+        if let nsImage = sampleBuffer.nsImage,
+           let idx = screenThumbnails.firstIndex(where: { $0.screen.displayID == displayID }) {
+            screenThumbnails[idx].image = nsImage
         }
         stream.stopCapture()
     }
     
     /// Stops and forgets all thumbnail streams (main queue only).
-    private func stopAllStreams() {
+    func stopAllStreams() {
+        setupGeneration += 1
         for stream in streams { stream.stopCapture() }
         streams.removeAll()
         streamScreens.removeAll()
     }
 
     func setupStreams() {
-        SCContext.updateAvailableContent {
+        stopAllStreams()
+        let generation = setupGeneration
+        screenThumbnails.removeAll()
+        guard CGPreflightScreenCaptureAccess() else {
+            phase = .needsPermission
+            return
+        }
+        phase = .loading
+        SCContext.refreshAvailableContent { ok in
             Task { @MainActor in
-                self.stopAllStreams()
-                self.setupGeneration += 1
-                let generation = self.setupGeneration
-                self.screenThumbnails.removeAll()
-                guard let screens = SCContext.availableContent?.displays else { return }
+                guard generation == self.setupGeneration else { return }
+                if !ok {
+                    if !CGPreflightScreenCaptureAccess() {
+                        self.phase = .needsPermission
+                    } else {
+                        self.phase = .failed(SCContext.lastContentError?.localizedDescription ?? "Unknown Error".local)
+                    }
+                    return
+                }
+                guard let screens = SCContext.availableContent?.displays else {
+                    self.phase = .ready
+                    return
+                }
                 self.allScreens = screens
+                // List all displays immediately using their wallpaper/placeholder so the
+                // picker is usable right away while live thumbnails load.
+                self.screenThumbnails = screens.map {
+                    ScreenThumbnail(image: SCContext.getWallpaper($0) ?? NSImage.unknowScreen, screen: $0)
+                }
+                self.phase = .ready
+
                 let qrSelf = SCContext.getSelf()
                 for screen in screens {
                     let contentFilter = SCContentFilter(display: screen, excludingApplications: qrSelf != nil ? [qrSelf!] : [], exceptingWindows: [])
@@ -232,16 +313,13 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
                     }
                     // Register before starting so the first frame can't be missed.
                     self.streams.append(stream)
-                    self.streamScreens[ObjectIdentifier(stream)] = screen
+                    self.streamScreens[ObjectIdentifier(stream)] = screen.displayID
                     do {
                         try await stream.startCapture()
                     } catch {
-                        // One failing display must not abort the others; show its wallpaper.
+                        // One failing display must not abort the others; keep its wallpaper.
                         print("Get screenshot error：\(error)")
                         self.streamScreens[ObjectIdentifier(stream)] = nil
-                        if generation == self.setupGeneration && !self.screenThumbnails.contains(where: { $0.screen == screen }) {
-                            self.screenThumbnails.append(ScreenThumbnail(image: SCContext.getWallpaper(screen) ?? NSImage.unknowScreen, screen: screen))
-                        }
                     }
                     // A newer refresh started meanwhile: abandon this one.
                     if generation != self.setupGeneration {
@@ -254,12 +332,7 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
     }
 }
 
-class ScreenThumbnail {
-    let image: NSImage
+struct ScreenThumbnail {
+    var image: NSImage
     let screen: SCDisplay
-
-    init(image: NSImage, screen: SCDisplay) {
-        self.image = image
-        self.screen = screen
-    }
 }

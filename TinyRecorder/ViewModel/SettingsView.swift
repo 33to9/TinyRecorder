@@ -494,6 +494,8 @@ struct HotkeyView: View {
                 SDivider()
                 SItem(label: "Pause / Resume") { KeyboardShortcuts.Recorder("", name: .pauseResume) }
                 SDivider()
+                SItem(label: "Toggle Microphone Mute") { KeyboardShortcuts.Recorder("", name: .toggleMicMute) }
+                SDivider()
                 SItem(label: "Discard Recording") { KeyboardShortcuts.Recorder("", name: .discard) }
             }
             SGroupBox {
@@ -573,6 +575,7 @@ extension KeyboardShortcuts.Name {
     static let screenMagnifier = Self("screenMagnifier")
     static let saveFrame = Self("saveFrame")
     static let pauseResume = Self("pauseResume")
+    static let toggleMicMute = Self("toggleMicMute")
     static let stop = Self("stop")
     static let discard = Self("discard")
     static let showPanel = Self("showPanel")

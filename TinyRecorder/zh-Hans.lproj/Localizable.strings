@@ -377,3 +377,15 @@
 "Smaller Files (B-Frames)" = "更小的文件（B 帧）";
 "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected." = "B 帧能让录制文件在同等画质下小约一到三成，画面变化越多省得越多，播放流畅度不受影响。但画面长时间静止后，一些基于 ffmpeg 的播放器（IINA、mpv、LosslessCut）可能播放时没有声音。QuickTime、Safari 和 Final Cut Pro 不受影响。";
 "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods." = "一些播放器（IINA、mpv、LosslessCut）播放含长时间静止画面的录制时可能没有声音。";
+"Audio Not Mixed" = "音轨未混缩";
+"Loading screens…" = "正在加载屏幕…";
+"Loading windows…" = "正在加载窗口…";
+"No displays found." = "未找到可用显示器。";
+"No recordable windows found." = "未找到可录制的窗口。";
+"Not enough free disk space to mix the audio tracks." = "磁盘可用空间不足，无法混缩音轨。";
+"Not enough free disk space! Only %@ left on the output volume." = "磁盘可用空间不足！输出磁盘仅剩 %@。";
+"Recording Stopped" = "录制已停止";
+"Screen recording permission is required." = "需要屏幕录制权限。";
+"The output disk is almost full, only %@ left." = "输出磁盘即将写满，仅剩 %@。";
+"The recording was saved with separate audio tracks to: %@" = "录制文件已保存为多音轨格式：%@";
+"Toggle Microphone Mute" = "切换麦克风静音";

@@ -350,3 +350,15 @@
 "Smaller Files (B-Frames)" = "Kleinere Dateien (B-Frames)";
 "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected." = "B-Frames machen Aufnahmen bei gleicher Qualität 10 bis 30 Prozent kleiner, umso mehr, je stärker sich das Bild bewegt. Die Wiedergabe bleibt genauso flüssig. Nach einer langen Standbildphase spielen manche auf ffmpeg basierende Player (IINA, mpv, LosslessCut) die Aufnahme jedoch eventuell ohne Ton ab. QuickTime, Safari und Final Cut Pro sind nicht betroffen.";
 "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods." = "Manche Player (IINA, mpv, LosslessCut) spielen Aufnahmen mit langen Standbildphasen eventuell ohne Ton ab.";
+"Audio Not Mixed" = "Audio nicht gemischt";
+"Loading screens…" = "Bildschirme werden geladen…";
+"Loading windows…" = "Fenster werden geladen…";
+"No displays found." = "Keine Bildschirme gefunden.";
+"No recordable windows found." = "Keine aufnehmbaren Fenster gefunden.";
+"Not enough free disk space to mix the audio tracks." = "Nicht genügend freier Speicherplatz zum Mischen der Audiospuren.";
+"Not enough free disk space! Only %@ left on the output volume." = "Nicht genügend freier Speicherplatz! Nur noch %@ auf dem Zielvolume verfügbar.";
+"Recording Stopped" = "Aufnahme gestoppt";
+"Screen recording permission is required." = "Berechtigung für Bildschirmaufnahme erforderlich.";
+"The output disk is almost full, only %@ left." = "Das Zielvolume ist fast voll, nur noch %@ verfügbar.";
+"The recording was saved with separate audio tracks to: %@" = "Die Aufnahme wurde mit getrennten Audiospuren gespeichert unter: %@";
+"Toggle Microphone Mute" = "Mikrofon stummschalten";

@@ -29,6 +29,7 @@ class SCContext {
     static var saveFrame = false
     static var isPaused = false
     static var isResume = false
+    static var isMicMuted = false
     /// 当前录制所用 SCStream 的标识（只在 streamQueue 上读写）。用来忽略已被放弃的旧 stream 的回调，
     /// 例如启动过程中就按了停止、之后才启动完成的那个 stream。
     static var activeStream: ObjectIdentifier?
@@ -423,6 +424,17 @@ class SCContext {
         }
     }
     
+    static func toggleMicrophoneMute() {
+        guard streamType != nil, recMic, streamType != .idevice else { return }
+        let muted: Bool = streamQueue.sync {
+            isMicMuted.toggle()
+            return isMicMuted
+        }
+        DispatchQueue.main.async {
+            PopoverState.shared.isMicMuted = muted
+        }
+    }
+
     /// 新录制开始前重置录制状态（主线程调用）
     static func resetForNewRecording() {
         streamQueue.sync {
@@ -431,6 +443,7 @@ class SCContext {
             writerFailureReported = false
             isPaused = false
             isResume = false
+            isMicMuted = false
             activeStream = nil
             lastPTS = nil
             timeOffset = CMTime.zero
@@ -444,6 +457,7 @@ class SCContext {
         audioFile2 = nil
         startTime = nil
         PopoverState.shared.isPaused = false
+        PopoverState.shared.isMicMuted = false
     }
     
     /// 会话已开始（在 streamQueue 上调用），开始时间在主线程记录
@@ -478,6 +492,10 @@ class SCContext {
         if CMTimeCompare(timeOffset, CMTime.zero) > 0 {
             guard let adjusted = adjustTime(sample: sample, by: timeOffset) else { return }
             buffer = adjusted
+        }
+        if isMicMuted {
+            guard let silent = makeSilentSampleBuffer(matching: buffer) else { return }
+            buffer = silent
         }
         if input.isReadyForMoreMediaData {
             if input.append(buffer) {
@@ -707,6 +725,7 @@ class SCContext {
         }
         guard firstCall else { return }
         
+        DiskSpace.stopMonitoring()
         SleepPreventer.shared.allowSleep()
         autoStop = 0
         recordCam = ""
@@ -759,8 +778,9 @@ class SCContext {
                 if camWindow.isVisible { camWindow.close() }
                 if let capture = captureSession { capture.stopRunning() }
             }
-            streamQueue.sync { isPaused = false; isResume = false; lastPTS = nil }
+            streamQueue.sync { isPaused = false; isResume = false; isMicMuted = false; lastPTS = nil }
             PopoverState.shared.isPaused = false
+            PopoverState.shared.isMicMuted = false
             hideMousePointer = false
             window = nil
             screen = nil
@@ -792,33 +812,51 @@ class SCContext {
                         reportSaveFailure(writer.error, type: currentType, recordingID: recordingID)
                         if remuxVideo { DispatchQueue.main.async { mixFinished() } }
                     } else if remuxVideo {
-                        mixAudioTracks(videoURL: path.url) { result in
-                            let finalURL: URL
-                            switch result {
-                            case .success(let url):
-                                finalURL = url
-                                recordingSaved(url, type: currentType, recordingID: recordingID)
-                                print("Exported video to \(String(describing: url.path))")
-                                if !quiet && !ud.bool(forKey: "showPreview") {
-                                    showNotification(title: "Recording Completed".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.completed.\(UUID().uuidString)")
-                                }
-                            case .failure(let error):
-                                print("Failed to export video: \(error.localizedDescription)")
-                                finalURL = recoverUnmixedRecording(videoURL: path.url)
-                                // The recording is kept, only without the mixed audio
-                                Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
-                                recordingSaved(finalURL, type: currentType, recordingID: recordingID)
-                                let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
-                                showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
-                            }
+                        if !hasSpaceToMix(videoPath: path) {
+                            let finalURL = recoverUnmixedRecording(videoURL: path.url)
+                            Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: nil, reason: "lowDiskSpace", id: recordingID)
+                            recordingSaved(finalURL, type: currentType, recordingID: recordingID)
+                            let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, finalURL.path)
+                            showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                             DispatchQueue.main.async {
                                 mixFinished()
                                 if quiet {
                                     // A script asked for no preview or trimmer.
                                 } else if ud.bool(forKey: "trimAfterRecord") {
                                     AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
-                                } else if !quiet {
+                                } else {
                                     showPreview(path: finalURL.path, image: previewImage)
+                                }
+                            }
+                        } else {
+                            mixAudioTracks(videoURL: path.url) { result in
+                                let finalURL: URL
+                                switch result {
+                                case .success(let url):
+                                    finalURL = url
+                                    recordingSaved(url, type: currentType, recordingID: recordingID)
+                                    print("Exported video to \(String(describing: url.path))")
+                                    if !quiet && !ud.bool(forKey: "showPreview") {
+                                        showNotification(title: "Recording Completed".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.completed.\(UUID().uuidString)")
+                                    }
+                                case .failure(let error):
+                                    print("Failed to export video: \(error.localizedDescription)")
+                                    finalURL = recoverUnmixedRecording(videoURL: path.url)
+                                    // The recording is kept, only without the mixed audio
+                                    Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
+                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID)
+                                    let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
+                                    showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                                }
+                                DispatchQueue.main.async {
+                                    mixFinished()
+                                    if quiet {
+                                        // A script asked for no preview or trimmer.
+                                    } else if ud.bool(forKey: "trimAfterRecord") {
+                                        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
+                                    } else if !quiet {
+                                        showPreview(path: finalURL.path, image: previewImage)
+                                    }
                                 }
                             }
                         }
@@ -894,9 +932,11 @@ class SCContext {
         streamQueue.sync {
             isPaused = false
             isResume = false
+            isMicMuted = false
             lastPTS = nil
         }
         PopoverState.shared.isPaused = false
+        PopoverState.shared.isMicMuted = false
         hideMousePointer = false
         window = nil
         screen = nil
@@ -1234,6 +1274,84 @@ class SCContext {
         return outSampleBuffer
     }
     
+    /// Checks whether the output volume has enough free space to write a remuxed copy
+    /// alongside the source recording plus a safety buffer.
+    private static func hasSpaceToMix(videoPath: String) -> Bool {
+        guard let size = DiskSpace.fileSize(at: videoPath),
+              let free = DiskSpace.availableBytes(at: videoPath) else { return true }
+        return free > size + DiskSpace.stopThreshold
+    }
+
+    /// Creates a zero-filled copy of a linear PCM `CMSampleBuffer`, preserving its exact
+    /// format description, sample count, sample sizes, and presentation/decode timestamps.
+    static func makeSilentSampleBuffer(matching sample: CMSampleBuffer) -> CMSampleBuffer? {
+        guard let formatDesc = CMSampleBufferGetFormatDescription(sample),
+              let srcBlock = CMSampleBufferGetDataBuffer(sample) else { return nil }
+        let length = CMBlockBufferGetDataLength(srcBlock)
+        guard length > 0 else { return nil }
+        let sampleCount = CMSampleBufferGetNumSamples(sample)
+        guard sampleCount > 0 else { return nil }
+
+        var timingCount: CMItemCount = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &timingCount) == noErr,
+              timingCount > 0 else { return nil }
+        var timingInfo = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: timingCount)
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: timingCount, arrayToFill: &timingInfo, entriesNeededOut: &timingCount) == noErr else { return nil }
+
+        var sizeCount: CMItemCount = 0
+        let sizeStatus = CMSampleBufferGetSampleSizeArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &sizeCount)
+        var sampleSizes = [Int]()
+        if sizeStatus == noErr && sizeCount > 0 {
+            sampleSizes = [Int](repeating: 0, count: sizeCount)
+            guard CMSampleBufferGetSampleSizeArray(sample, entryCount: sizeCount, arrayToFill: &sampleSizes, entriesNeededOut: &sizeCount) == noErr else { return nil }
+        }
+
+        var zeroBlock: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault,
+            memoryBlock: nil,
+            blockLength: length,
+            blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil,
+            offsetToData: 0,
+            dataLength: length,
+            flags: kCMBlockBufferAssureMemoryNowFlag,
+            blockBufferOut: &zeroBlock
+        ) == kCMBlockBufferNoErr, let zeroBlock = zeroBlock else { return nil }
+
+        guard CMBlockBufferFillDataBytes(with: 0, blockBuffer: zeroBlock, offsetIntoDestination: 0, dataLength: length) == kCMBlockBufferNoErr else { return nil }
+
+        var silentSample: CMSampleBuffer?
+        let status: OSStatus
+        if sampleSizes.isEmpty {
+            status = CMSampleBufferCreateReady(
+                allocator: kCFAllocatorDefault,
+                dataBuffer: zeroBlock,
+                formatDescription: formatDesc,
+                sampleCount: sampleCount,
+                sampleTimingEntryCount: timingInfo.count,
+                sampleTimingArray: timingInfo,
+                sampleSizeEntryCount: 0,
+                sampleSizeArray: nil,
+                sampleBufferOut: &silentSample
+            )
+        } else {
+            status = CMSampleBufferCreateReady(
+                allocator: kCFAllocatorDefault,
+                dataBuffer: zeroBlock,
+                formatDescription: formatDesc,
+                sampleCount: sampleCount,
+                sampleTimingEntryCount: timingInfo.count,
+                sampleTimingArray: timingInfo,
+                sampleSizeEntryCount: sampleSizes.count,
+                sampleSizeArray: sampleSizes,
+                sampleBufferOut: &silentSample
+            )
+        }
+        guard status == noErr else { return nil }
+        return silentSample
+    }
+
     static func showNotification(title: String, body: String, id: String) {
         let content = UNMutableNotificationContent()
         content.title = title

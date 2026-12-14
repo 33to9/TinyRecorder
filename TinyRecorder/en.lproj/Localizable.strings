@@ -352,3 +352,15 @@
 "Smaller Files (B-Frames)" = "Smaller Files (B-Frames)";
 "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected." = "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected.";
 "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods." = "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods.";
+"Audio Not Mixed" = "Audio Not Mixed";
+"Loading screens…" = "Loading screens…";
+"Loading windows…" = "Loading windows…";
+"No displays found." = "No displays found.";
+"No recordable windows found." = "No recordable windows found.";
+"Not enough free disk space to mix the audio tracks." = "Not enough free disk space to mix the audio tracks.";
+"Not enough free disk space! Only %@ left on the output volume." = "Not enough free disk space! Only %@ left on the output volume.";
+"Recording Stopped" = "Recording Stopped";
+"Screen recording permission is required." = "Screen recording permission is required.";
+"The output disk is almost full, only %@ left." = "The output disk is almost full, only %@ left.";
+"The recording was saved with separate audio tracks to: %@" = "The recording was saved with separate audio tracks to: %@";
+"Toggle Microphone Mute" = "Toggle Microphone Mute";

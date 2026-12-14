@@ -350,3 +350,15 @@
 "Smaller Files (B-Frames)" = "ファイルを小さくする（B フレーム）";
 "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected." = "B フレームを使うと、同じ画質で録画ファイルが約 1〜3 割小さくなります（画面の動きが多いほど効果大）。再生の滑らかさは変わりません。ただし、画面が長く静止した録画では、ffmpeg ベースの一部のプレーヤー（IINA、mpv、LosslessCut）で音声が再生されないことがあります。QuickTime、Safari、Final Cut Pro には影響しません。";
 "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods." = "一部のプレーヤー（IINA、mpv、LosslessCut）では、長く静止した場面のある録画の音声が再生されないことがあります。";
+"Audio Not Mixed" = "音声はミックスされませんでした";
+"Loading screens…" = "画面を読み込み中…";
+"Loading windows…" = "ウインドウを読み込み中…";
+"No displays found." = "ディスプレイが見つかりません。";
+"No recordable windows found." = "録画可能なウインドウが見つかりません。";
+"Not enough free disk space to mix the audio tracks." = "音声トラックをミックスするための空き容量が不足しています。";
+"Not enough free disk space! Only %@ left on the output volume." = "ディスクの空き容量が不足しています！保存先ボリュームの残りは %@ です。";
+"Recording Stopped" = "録画を停止しました";
+"Screen recording permission is required." = "画面収録の権限が必要です。";
+"The output disk is almost full, only %@ left." = "保存先ディスクの空き容量が残りわずかです（残り %@）。";
+"The recording was saved with separate audio tracks to: %@" = "録画は音声トラックを分離した状態で保存されました: %@";
+"Toggle Microphone Mute" = "マイクのミュートを切り替え";

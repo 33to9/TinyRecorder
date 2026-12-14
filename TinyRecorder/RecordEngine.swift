@@ -42,6 +42,7 @@ extension AppDelegate {
         SCContext.micInput = nil
         SCContext.audioFile = nil
         SCContext.audioFile2 = nil
+        DiskSpace.stopMonitoring()
         SleepPreventer.shared.allowSleep()
         DispatchQueue.main.async {
             SCContext.streamType = nil
@@ -106,6 +107,16 @@ extension AppDelegate {
                 _ = createAlert(title: "Failed to Record".local, message: "Unable to create output folder!".local, button1: "OK").runModal()
                 return
             }
+        }
+        let targetDir = SCContext.recOutputBase.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? outputPath
+        if let free = DiskSpace.availableBytes(at: targetDir), free < DiskSpace.startThreshold {
+            SCContext.streamType = nil
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            Analytics.startFailed(step: "output", type: requestedType, reason: "lowDiskSpace")
+            let msg = String(format: "Not enough free disk space! Only %@ left on the output volume.".local, DiskSpace.formatted(free))
+            _ = createAlert(title: "Failed to Record".local, message: msg, button1: "OK").runModal()
+            return
         }
         
         // file preparation
@@ -479,6 +490,13 @@ extension AppDelegate {
         }
         if !audioOnly { registerGlobalMouseMonitor() }
         HiddenAppsWatcher.start(stream: stream, filter: filter)
+        if let watchPath = SCContext.filePath {
+            DiskSpace.startMonitoring(watchPath) { free in
+                let msg = String(format: "The output disk is almost full, only %@ left.".local, DiskSpace.formatted(free))
+                SCContext.showNotification(title: "Recording Stopped".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
+                SCContext.stopRecording(reason: "lowDiskSpace")
+            }
+        }
         Analytics.recordingStarted(SCContext.streamType, id: attemptID)
         DispatchQueue.main.async { updateStatusBar() }
     }
