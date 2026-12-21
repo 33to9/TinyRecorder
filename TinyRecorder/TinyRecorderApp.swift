@@ -366,6 +366,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         previewWindow.backgroundColor = .clear
     }
 
+    @MainActor
     private func registerHotkeys() {
         KeyboardShortcuts.onKeyDown(for: .showPanel) {
             Analytics.toolbarWillOpen(from: "hotkey")
@@ -439,6 +440,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         checkDuplicateInstance()
     }
 
+    @MainActor
     private func finishSingleInstanceLaunch() {
         guard !singleInstanceStarted else { return }
         singleInstanceStarted = true
@@ -572,6 +574,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     /// briefly see the old instance that is still shutting down, so retry for a few seconds
     /// before complaining. Defers single-instance setup (hotkeys, status bar, recovery) until
     /// confirmed unique so a duplicate never corrupts live recordings or mix temp files.
+    @MainActor
     func checkDuplicateInstance(retries: Int = 6) {
         let others = AppDelegate.otherRunningInstances()
         if others.isEmpty {
@@ -579,7 +582,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
         if retries > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.checkDuplicateInstance(retries: retries - 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                Task { @MainActor in self.checkDuplicateInstance(retries: retries - 1) }
+            }
             return
         }
         others.first?.activate(options: .activateIgnoringOtherApps)
