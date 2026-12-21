@@ -81,7 +81,11 @@ class PopoverState: ObservableObject {
 struct StatusBarItem: View {
     /// When hosted inside the floating Recording Controller, always keep the stop / pause
     /// buttons visible instead of requiring hover in mini mode.
-    var alwaysShowControls: Bool = false
+    let alwaysShowControls: Bool
+
+    init(alwaysShowControls: Bool = false) {
+        self.alwaysShowControls = alwaysShowControls
+    }
     @State private var deviceWindowIsShowing = true
     @State private var isMainMenuShowing = false
     @State private var isHovering = false
