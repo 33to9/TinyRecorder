@@ -43,7 +43,16 @@ class SCContext {
     static var sessionStarted = false
     static var writerFailureReported = false
     // 录制开始时的设置快照：停止时使用，避免录制中途修改设置导致清理不一致
-    static var recMic = false
+    static var recMic = false {
+        didSet {
+            let value = recMic
+            if Thread.isMainThread {
+                PopoverState.shared.hasMic = value
+            } else {
+                DispatchQueue.main.async { PopoverState.shared.hasMic = value }
+            }
+        }
+    }
     static var recWinSound = false
     static var recRemuxAudio = false
     /// Recordings still mixing their audio tracks after stopping (main thread only). Quitting
@@ -85,7 +94,18 @@ class SCContext {
     static var screen: SCDisplay?
     static var window: [SCWindow]?
     static var application: [SCRunningApplication]?
-    static var streamType: StreamType?
+    static var streamType: StreamType? {
+        didSet {
+            let value = streamType
+            let update = {
+                PopoverState.shared.streamType = value
+                if value == nil {
+                    PopoverState.shared.isControlPanelPinned = false
+                }
+            }
+            if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
+        }
+    }
     static var availableContent: SCShareableContent?
     /// Why the last refreshAvailableContent failed (for the statistics; nil when it succeeded).
     static var lastContentError: Error?

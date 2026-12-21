@@ -389,3 +389,11 @@
 "The output disk is almost full, only %@ left." = "輸出磁碟即將寫滿，僅剩 %@。";
 "The recording was saved with separate audio tracks to: %@" = "錄製檔案已儲存為多音軌格式：%@";
 "Toggle Microphone Mute" = "切換麥克風靜音";
+"Camera Overlay" = "攝影機懸浮視窗";
+"Mute Microphone" = "靜音麥克風";
+"Pause Recording" = "暫停錄製";
+"Recording" = "錄製";
+"Resume Recording" = "繼續錄製";
+"Show Recording Controller" = "顯示錄製控制列";
+"Toggle Mobile Device Window" = "顯示/隱藏行動裝置視窗";
+"Unmute Microphone" = "取消麥克風靜音";

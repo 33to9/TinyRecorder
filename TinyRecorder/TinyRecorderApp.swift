@@ -112,6 +112,59 @@ struct TinyRecorderApp: App {
                 CheckForUpdatesView(updater: updaterController.updater)
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
             }
+            RecordingCommands()
+        }
+    }
+}
+
+struct RecordingCommands: Commands {
+    @ObservedObject private var state = PopoverState.shared
+
+    private var isRecording: Bool { state.streamType != nil }
+    private var canPauseOrDiscard: Bool { state.streamType != nil && state.streamType != .idevice }
+    private var canToggleMicMute: Bool { canPauseOrDiscard && state.hasMic }
+
+    var body: some Commands {
+        CommandMenu("Recording") {
+            Button("Stop Recording") {
+                if SCContext.streamType != nil {
+                    stopActiveRecording()
+                } else {
+                    cancelActiveCountdown()
+                }
+            }
+            .keyboardShortcut(".", modifiers: .command)
+            .disabled(!isRecording && !state.isCountingDown)
+
+            Button(state.isPaused ? "Resume Recording" : "Pause Recording") {
+                if SCContext.stream != nil { SCContext.pauseRecording() }
+            }
+            .disabled(!canPauseOrDiscard)
+
+            Button(state.isMicMuted ? "Unmute Microphone" : "Mute Microphone") {
+                SCContext.toggleMicrophoneMute()
+            }
+            .disabled(!canToggleMicMute)
+
+            Button("Discard Recording") {
+                if SCContext.stream != nil { SCContext.discardRecording() }
+            }
+            .disabled(!canPauseOrDiscard)
+
+            Divider()
+
+            Button("Show Recording Controller") {
+                showRecordingController(pinned: true)
+            }
+            .disabled(!isRecording)
+
+            Button("Open Main Panel") {
+                Analytics.toolbarWillOpen(from: "menu")
+                let delegate = (NSApp.delegate as? AppDelegate) ?? AppDelegate.shared
+                _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .disabled(isRecording)
         }
     }
 }
@@ -344,6 +397,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         controlPanel.isReleasedWhenClosed = false
         controlPanel.titlebarAppearsTransparent = true
         controlPanel.isMovableByWindowBackground = true
+        controlPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         
         previewWindow.level = .statusBar
         previewWindow.titlebarAppearsTransparent = true
@@ -354,7 +408,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         KeyboardShortcuts.onKeyDown(for: .showPanel) {
             Analytics.toolbarWillOpen(from: "hotkey")
             _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
-            if SCContext.stream == nil { NSApp.activate(ignoringOtherApps: true) }
+            if SCContext.streamType == nil { NSApp.activate(ignoringOtherApps: true) }
         }
         KeyboardShortcuts.onKeyDown(for: .saveFrame) { if SCContext.stream != nil { SCContext.saveFrame = true }}
         KeyboardShortcuts.onKeyDown(for: .screenMagnifier) { if SCContext.stream != nil { SCContext.isMagnifierEnabled.toggle() }}
@@ -579,8 +633,84 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         NSApp.activate(ignoringOtherApps: true)
     }
     
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        if SCContext.streamType != nil {
+            let stopItem = NSMenuItem(title: "Stop Recording".local, action: #selector(dockStopRecording), keyEquivalent: "")
+            stopItem.target = self
+            menu.addItem(stopItem)
+
+            if SCContext.streamType != .idevice {
+                let pauseTitle = SCContext.isPaused ? "Resume Recording".local : "Pause Recording".local
+                let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(dockPauseResumeRecording), keyEquivalent: "")
+                pauseItem.target = self
+                menu.addItem(pauseItem)
+
+                if SCContext.recMic {
+                    let micTitle = SCContext.isMicMuted ? "Unmute Microphone".local : "Mute Microphone".local
+                    let micItem = NSMenuItem(title: micTitle, action: #selector(dockToggleMicMute), keyEquivalent: "")
+                    micItem.target = self
+                    menu.addItem(micItem)
+                }
+
+                let discardItem = NSMenuItem(title: "Discard Recording".local, action: #selector(dockDiscardRecording), keyEquivalent: "")
+                discardItem.target = self
+                menu.addItem(discardItem)
+            }
+
+            menu.addItem(NSMenuItem.separator())
+
+            let controllerItem = NSMenuItem(title: "Show Recording Controller".local, action: #selector(dockShowRecordingController), keyEquivalent: "")
+            controllerItem.target = self
+            menu.addItem(controllerItem)
+        } else if countdownPanel.isVisible {
+            let stopItem = NSMenuItem(title: "Stop Recording".local, action: #selector(dockStopRecording), keyEquivalent: "")
+            stopItem.target = self
+            menu.addItem(stopItem)
+        } else {
+            let openItem = NSMenuItem(title: "Open Main Panel".local, action: #selector(dockOpenMainPanel), keyEquivalent: "")
+            openItem.target = self
+            menu.addItem(openItem)
+        }
+        return menu
+    }
+
+    @objc func dockStopRecording() {
+        if SCContext.streamType != nil {
+            stopActiveRecording()
+        } else {
+            cancelActiveCountdown()
+        }
+    }
+
+    @objc func dockPauseResumeRecording() {
+        if SCContext.stream != nil { SCContext.pauseRecording() }
+    }
+
+    @objc func dockToggleMicMute() {
+        SCContext.toggleMicrophoneMute()
+    }
+
+    @objc func dockDiscardRecording() {
+        if SCContext.stream != nil { SCContext.discardRecording() }
+    }
+
+    @objc func dockShowRecordingController() {
+        showRecordingController(pinned: true)
+    }
+
+    @objc func dockOpenMainPanel() {
+        Analytics.toolbarWillOpen(from: "reopen")
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         let opener = Analytics.toolbarOpenRequested()
+        if SCContext.streamType != nil {
+            showRecordingController(pinned: true)
+            return false
+        }
         if SCContext.stream == nil {
             let w1 = NSApp.windows.filter({ !$0.title.contains("Item-0") && !$0.title.isEmpty && $0.isVisible })
             let w2 = w1.filter({ !$0.title.contains(".qma") })
@@ -1250,6 +1380,18 @@ let windowStartBarOriginKey = "windowStartBarOrigin"
 /// Title of the Start toolbar shown after clicking a window (Window Area / click to select)
 let windowStartBarTitle = "Window Start Bar"
 
+/// Cancels an active countdown before recording starts (e.g. from the Recording menu or Dock).
+@discardableResult
+func cancelActiveCountdown(reason: String = "user") -> Bool {
+    guard countdownPanel.isVisible else { return false }
+    Analytics.recordingCancelled(step: "countdown", reason: reason)
+    for w in NSApp.windows.filter({
+        $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local
+    }) { w.close() }
+    PopoverState.shared.isCountingDown = false
+    return true
+}
+
 /// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad).
 /// Does nothing while a recording is still starting up. `reason`: see Analytics.recordingFinished.
 func stopActiveRecording(reason: String = "user") {
@@ -1284,14 +1426,15 @@ func findNSSplitVIew(view: NSView?) -> NSSplitView? {
     return nil
 }
 
-func getStatusBarWidth() -> CGFloat {
+func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     @AppStorage("miniStatusBar") var miniStatusBar: Bool = false
+    let mini = forceExpanded ? false : miniStatusBar
     var width = 158.0
     switch SCContext.streamType {
-    case nil: width = miniStatusBar ? 36.0 : 36.0
-    case .idevice: width = miniStatusBar ? 68.0 : 138.0
-    case .systemaudio: width = miniStatusBar ? 68.0 : 114.0
-    default: width = miniStatusBar ? 78.0 : 158.0
+    case nil: width = mini ? 36.0 : 36.0
+    case .idevice: width = mini ? 68.0 : 138.0
+    case .systemaudio: width = mini ? 68.0 : 114.0
+    default: width = mini ? 78.0 : 158.0
     }
     if SCContext.streamType != nil && SCContext.recMic && SCContext.streamType != .idevice {
         width += 20.0

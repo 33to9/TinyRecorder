@@ -362,3 +362,11 @@
 "The output disk is almost full, only %@ left." = "Das Zielvolume ist fast voll, nur noch %@ verfügbar.";
 "The recording was saved with separate audio tracks to: %@" = "Die Aufnahme wurde mit getrennten Audiospuren gespeichert unter: %@";
 "Toggle Microphone Mute" = "Mikrofon stummschalten";
+"Camera Overlay" = "Kameraüberlagerung";
+"Mute Microphone" = "Mikrofon stummschalten";
+"Pause Recording" = "Aufnahme pausieren";
+"Recording" = "Aufnahme";
+"Resume Recording" = "Aufnahme fortsetzen";
+"Show Recording Controller" = "Aufnahmesteuerung anzeigen";
+"Toggle Mobile Device Window" = "Mobilgerät-Fenster ein-/ausblenden";
+"Unmute Microphone" = "Mikrofon aktivieren";

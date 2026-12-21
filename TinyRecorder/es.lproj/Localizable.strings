@@ -363,3 +363,11 @@
 "The output disk is almost full, only %@ left." = "El disco de destino está casi lleno, solo quedan %@.";
 "The recording was saved with separate audio tracks to: %@" = "La grabación se guardó con pistas de audio separadas en: %@";
 "Toggle Microphone Mute" = "Silenciar o activar micrófono";
+"Camera Overlay" = "Superposición de cámara";
+"Mute Microphone" = "Silenciar micrófono";
+"Pause Recording" = "Pausar grabación";
+"Recording" = "Grabación";
+"Resume Recording" = "Reanudar grabación";
+"Show Recording Controller" = "Mostrar control de grabación";
+"Toggle Mobile Device Window" = "Mostrar u ocultar ventana del dispositivo móvil";
+"Unmute Microphone" = "Activar micrófono";

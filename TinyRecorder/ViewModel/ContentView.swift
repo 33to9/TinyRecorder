@@ -346,6 +346,9 @@ struct CountdownView: View {
                 }
             }
         }
+        .onDisappear {
+            PopoverState.shared.isCountingDown = countdownPanel.isVisible
+        }
     }
 }
 
@@ -480,6 +483,7 @@ extension AppDelegate {
             countdownPanel.contentView = contentView
             countdownPanel.setFrame(frame, display: true)
             countdownPanel.makeKeyAndOrderFront(self)
+            PopoverState.shared.isCountingDown = true
         }
     }
     

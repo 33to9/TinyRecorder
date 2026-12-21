@@ -362,3 +362,11 @@
 "The output disk is almost full, only %@ left." = "保存先ディスクの空き容量が残りわずかです（残り %@）。";
 "The recording was saved with separate audio tracks to: %@" = "録画は音声トラックを分離した状態で保存されました: %@";
 "Toggle Microphone Mute" = "マイクのミュートを切り替え";
+"Camera Overlay" = "カメラオーバーレイ";
+"Mute Microphone" = "マイクをミュート";
+"Pause Recording" = "録画を一時停止";
+"Recording" = "録画";
+"Resume Recording" = "録画を再開";
+"Show Recording Controller" = "録画コントローラを表示";
+"Toggle Mobile Device Window" = "モバイルデバイスウィンドウを表示／非表示";
+"Unmute Microphone" = "マイクのミュートを解除";

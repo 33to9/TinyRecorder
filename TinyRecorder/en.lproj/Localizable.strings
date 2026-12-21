@@ -364,3 +364,11 @@
 "The output disk is almost full, only %@ left." = "The output disk is almost full, only %@ left.";
 "The recording was saved with separate audio tracks to: %@" = "The recording was saved with separate audio tracks to: %@";
 "Toggle Microphone Mute" = "Toggle Microphone Mute";
+"Camera Overlay" = "Camera Overlay";
+"Mute Microphone" = "Mute Microphone";
+"Pause Recording" = "Pause Recording";
+"Recording" = "Recording";
+"Resume Recording" = "Resume Recording";
+"Show Recording Controller" = "Show Recording Controller";
+"Toggle Mobile Device Window" = "Toggle Mobile Device Window";
+"Unmute Microphone" = "Unmute Microphone";
