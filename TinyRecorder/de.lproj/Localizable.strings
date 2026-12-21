@@ -375,3 +375,6 @@
 "TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder kann keine Aufnahmen im ausgewählten Ordner speichern. Bitte wählen Sie einen anderen Ordner.";
 "Unable to convert microphone audio format." = "Das Audioformat des Mikrofons konnte nicht konvertiert werden.";
 "macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS erfordert Ihre Zustimmung unter Systemeinstellungen → Allgemein → Anmeldeobjekte, um TinyRecorder beim Anmelden zu starten.";
+"Clear All" = "Alle löschen";
+"Shortcuts are unset by default to avoid conflicts with other apps." = "Tastenkurzbefehle sind standardmäßig nicht belegt, um Konflikte mit anderen Apps zu vermeiden.";
+"Use Recommended Shortcuts" = "Empfohlene Kurzbefehle verwenden";

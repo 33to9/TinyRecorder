@@ -556,30 +556,88 @@ struct OutputView: View {
 }
 
 struct HotkeyView: View {
+    @State private var hasAnyShortcut = false
+    @State private var matchesRecommended = false
+
+    private func refreshShortcutState() {
+        hasAnyShortcut = KeyboardShortcuts.Name.all.contains { KeyboardShortcuts.getShortcut(for: $0) != nil }
+        let recommended = KeyboardShortcuts.Name.recommendedForCurrentOS
+        matchesRecommended = !recommended.isEmpty && recommended.allSatisfy { name, shortcut in
+            shortcut.isTakenBySystem || KeyboardShortcuts.getShortcut(for: name) == shortcut
+        }
+    }
+
+    private func applyRecommendedShortcuts() {
+        let recommended = KeyboardShortcuts.Name.recommendedForCurrentOS
+        let targetByName = Dictionary(uniqueKeysWithValues: recommended)
+        let targetShortcuts = Set(recommended.map(\.1))
+        // Clear any existing binding that would collide with a preset key before registering.
+        for name in KeyboardShortcuts.Name.all {
+            if let existing = KeyboardShortcuts.getShortcut(for: name),
+               targetShortcuts.contains(existing),
+               targetByName[name] != existing {
+                KeyboardShortcuts.setShortcut(nil, for: name)
+            }
+        }
+        for (name, shortcut) in recommended where !shortcut.isTakenBySystem {
+            if KeyboardShortcuts.getShortcut(for: name) != shortcut {
+                KeyboardShortcuts.setShortcut(shortcut, for: name)
+            }
+        }
+        refreshShortcutState()
+    }
+
+    private func clearAllShortcuts() {
+        for name in KeyboardShortcuts.Name.all {
+            KeyboardShortcuts.setShortcut(nil, for: name)
+        }
+        refreshShortcutState()
+    }
+
+    private func recorder(for name: KeyboardShortcuts.Name) -> some View {
+        KeyboardShortcuts.Recorder("", name: name) { _ in
+            DispatchQueue.main.async { refreshShortcutState() }
+        }
+    }
+
     var body: some View {
         SForm(spacing: 10) {
             SGroupBox(label: "Hotkey") {
-                SItem(label: "Open Main Panel") { KeyboardShortcuts.Recorder("", name: .showPanel) }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Shortcuts are unset by default to avoid conflicts with other apps.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        Button("Use Recommended Shortcuts") { applyRecommendedShortcuts() }
+                            .disabled(matchesRecommended)
+                        Button("Clear All") { clearAllShortcuts() }
+                            .disabled(!hasAnyShortcut)
+                        Spacer()
+                    }
+                }
+                SDivider()
+                SItem(label: "Open Main Panel") { recorder(for: .showPanel) }
             }
             SGroupBox {
-                SItem(label: "Stop Recording") { KeyboardShortcuts.Recorder("", name: .stop) }
+                SItem(label: "Stop Recording") { recorder(for: .stop) }
                 SDivider()
-                SItem(label: "Pause / Resume") { KeyboardShortcuts.Recorder("", name: .pauseResume) }
+                SItem(label: "Pause / Resume") { recorder(for: .pauseResume) }
                 SDivider()
-                SItem(label: "Toggle Microphone Mute") { KeyboardShortcuts.Recorder("", name: .toggleMicMute) }
+                SItem(label: "Toggle Microphone Mute") { recorder(for: .toggleMicMute) }
                 SDivider()
-                SItem(label: "Discard Recording") { KeyboardShortcuts.Recorder("", name: .discard) }
+                SItem(label: "Discard Recording") { recorder(for: .discard) }
             }
             SGroupBox {
                 if #available(macOS 13, *) {
-                    SItem(label: "Record System Audio") { KeyboardShortcuts.Recorder("", name: .startWithAudio) }
+                    SItem(label: "Record System Audio") { recorder(for: .startWithAudio) }
                     SDivider()
                 }
-                SItem(label: "Record Current Screen") { KeyboardShortcuts.Recorder("", name: .startWithScreen) }
+                SItem(label: "Record Current Screen") { recorder(for: .startWithScreen) }
                 SDivider()
-                SItem(label: "Record Topmost Window") { KeyboardShortcuts.Recorder("", name: .startWithWindow) }
+                SItem(label: "Record Topmost Window") { recorder(for: .startWithWindow) }
                 SDivider()
-                SItem(label: "Select Area to Record") { KeyboardShortcuts.Recorder("", name: .startWithArea) }
+                SItem(label: "Select Area to Record") { recorder(for: .startWithArea) }
                 SDivider()
                 Text("Press a recording hotkey again to stop the recording.")
                     .font(.footnote)
@@ -587,11 +645,12 @@ struct HotkeyView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             SGroupBox {
-                SItem(label: "Save Current Frame") { KeyboardShortcuts.Recorder("", name: .saveFrame) }
+                SItem(label: "Save Current Frame") { recorder(for: .saveFrame) }
                 SDivider()
-                SItem(label: "Toggle Screen Magnifier") {KeyboardShortcuts.Recorder("", name: .screenMagnifier) }
+                SItem(label: "Toggle Screen Magnifier") { recorder(for: .screenMagnifier) }
             }
         }
+        .onAppear { refreshShortcutState() }
     }
 }
 
@@ -653,6 +712,42 @@ extension KeyboardShortcuts.Name {
     static let stop = Self("stop")
     static let discard = Self("discard")
     static let showPanel = Self("showPanel")
+
+    static let all: [Self] = [
+        .showPanel,
+        .stop,
+        .pauseResume,
+        .toggleMicMute,
+        .discard,
+        .startWithAudio,
+        .startWithScreen,
+        .startWithWindow,
+        .startWithArea,
+        .saveFrame,
+        .screenMagnifier,
+    ]
+
+    /// Opt-in preset applied only when the user clicks "Use Recommended Shortcuts".
+    /// Uses ⌃⌥⌘ combinations to avoid colliding with system and common app shortcuts,
+    /// and intentionally leaves destructive "Discard Recording" unset.
+    static var recommendedForCurrentOS: [(Self, KeyboardShortcuts.Shortcut)] {
+        let mods: NSEvent.ModifierFlags = [.control, .option, .command]
+        var preset: [(Self, KeyboardShortcuts.Shortcut)] = [
+            (.showPanel, .init(.r, modifiers: mods)),
+            (.stop, .init(.s, modifiers: mods)),
+            (.pauseResume, .init(.p, modifiers: mods)),
+            (.toggleMicMute, .init(.m, modifiers: mods)),
+        ]
+        if #available(macOS 13, *) {
+            preset.append((.startWithAudio, .init(.a, modifiers: mods)))
+        }
+        preset.append(contentsOf: [
+            (.startWithScreen, .init(.three, modifiers: mods)),
+            (.startWithWindow, .init(.w, modifiers: mods)),
+            (.startWithArea, .init(.four, modifiers: mods)),
+        ])
+        return preset
+    }
 }
 
 extension AppDelegate {
