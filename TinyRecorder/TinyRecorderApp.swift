@@ -1431,7 +1431,7 @@ let windowStartBarOriginKey = "windowStartBarOrigin"
 let windowStartBarTitle = "Window Start Bar"
 
 func refreshRecordingMainMenu() {
-    let work = {
+    let work: () -> Void = {
         (NSApp.delegate as? AppDelegate)?.refreshRecordingMenu()
     }
     if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
