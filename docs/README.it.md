@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - Solo l'audio di sistema, con o senza il microfono
 - **Un iPhone o iPad collegato**: vedi sotto
 - Sovrapposizione fotocamera e Sovrapposizione relatore (macOS 14 e versioni successive) durante la registrazione
+- Controllo della registrazione dalla barra dei menu, dal menu **Registrazione** (`⌘.` per interrompere), dal menu del Dock o dal pannello di controllo mobile
 
 ### Registrare un iPhone / iPad
 

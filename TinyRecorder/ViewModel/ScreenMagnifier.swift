@@ -7,9 +7,9 @@
 import SwiftUI
 
 struct ScreenMagnifier: View {
-    // Plain property (not @State) so the hosting view's rootView can be updated in place.
-    var screenShot: NSImage!
-    var event: NSEvent!
+    // Plain properties (not @State) so the hosting view's rootView can be updated in place.
+    var screenShot: NSImage
+    var event: NSEvent
     
     var body: some View {
         ZStack {
@@ -22,11 +22,11 @@ struct ScreenMagnifier: View {
                         .foregroundColor(.blue.opacity(0.5))
                 )
                 .background(
-                    Image(nsImage: screenShot!)
+                    Image(nsImage: screenShot)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: (screenShot?.size.width)!*3, height: (screenShot?.size.height)!*3)
+                        .frame(width: screenShot.size.width * 3, height: screenShot.size.height * 3)
                 )
         }
     }

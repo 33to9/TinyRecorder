@@ -475,6 +475,7 @@ extension AppDelegate {
                 refcon: nil,
                 compressionSessionOut: &session
             )
+            if let session { VTCompressionSessionInvalidate(session) }
             
             if status != noErr && !SCContext.recQuiet {
                 let button = showAlertSyncOnMainThread(
@@ -1043,61 +1044,45 @@ extension AppDelegate {
         }
     }
     
+    private static let frameSaveCIContext = CIContext()
+    private static let frameSaveQueue = DispatchQueue(label: "com.33to9.TinyRecorder.frameSave", qos: .userInitiated)
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         // 运行在 streamQueue 上：只处理当前录制的 stream，忽略已放弃的旧 stream
         if SCContext.activeStream != ObjectIdentifier(stream) { return }
         if SCContext.saveFrame, let imageBuffer = sampleBuffer.imageBuffer {
             SCContext.saveFrame = false
-            
-            var ciImage = CIImage(cvPixelBuffer: imageBuffer)
+            let isHDR = recordHDR
             let url = "\(SCContext.getFilePath(capture: true)).png".url
-            if !recordHDR {
-                sampleBuffer.nsImage?.saveToFile(url)
-            } else {
-                let context = CIContext()
-                
-                // Create the HEIF destination with the correct UTI
-                //            if let destination = url? {
-                // Specify format and color space (assuming default settings here)
-                //                let format = CIFormat.rgb10
-                let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
-                
-                // let colorSpace = ciImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-                
-                // Image exposure needs to be increased by one stop to match the original
-                ciImage = ciImage.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
-                
-                
-                
-                
-                
-                //                context.writeHEIF10Representation(of: ciImage, to: destination as! URL, colorSpace: colorSpace)
-                do{
-                    // try context.writeHEIF10Representation(of:ciImage,
-                    //                                       to:url,
-                    //                                       colorSpace:colorSpace,
-                    //                                       options: [
-                    //     kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 1.0
-                    if #available(macOS 14.0, *) {
-                        try context.writePNGRepresentation(of:ciImage,
-                                                           to:url,
-                                                           format: .RGB10,
-                                                           colorSpace:colorSpace
-                        )
-                    } else {
-                        // Fallback on earlier versions
-                        print("RGB10 PNG not supported on this macOS version")
-                        try context.writePNGRepresentation(of:ciImage,
-                                                           to:url,
-                                                           format: .RGBA8,
-                                                           colorSpace:colorSpace)
+            let baseCI = CIImage(cvPixelBuffer: imageBuffer)
+            if !isHDR {
+                // Render CGImage immediately so SCStream's IOSurface buffer is returned right away,
+                // then encode PNG and write to disk off streamQueue to avoid dropping live frames.
+                if let cgImage = Self.frameSaveCIContext.createCGImage(baseCI, from: baseCI.extent) {
+                    Self.frameSaveQueue.async {
+                        if let error = ScriptTargets.writeImage(cgImage, to: url.path) {
+                            print("Error saving frame: \(error)")
+                        }
                     }
-                    //        try context.writePNGRepresentation(of:outImage, to:outURL, format: .RGBA16,colorSpace:colorSpace,options:[:])
-                } catch let error {
-                    // Handle the error case
-                    print("Error: \(error)")
                 }
-                //                CGImageDestinationFinalize(destination)
+            } else {
+                let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
+                // Image exposure needs to be increased by one stop to match the original
+                let adjusted = baseCI.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
+                if let cgImage = Self.frameSaveCIContext.createCGImage(adjusted, from: adjusted.extent, format: .RGBA16, colorSpace: colorSpace) {
+                    Self.frameSaveQueue.async {
+                        let outCI = CIImage(cgImage: cgImage)
+                        do {
+                            if #available(macOS 14.0, *) {
+                                try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGB10, colorSpace: colorSpace)
+                            } else {
+                                try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGBA8, colorSpace: colorSpace)
+                            }
+                        } catch {
+                            print("Error saving HDR frame: \(error)")
+                        }
+                    }
+                }
             }
         }
         // 本回调运行在 SCContext.streamQueue（串行）上

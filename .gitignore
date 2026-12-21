@@ -103,3 +103,4 @@ erro/
 # Brand kit generator output (zip) and Python cache
 TinyRecorder-Brand-Kit/deliverables/
 __pycache__/
+*.pyc

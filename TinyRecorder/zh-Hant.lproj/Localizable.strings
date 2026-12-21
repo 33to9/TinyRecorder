@@ -135,14 +135,12 @@
 "Unable to create output folder!" = "無法建立輸出資料夾!";
 "The output path is a file instead of a folder!"= "所選的儲存位置是一個檔案, 應該是資料夾!";
 "Mini size Menu Bar controller" = "使用迷你選單列控制器";
-"Error" = "錯誤";
 "Already recording!" = "正在錄製中!";
 "Invalid screen number!" = "無效的螢幕編號!";
 "No such application!" = "找不到此應用程式!";
 "This application has no windows!" = "此應用程式沒有可錄製的視窗!";
 "This app exists in multiple screens, please select it manually!" = "此應用程式同時存在於多個螢幕中, 請手動選擇!";
 "No such window!" = "找不到此視窗!";
-"Duplicate window exists, please select it manually!" = "存在多個同名視窗, 請手動選擇!";
 "Unable to find the screen this window belongs to!" = "無法確認此視窗所屬的螢幕!";
 "General" = "一般設定";
 "Recorder" = "錄製設定";
@@ -257,8 +255,6 @@
 "Lossless" = "無損";
 "ALAC (Lossless)" = "ALAC（無損）";
 "FLAC (Lossless)" = "FLAC（無損）";
-"No Audio Connection" = "無法取得音訊";
-"Unable to get audio stream on this device, only screen content will be recorded!" = "無法取得此裝置的音訊，將只錄製畫面！";
 "No content was captured." = "沒有錄到任何內容。";
 "Recording Failed" = "錄製失敗";
 "Unknown" = "未知";
@@ -323,7 +319,6 @@
 "Error: failed to fetch available content: " = "錯誤：取得可錄製內容失敗：";
 "H.264" = "H.264";
 "H.265" = "H.265";
-"Low (0.5x)" = "低 (0.5x)";
 "MOV" = "MOV";
 "MP3" = "MP3";
 "MP4" = "MP4";

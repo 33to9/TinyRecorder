@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - 只录系统声音，可同时录麦克风
 - **连接到 Mac 的 iPhone 或 iPad**，见下文
 - 录制时显示摄像头悬浮窗、演讲者前置（macOS 14 及以上）
+- 录制期间可通过菜单栏、顶部 **录制** 菜单（`⌘.` 停止）、程序坞右键菜单或悬浮控制条停止、暂停和静音
 
 ### 录制 iPhone / iPad
 

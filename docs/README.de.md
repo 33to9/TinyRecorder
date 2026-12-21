@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - Nur das Systemaudio, mit oder ohne Mikrofon
 - **Ein angeschlossenes iPhone oder iPad** – siehe unten
 - Kameraeinblendung und Moderatorüberlagerung (ab macOS 14) während der Aufnahme
+- Steuerung über die Menüleiste, das Menü **Aufnahme** (`⌘.` zum Stoppen), das Dock-Kontextmenü oder die schwebende Aufnahmesteuerung
 
 ### iPhone / iPad aufnehmen
 

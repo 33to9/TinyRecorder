@@ -77,11 +77,9 @@
 "Display " = "Display ";
 "Don't Create Thumbnails" = "Don't Create Thumbnails";
 "Don't remind me again" = "Don't remind me again";
-"Duplicate window exists, please select it manually!" = "Duplicate window exists, please select it manually!";
 "Enable Acoustic Echo Cancellation" = "Enable Acoustic Echo Cancellation";
 "Encoder" = "Encoder";
 "Encoder Warning" = "Encoder Warning";
-"Error" = "Error";
 "Error: failed to fetch available content: " = "Error: failed to fetch available content: ";
 "Exclude Files on Desktop" = "Exclude Files on Desktop";
 "Exclude TinyRecorder itself" = "Exclude TinyRecorder itself";
@@ -128,7 +126,6 @@
 "Launch at Login" = "Launch at Login";
 "Lossless" = "Lossless";
 "Low" = "Low";
-"Low (0.5x)" = "Low (0.5x)";
 "MOV" = "MOV";
 "MP3" = "MP3";
 "MP4" = "MP4";
@@ -149,7 +146,6 @@
 "Mute" = "Mute";
 "Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later." = "Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later.";
 "Next" = "Next";
-"No Audio Connection" = "No Audio Connection";
 "No Cameras Found!" = "No Cameras Found!";
 "No Devices Found!" = "No Devices Found!";
 "No Title" = "No Title";
@@ -283,7 +279,6 @@
 "Unable to create export session." = "Unable to create export session.";
 "Unable to create output folder!" = "Unable to create output folder!";
 "Unable to find the screen this window belongs to!" = "Unable to find the screen this window belongs to!";
-"Unable to get audio stream on this device, only screen content will be recorded!" = "Unable to get audio stream on this device, only screen content will be recorded!";
 "Unable to use camera overlayer when recording a single window!" = "Unable to use camera overlayer when recording a single window!";
 "Unknown" = "Unknown";
 "Unknown Error" = "Unknown Error";

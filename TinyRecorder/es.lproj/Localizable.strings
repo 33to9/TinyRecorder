@@ -76,11 +76,9 @@
 "Display " = "Pantalla ";
 "Don't Create Thumbnails" = "No crear miniaturas";
 "Don't remind me again" = "No volver a recordar";
-"Duplicate window exists, please select it manually!" = "Hay una ventana duplicada. ¡Selecciónala manualmente!";
 "Enable Acoustic Echo Cancellation" = "Activar la cancelación de eco acústico";
 "Encoder" = "Codificador";
 "Encoder Warning" = "Aviso del codificador";
-"Error" = "Error";
 "Error: failed to fetch available content: " = "Error: no se pudo obtener el contenido disponible: ";
 "Exclude Files on Desktop" = "Excluir archivos del escritorio";
 "Exclude TinyRecorder itself" = "Excluir el propio TinyRecorder";
@@ -127,7 +125,6 @@
 "Launch at Login" = "Abrir al iniciar sesión";
 "Lossless" = "Sin pérdida";
 "Low" = "Baja";
-"Low (0.5x)" = "Baja (0,5x)";
 "MOV" = "MOV";
 "MP3" = "MP3";
 "MP4" = "MP4";
@@ -148,7 +145,6 @@
 "Mute" = "Silenciar";
 "Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later." = "¿Vas a narrar un tutorial o un informe de errores? Permite el micrófono ahora para que tu primera grabación no se vea interrumpida por un aviso del sistema. Puedes omitir este paso y activarlo más tarde.";
 "Next" = "Siguiente";
-"No Audio Connection" = "Sin conexión de audio";
 "No Cameras Found!" = "¡No se encontraron cámaras!";
 "No Devices Found!" = "¡No se encontraron dispositivos!";
 "No Title" = "Sin título";
@@ -282,7 +278,6 @@
 "Unable to create export session." = "No se pudo crear la sesión de exportación.";
 "Unable to create output folder!" = "¡No se pudo crear la carpeta de salida!";
 "Unable to find the screen this window belongs to!" = "¡No se encontró la pantalla a la que pertenece esta ventana!";
-"Unable to get audio stream on this device, only screen content will be recorded!" = "No se pudo obtener el flujo de audio de este dispositivo. ¡Solo se grabará el contenido de la pantalla!";
 "Unable to use camera overlayer when recording a single window!" = "¡No se puede usar la superposición de cámara al grabar una sola ventana!";
 "Unknown" = "Desconocido";
 "Unknown Error" = "Error desconocido";

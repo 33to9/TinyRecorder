@@ -83,6 +83,7 @@ struct SurpriseView: NSViewRepresentable {
             cell.spinRange = 0.3
             cell.alphaRange = 0.6
             cell.alphaSpeed = alphaSpeed
+            cell.emissionLongitude = -.pi / 2
             cell.emissionRange = CGFloat.pi / 2.5
             cell.contents = NSImage(named: imageName)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             return cell

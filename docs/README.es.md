@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - Solo el audio del sistema, con o sin el micrófono
 - **Un iPhone o iPad conectado**: consulta más abajo
 - Superposición de cámara y Superposición del presentador (macOS 14 y posterior) durante la grabación
+- Control durante la grabación desde la barra de menús, el menú **Grabación** (`⌘.` para detener), el menú del Dock o el controlador flotante
 
 ### Grabar un iPhone o iPad
 

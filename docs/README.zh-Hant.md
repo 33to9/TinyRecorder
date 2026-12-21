@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - 只錄系統聲音，可選擇是否同時收錄麥克風
 - **連接的 iPhone 或 iPad**：詳見下方說明
 - 錄影時顯示攝影機懸浮視窗與「發表人置前」（macOS 14 以上版本）
+- 錄製期間可透過選單列、頂部 **錄製** 選單（`⌘.` 停止）、Dock 右鍵選單或懸浮控制條停止、暫停與靜音
 
 ### 錄製 iPhone／iPad
 

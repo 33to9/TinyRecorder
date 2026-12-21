@@ -75,11 +75,9 @@
 "Display " = "ディスプレイ ";
 "Don't Create Thumbnails" = "サムネールを作成しない";
 "Don't remind me again" = "今後表示しない";
-"Duplicate window exists, please select it manually!" = "同じウインドウが複数あります。手動で選択してください！";
 "Enable Acoustic Echo Cancellation" = "アコースティックエコーキャンセルを有効にする";
 "Encoder" = "エンコーダ";
 "Encoder Warning" = "エンコーダに関する警告";
-"Error" = "エラー";
 "Error: failed to fetch available content: " = "エラー：利用可能なコンテンツを取得できませんでした： ";
 "Exclude Files on Desktop" = "デスクトップ上のファイルを除外";
 "Exclude TinyRecorder itself" = "TinyRecorder 自体を除外";
@@ -126,7 +124,6 @@
 "Launch at Login" = "ログイン時に起動";
 "Lossless" = "ロスレス";
 "Low" = "低";
-"Low (0.5x)" = "低（0.5x）";
 "MOV" = "MOV";
 "MP3" = "MP3";
 "MP4" = "MP4";
@@ -147,7 +144,6 @@
 "Mute" = "消音";
 "Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later." = "チュートリアルやバグ報告にナレーションを入れますか？今マイクを許可しておけば、最初の録画がシステムの確認ダイアログで中断されることはありません。この手順をスキップして、あとで有効にすることもできます。";
 "Next" = "次へ";
-"No Audio Connection" = "オーディオ接続がありません";
 "No Cameras Found!" = "カメラが見つかりません！";
 "No Devices Found!" = "デバイスが見つかりません！";
 "No Title" = "タイトルなし";
@@ -281,7 +277,6 @@
 "Unable to create export session." = "書き出しセッションを作成できません。";
 "Unable to create output folder!" = "出力フォルダを作成できません！";
 "Unable to find the screen this window belongs to!" = "このウインドウが属する画面が見つかりません！";
-"Unable to get audio stream on this device, only screen content will be recorded!" = "このデバイスのオーディオストリームを取得できません。画面の内容のみ録画されます！";
 "Unable to use camera overlayer when recording a single window!" = "単一のウインドウを録画するときは、カメラオーバーレイを使用できません！";
 "Unknown" = "不明";
 "Unknown Error" = "不明なエラー";

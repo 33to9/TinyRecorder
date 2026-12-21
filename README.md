@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - System audio only, with or without the microphone
 - **A connected iPhone or iPad** — see below
 - Camera overlay and Presenter Overlay (macOS 14+) while recording
+- Control recordings from the menu bar, the **Recording** menu (`⌘.` to stop), the Dock right-click menu, or the floating Recording Controller
 
 ### Recording an iPhone / iPad
 

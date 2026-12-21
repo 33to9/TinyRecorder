@@ -144,6 +144,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var recordingPauseMenuItem: NSMenuItem?
     private var recordingMicMenuItem: NSMenuItem?
     private var singleInstanceStarted = false
+    private var isMagnifierCaptureInFlight = false
+    private let magnifierQueue = DispatchQueue(label: "com.33to9.TinyRecorder.magnifier", qos: .userInteractive)
     var filter: SCContentFilter?
     var isResizing = false
 
@@ -196,7 +198,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let mouseLocation = event.locationInWindow
         var windowFrame = mousePointer.frame
         windowFrame.origin = NSPoint(x: mouseLocation.x - windowFrame.width / 2, y: mouseLocation.y - windowFrame.height / 2)
-        mousePointer.contentView = NSHostingView(rootView: MousePointerView(event: event))
+        let pointerView = MousePointerView(event: event)
+        if let host = mousePointer.contentView as? NSHostingView<MousePointerView> {
+            host.rootView = pointerView
+        } else {
+            mousePointer.contentView = NSHostingView(rootView: pointerView)
+        }
         mousePointer.setFrameOrigin(windowFrame.origin)
         mousePointer.orderFront(nil)
     }
@@ -206,18 +213,63 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let mouseLocation = event.locationInWindow
         var windowFrame = screenMagnifier.frame
         windowFrame.origin = NSPoint(x: mouseLocation.x - windowFrame.width / 2, y: mouseLocation.y - windowFrame.height / 2)
+        screenMagnifier.setFrameOrigin(windowFrame.origin)
+        // Coalesce rapid pointer moves so only one screenshot capture runs at a time.
+        guard !isMagnifierCaptureInFlight else { return }
         // Capture only the small area around the cursor (Cocoa global coordinates),
         // which also works across multiple displays.
         let rect = NSRect(x: mouseLocation.x - 67, y: mouseLocation.y - 58, width: 134, height: 116)
-        guard let croppedImage = NSImage.createScreenShot(cocoaRect: rect) else { return }
-        let magnifierView = ScreenMagnifier(screenShot: croppedImage, event: event)
-        if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
-            host.rootView = magnifierView
+        if #available(macOS 14.0, *) {
+            guard let display = SCContext.getSCDisplayWithMouse(), let nsScreen = display.nsScreen else { return }
+            let localRect = CGRect(
+                x: rect.origin.x - nsScreen.frame.minX,
+                y: nsScreen.frame.maxY - rect.maxY,
+                width: rect.width,
+                height: rect.height
+            ).intersection(CGRect(origin: .zero, size: nsScreen.frame.size))
+            guard !localRect.isNull, localRect.width >= 2, localRect.height >= 2 else { return }
+            let filter = SCContentFilter(display: display, excludingWindows: SCContext.getSelfWindows() ?? [])
+            let config = SCStreamConfiguration()
+            config.sourceRect = localRect
+            let scale = nsScreen.backingScaleFactor
+            config.width = max(2, Int(localRect.width * scale))
+            config.height = max(2, Int(localRect.height * scale))
+            config.showsCursor = false
+            config.captureResolution = .nominal
+            isMagnifierCaptureInFlight = true
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { [weak self] cgImage, _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.isMagnifierCaptureInFlight = false
+                    guard SCContext.isMagnifierEnabled && !hideScreenMagnifier, let cgImage else { return }
+                    let image = NSImage(cgImage: cgImage, size: localRect.size)
+                    let magnifierView = ScreenMagnifier(screenShot: image, event: event)
+                    if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
+                        host.rootView = magnifierView
+                    } else {
+                        screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                    }
+                    screenMagnifier.orderFront(nil)
+                }
+            }
         } else {
-            screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+            isMagnifierCaptureInFlight = true
+            magnifierQueue.async { [weak self] in
+                let croppedImage = NSImage.createScreenShot(cocoaRect: rect)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.isMagnifierCaptureInFlight = false
+                    guard SCContext.isMagnifierEnabled && !hideScreenMagnifier, let croppedImage else { return }
+                    let magnifierView = ScreenMagnifier(screenShot: croppedImage, event: event)
+                    if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
+                        host.rootView = magnifierView
+                    } else {
+                        screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                    }
+                    screenMagnifier.orderFront(nil)
+                }
+            }
         }
-        screenMagnifier.setFrameOrigin(windowFrame.origin)
-        screenMagnifier.orderFront(nil)
     }
     
     func registerGlobalMouseMonitor() {

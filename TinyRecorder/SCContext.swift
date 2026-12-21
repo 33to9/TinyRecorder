@@ -120,49 +120,6 @@ class SCContext {
     static var lastContentError: Error?
     static let excludedApps = ["", "com.apple.dock", "com.apple.screencaptureui", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.systemuiserver", "com.apple.WindowManager", "dev.mnpn.Azayaka", "com.gaosun.eul", "com.pointum.hazeover", "net.matthewpalmer.Vanilla", "com.dwarvesv.minimalbar", "com.bjango.istatmenus.status"]
     
-    static func updateAvailableContentSync() -> SCShareableContent? {
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: SCShareableContent? = nil
-
-        updateAvailableContent { content in
-            result = content
-            semaphore.signal()
-        }
-
-        semaphore.wait()
-        return result
-    }
-    
-    private static func updateAvailableContent(completion: @escaping (SCShareableContent?) -> Void) {
-        // 无权限时绝不触发 SCK 枚举（macOS 15+ 会弹出系统授权框，轮询会造成弹窗轰炸）
-        guard CGPreflightScreenCaptureAccess() else {
-            completion(nil)
-            return
-        }
-        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [self] content, error in
-            if let error = error {
-                switch error {
-                case SCStreamError.userDeclined:
-                    // 权限被拒绝/未授予：交给启动流程里的引导窗处理。
-                    // 不要在这里自动重试——曾经 1 秒重试一次，与系统授权框形成无限弹窗循环。
-                    break
-                default:
-                    print("Error: failed to fetch available content: ".local, error.localizedDescription)
-                }
-                completion(nil) // 在错误情况下返回 nil
-                return
-            }
-
-            availableContent = content
-            if let displays = content?.displays, !displays.isEmpty {
-                completion(content) // 返回成功获取的 content
-            } else {
-                print("There needs to be at least one display connected!".local)
-                completion(nil) // 如果没有显示器连接，则返回 nil
-            }
-        }
-    }
-    
     static func updateAvailableContent(completion: @escaping () -> Void) {
         refreshAvailableContent { ok in if ok { completion() } }
     }
@@ -615,7 +572,7 @@ class SCContext {
         lastPTS = end
     }
     
-    /// 停止麦克风采集（只清理实际启动过的组件，可重复调用）
+    /// 停止麦克风采集（只清理实际启动过的组件，可重复调用，未启用麦克风时不触发 AVAudioEngine 初始化）
     static func stopMicCapture() {
         AudioRecorder.shared.stop()
         if let o = micConfigObserver { NotificationCenter.default.removeObserver(o); micConfigObserver = nil }
@@ -623,8 +580,8 @@ class SCContext {
         if micTapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
             micTapInstalled = false
+            if audioEngine.isRunning { audioEngine.stop() }
         }
-        if audioEngine.isRunning { audioEngine.stop() }
         if aecStarted {
             try? AECEngine.stopAudioUnit()
             aecStarted = false
@@ -705,12 +662,12 @@ class SCContext {
     }
 
     /// 安全地结束写入器，completion 在后台线程回调，参数表示文件是否成功写完
-    static func finishWriter(_ writer: AVAssetWriter, completion: @escaping (Bool) -> Void) {
+    static func finishWriter(_ writer: AVAssetWriter, sessionStarted hadSession: Bool = SCContext.sessionStarted, completion: @escaping (Bool) -> Void) {
         guard writer.status == .writing else {
             completion(writer.status == .completed)
             return
         }
-        guard sessionStarted else {
+        guard hadSession else {
             // 一帧都没收到：没有可保存的内容
             writer.cancelWriting()
             completion(false)
@@ -829,11 +786,11 @@ class SCContext {
     /// Analytics.recordingFinished).
     static func stopRecording(reason: String = "user", error stopError: Error? = nil, discard: Bool = false) {
         guard streamType != nil else { return }
-        // 防重入；并在串行队列上置位，保证此后的回调都不会再写入
-        let firstCall: Bool = streamQueue.sync { () -> Bool in
-            if isStopping { return false }
+        // 防重入；并在串行队列上置位同时快照 sessionStarted，保证此后的回调都不会再写入
+        let (firstCall, hadSession): (Bool, Bool) = streamQueue.sync {
+            if isStopping { return (false, false) }
             isStopping = true
-            return true
+            return (true, sessionStarted)
         }
         guard firstCall else { return }
         let shouldDiscard = discard || discardRequested
@@ -857,6 +814,15 @@ class SCContext {
         stopMicCapture()
         
         let currentType = streamType
+        let writer = vW
+        let path: String = filePath ?? ""
+        let path1: String = filePath1 ?? path
+        let remuxVideo = recMic && recWinSound && recRemuxAudio
+        let remuxQma = recMic && recRemuxAudio
+        let hadMic = recMic
+        let audioFmt = recAudioFormat
+        let previewImage: NSImage? = (currentType != .systemaudio) ? firstFrame?.nsImage : nil
+        let trimAfter = ud.bool(forKey: "trimAfterRecord")
         // Saving finishes asynchronously, after the recording state is reset below
         let recordingID = Analytics.recordingID
         // Stopped while the capture was still starting: nothing was recorded. Cancelled by
@@ -876,16 +842,45 @@ class SCContext {
             Analytics.recordingDiscarded(currentType)
             savingFinished(recordingID: recordingID, file: nil, error: "The recording was discarded.")
             Analytics.recordingID = nil
-            if let writer = vW, writer.status == .writing { writer.cancelWriting() }
-            audioFile = nil
-            audioFile2 = nil
-            // filePath is this recording's file (or .qma package); filePath1 is only set for
-            // audio recordings, so don't touch it for video (it may point to an older file)
-            var paths = [filePath ?? ""]
-            if currentType == .systemaudio { paths.append(filePath1 ?? "") }
-            for p in paths where !p.isEmpty && fd.fileExists(atPath: p) {
-                try? fd.trashItem(at: p.url, resultingItemURL: nil)
-            }
+        } else {
+            // Must run before isPaused / startTime are reset below so duration is accurate.
+            Analytics.recordingFinished(currentType, startedAt: startTime, reason: reason, error: stopError)
+            Analytics.recordingID = nil
+        }
+
+        // Release capture/writer references & reset UI immediately so stopRecording never blocks the main thread.
+        vW = nil
+        vwInput = nil
+        awInput = nil
+        micInput = nil
+        filter = nil
+        audioFile = nil
+        audioFile2 = nil
+        streamQueue.sync {
+            isPaused = false
+            isResume = false
+            isMicMuted = false
+            activeStream = nil
+            sessionStarted = false
+            lastPTS = nil
+            sessionStartTime = nil
+            lastVideoPTS = nil
+            lastAudioPTS = nil
+            lastMicPTS = nil
+            isPresenterON = false
+            isCameraReady = false
+            presenterType = "OFF"
+        }
+        PopoverState.shared.isPaused = false
+        PopoverState.shared.isMicMuted = false
+        hideMousePointer = false
+        hideScreenMagnifier = false
+        window = nil
+        screen = nil
+        startTime = nil
+        streamType = nil
+        firstFrame = nil
+        let closeOverlays = {
             controlPanel.close()
             if isCameraRunning() {
                 if camWindow.isVisible { camWindow.close() }
@@ -893,52 +888,31 @@ class SCContext {
                 if let preview = previewSession { preview.stopRunning() }
                 if let capture = captureSession { capture.stopRunning() }
             }
-            streamQueue.sync {
-                isPaused = false
-                isResume = false
-                isMicMuted = false
-                activeStream = nil
-                lastPTS = nil
-                sessionStartTime = nil
-                lastVideoPTS = nil
-                lastAudioPTS = nil
-                lastMicPTS = nil
-                isPresenterON = false
-                isCameraReady = false
-                presenterType = "OFF"
+        }
+        if Thread.isMainThread { closeOverlays() } else { DispatchQueue.main.async(execute: closeOverlays) }
+        updateStatusBar()
+
+        if shouldDiscard {
+            if let writer, writer.status == .writing { writer.cancelWriting() }
+            // filePath is this recording's file (or .qma package); filePath1 is only set for
+            // audio recordings, so don't touch it for video (it may point to an older file)
+            var paths = [path]
+            if currentType == .systemaudio { paths.append(path1) }
+            for p in paths where !p.isEmpty && fd.fileExists(atPath: p) {
+                try? fd.trashItem(at: p.url, resultingItemURL: nil)
             }
-            PopoverState.shared.isPaused = false
-            PopoverState.shared.isMicMuted = false
-            hideMousePointer = false
-            hideScreenMagnifier = false
-            window = nil
-            screen = nil
-            startTime = nil
-            streamType = nil
-            firstFrame = nil
-            updateStatusBar()
             showNotification(title: "Recording Discarded".local, body: "The recording was moved to the Trash.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
             return
         }
-        Analytics.recordingFinished(currentType, startedAt: startTime, reason: reason, error: stopError)
-        Analytics.recordingID = nil
-        let path: String = filePath ?? ""
-        let remuxVideo = recMic && recWinSound && recRemuxAudio
-        let remuxQma = recMic && recRemuxAudio
-        var videoSaved = false
         
         if currentType != .systemaudio {
-            if let writer = vW {
-                let previewImage: NSImage? = remuxVideo ? firstFrame?.nsImage : nil
-                if remuxVideo { beginFinalization() }
-                let dispatchGroup = DispatchGroup()
-                dispatchGroup.enter()
-                finishWriter(writer) { ok in
-                    videoSaved = ok
+            if let writer {
+                beginFinalization()
+                finishWriter(writer, sessionStarted: hadSession) { ok in
                     if !ok {
                         print("Video writing failed with status: \(writer.status.rawValue), error: \(String(describing: writer.error))")
                         reportSaveFailure(writer.error, type: currentType, recordingID: recordingID)
-                        if remuxVideo { endFinalization() }
+                        endFinalization()
                     } else if remuxVideo {
                         if !hasSpaceToMix(videoPath: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
@@ -950,7 +924,7 @@ class SCContext {
                                 endFinalization()
                                 if quiet {
                                     // A script asked for no preview or trimmer.
-                                } else if ud.bool(forKey: "trimAfterRecord") {
+                                } else if trimAfter {
                                     AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
                                 } else {
                                     showPreview(path: finalURL.path, image: previewImage)
@@ -980,42 +954,40 @@ class SCContext {
                                     endFinalization()
                                     if quiet {
                                         // A script asked for no preview or trimmer.
-                                    } else if ud.bool(forKey: "trimAfterRecord") {
+                                    } else if trimAfter {
                                         AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
-                                    } else if !quiet {
+                                    } else {
                                         showPreview(path: finalURL.path, image: previewImage)
                                     }
                                 }
                             }
                         }
+                    } else {
+                        recordingSaved(path.url, type: currentType, recordingID: recordingID)
+                        DispatchQueue.main.async {
+                            endFinalization()
+                            if !quiet && !ud.bool(forKey: "showPreview") {
+                                let title = "Recording Completed".local
+                                let body = String(format: "File saved to: %@".local, path)
+                                let id = "quickrecorder.completed.\(UUID().uuidString)"
+                                showNotification(title: title, body: body, id: id)
+                            } else if !quiet {
+                                showPreview(path: path, image: previewImage)
+                            }
+                            if !quiet && trimAfter {
+                                AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: path.url), title: path.lastPathComponent, only: false)
+                            }
+                        }
                     }
-                    dispatchGroup.leave()
                 }
-                // finishWriting 的回调不会回到主线程同步执行，这里等待不会死锁
-                dispatchGroup.wait()
             } else {
                 reportSaveFailure(nil, type: currentType, recordingID: recordingID)
             }
-        }
-        
-        DispatchQueue.main.async {
-            controlPanel.close()
-            if isCameraRunning() {
-                if camWindow.isVisible { camWindow.close() }
-                if deviceWindow.isVisible { deviceWindow.close() }
-                if let preview = previewSession { preview.stopRunning() }
-                if let capture = captureSession { capture.stopRunning() }
-            }
-        }
-        
-        audioFile = nil // close audio file
-        audioFile2 = nil // close audio file2
-        if currentType == .systemaudio {
-            let path1: String = filePath1 ?? path
-            if recMic {
-                if let writer = vW {
+        } else {
+            if hadMic {
+                if let writer {
                     beginFinalization()
-                    finishWriter(writer) { ok in
+                    finishWriter(writer, sessionStarted: hadSession) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
                             finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet) {
@@ -1026,7 +998,7 @@ class SCContext {
                 } else {
                     finalizeQmaRecording(path: path, micSaved: false, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet)
                 }
-            } else if recAudioFormat == AudioFormat.mp3.rawValue {
+            } else if audioFmt == AudioFormat.mp3.rawValue {
                 beginFinalization()
                 Task {
                     defer {
@@ -1063,45 +1035,6 @@ class SCContext {
                 }
             }
         }
-        
-        streamQueue.sync {
-            isPaused = false
-            isResume = false
-            isMicMuted = false
-            activeStream = nil
-            lastPTS = nil
-            sessionStartTime = nil
-            lastVideoPTS = nil
-            lastAudioPTS = nil
-            lastMicPTS = nil
-            isPresenterON = false
-            isCameraReady = false
-            presenterType = "OFF"
-        }
-        PopoverState.shared.isPaused = false
-        PopoverState.shared.isMicMuted = false
-        hideMousePointer = false
-        hideScreenMagnifier = false
-        window = nil
-        screen = nil
-        startTime = nil
-        updateStatusBar()
-        
-        if currentType != .systemaudio && !remuxVideo && videoSaved {
-            recordingSaved(path.url, type: currentType, recordingID: recordingID)
-            if !quiet && !ud.bool(forKey: "showPreview") {
-                let title = "Recording Completed".local
-                let body = String(format: "File saved to: %@".local, path)
-                let id = "quickrecorder.completed.\(UUID().uuidString)"
-                showNotification(title: title, body: body, id: id)
-            } else if !quiet {
-                showPreview(path: path)
-            }
-            if !quiet { trimVideo() }
-        }
-        
-        streamType = nil
-        firstFrame = nil
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）

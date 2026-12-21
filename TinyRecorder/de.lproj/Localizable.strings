@@ -75,11 +75,9 @@
 "Display " = "Bildschirm ";
 "Don't Create Thumbnails" = "Keine Miniaturen erstellen";
 "Don't remind me again" = "Nicht mehr erinnern";
-"Duplicate window exists, please select it manually!" = "Es gibt ein doppeltes Fenster, bitte wählen Sie es manuell aus!";
 "Enable Acoustic Echo Cancellation" = "Akustische Echounterdrückung aktivieren";
 "Encoder" = "Encoder";
 "Encoder Warning" = "Encoder-Warnung";
-"Error" = "Fehler";
 "Error: failed to fetch available content: " = "Fehler: Verfügbare Inhalte konnten nicht abgerufen werden: ";
 "Exclude Files on Desktop" = "Dateien auf dem Schreibtisch ausschließen";
 "Exclude TinyRecorder itself" = "TinyRecorder selbst ausschließen";
@@ -126,7 +124,6 @@
 "Launch at Login" = "Beim Anmelden starten";
 "Lossless" = "Verlustfrei";
 "Low" = "Niedrig";
-"Low (0.5x)" = "Niedrig (0,5x)";
 "MOV" = "MOV";
 "MP3" = "MP3";
 "MP4" = "MP4";
@@ -147,7 +144,6 @@
 "Mute" = "Stumm";
 "Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later." = "Möchten Sie ein Tutorial oder einen Fehlerbericht kommentieren? Erlauben Sie jetzt den Zugriff auf das Mikrofon, damit Ihre erste Aufnahme nicht durch eine Systemabfrage unterbrochen wird. Sie können diesen Schritt überspringen und das Mikrofon später aktivieren.";
 "Next" = "Weiter";
-"No Audio Connection" = "Keine Audioverbindung";
 "No Cameras Found!" = "Keine Kameras gefunden!";
 "No Devices Found!" = "Keine Geräte gefunden!";
 "No Title" = "Ohne Titel";
@@ -281,7 +277,6 @@
 "Unable to create export session." = "Exportsitzung konnte nicht erstellt werden.";
 "Unable to create output folder!" = "Ausgabeordner konnte nicht erstellt werden!";
 "Unable to find the screen this window belongs to!" = "Der Bildschirm dieses Fensters wurde nicht gefunden!";
-"Unable to get audio stream on this device, only screen content will be recorded!" = "Auf diesem Gerät ist kein Audiostream verfügbar, es wird nur der Bildschirminhalt aufgenommen!";
 "Unable to use camera overlayer when recording a single window!" = "Die Kameraüberlagerung kann bei der Aufnahme eines einzelnen Fensters nicht verwendet werden!";
 "Unknown" = "Unbekannt";
 "Unknown Error" = "Unbekannter Fehler";
