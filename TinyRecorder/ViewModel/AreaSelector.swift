@@ -105,12 +105,18 @@ struct resizeView: View {
     }
     
     func resize() {
-        closeAllWindow(except: "Start Recording".local)
-        // Keep the top-left corner where it is (or where X/Y says) instead of re-centering
-        let x = min(max(posX, 0), max(0, screen.width - areaWidth))
-        let y = min(max(posY, 0), max(0, screen.height - areaHeight))
-        let origin = NSPoint(x: CGFloat(x), y: CGFloat(screen.height - y - areaHeight))
-        AppDelegate.shared.showAreaSelector(size: NSSize(width: areaWidth, height: areaHeight), noPanel: true, origin: origin)
+        for w in NSApp.windows where w.title == "Area Selector".local { w.close() }
+        AppDelegate.shared.stopAreaSelectorScreenMonitor()
+        // Keep the top-left corner where it is (or where X/Y says) instead of re-centering,
+        // and guarantee a recordable minimum size of 20×20.
+        let effectiveW = min(max(areaWidth, 20), screen.width)
+        let effectiveH = min(max(areaHeight, 20), screen.height)
+        let x = min(max(posX, 0), max(0, screen.width - effectiveW))
+        let y = min(max(posY, 0), max(0, screen.height - effectiveH))
+        posX = x
+        posY = y
+        let origin = NSPoint(x: CGFloat(x), y: CGFloat(screen.height - y - effectiveH))
+        AppDelegate.shared.showAreaSelector(size: NSSize(width: effectiveW, height: effectiveH), noPanel: true, origin: origin, display: screen)
     }
 }
 
@@ -121,6 +127,7 @@ struct AreaSelector: View {
     @State private var nsWindow: NSWindow?
     
     var screen: SCDisplay!
+    var generation: Int = 0
     var appDelegate = AppDelegate.shared
     
     var body: some View {
@@ -205,7 +212,11 @@ struct AreaSelector: View {
                             Text(" Stop after".local)
                             TextField("", value: $autoStop, formatter: NumberFormatter())
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
-                            Stepper("", value: $autoStop)
+                                .onChange(of: autoStop) { newValue in
+                                    let clamped = min(max(newValue, 0), 1440)
+                                    if clamped != newValue { autoStop = clamped }
+                                }
+                            Stepper("", value: $autoStop, in: 0...1440)
                                 .padding(.leading, -10)
                             Text("minutes ".local)
                         }
@@ -248,10 +259,10 @@ struct AreaSelector: View {
         .focusable(false)
         .frame(width: 790, height: 90)
         .background(WindowAccessor(onWindowOpen: { w in nsWindow = w }, onWindowClose: {
-            // The selector is being moved to another display: a new overlay/panel pair
-            // is created right away, so don't tear anything down here.
-            if isSwitchingAreaSelectorScreen { return }
+            // The selector is being moved to another display or has already been replaced by a newer session.
+            if isSwitchingAreaSelectorScreen || generation != areaSelectionGeneration { return }
             DispatchQueue.main.async {
+                guard generation == areaSelectionGeneration else { return }
                 appDelegate.closeAreaSelection()
             }
         }))
@@ -545,19 +556,23 @@ class ScreenshotOverlayView: NSView {
                 self.selectionRect?.origin.y = min(max(0.0, y! + deltaY), self.frame.height - h!)
                 initialLocation = currentLocation
             } else {
-                //dragIng = false
-                // 创建新矩形
-                guard let maxFrame = maxFrame else { return }
-                let origin = NSPoint(x: max(maxFrame.origin.x, min(initialLocation.x, currentLocation.x)), y: max(maxFrame.origin.y, min(initialLocation.y, currentLocation.y)))
-                var maxH = abs(currentLocation.y - initialLocation.y)
-                var maxW = abs(currentLocation.x - initialLocation.x)
-                if currentLocation.y < maxFrame.origin.y { maxH = initialLocation.y }
-                if currentLocation.x < maxFrame.origin.x { maxW = initialLocation.x }
-                let size = NSSize(width: maxW, height: maxH)
-                self.selectionRect = NSIntersectionRect(maxFrame, NSRect(origin: origin, size: size))
-                areaWidth = Int(selectionRect!.width)
-                areaHeight = Int(selectionRect!.height)
-                //initialLocation = currentLocation
+                // 创建新矩形（直接以 self.bounds 为界，避免 draw(dirtyRect) 局部重绘导致选区消失）
+                let bounds = self.bounds
+                let clampedX = min(max(currentLocation.x, bounds.minX), bounds.maxX)
+                let clampedY = min(max(currentLocation.y, bounds.minY), bounds.maxY)
+                let clampedStartX = min(max(initialLocation.x, bounds.minX), bounds.maxX)
+                let clampedStartY = min(max(initialLocation.y, bounds.minY), bounds.maxY)
+                let rect = NSRect(
+                    x: min(clampedStartX, clampedX),
+                    y: min(clampedStartY, clampedY),
+                    width: abs(clampedX - clampedStartX),
+                    height: abs(clampedY - clampedStartY)
+                ).intersection(bounds)
+                if !rect.isNull {
+                    self.selectionRect = rect
+                    areaWidth = max(20, Int(rect.width))
+                    areaHeight = max(20, Int(rect.height))
+                }
             }
             self.initialLocation = initialLocation
         }
@@ -570,7 +585,21 @@ class ScreenshotOverlayView: NSView {
         activeHandle = .none
         dragIng = false
         AppDelegate.shared.isResizing = false
-        guard let rect = selectionRect else { return }
+        guard var rect = selectionRect else { return }
+        if rect.width < 20 || rect.height < 20 {
+            if let prior = rectAtMouseDown, prior.width >= 20, prior.height >= 20 {
+                rect = prior
+            } else {
+                let w = min(max(rect.width, 20), self.bounds.width)
+                let h = min(max(rect.height, 20), self.bounds.height)
+                let x = min(max(rect.origin.x, 0), max(0, self.bounds.width - w))
+                let y = min(max(rect.origin.y, 0), max(0, self.bounds.height - h))
+                rect = NSRect(x: x, y: y, width: w, height: h)
+            }
+            self.selectionRect = rect
+            areaWidth = Int(rect.width)
+            areaHeight = Int(rect.height)
+        }
         SCContext.screenArea = rect
         // Moved onto another display: an area can't span two displays, so while dragging
         // it stops at this display's edge; on release it moves to the display under the
@@ -588,11 +617,17 @@ class ScreenshotOverlayView: NSView {
             }
             return
         }
-        if rect != rectAtMouseDown { Analytics.pickerTargetSelected("area") }
+        if rect != rectAtMouseDown {
+            // Once the user adjusts the selection on this display, stop auto-switching displays
+            // when the pointer moves elsewhere.
+            AppDelegate.shared.stopAreaSelectorScreenMonitor()
+            Analytics.pickerTargetSelected("area")
+        }
     }
 }
 
 class ScreenshotWindow: NSPanel {
+    override var canBecomeKey: Bool { true }
     
     init(contentRect: NSRect, backing bufferingType: NSWindow.BackingStoreType, defer flag: Bool, size: NSSize, force: Bool = false, origin: NSPoint? = nil) {
         let overlayView = ScreenshotOverlayView(frame: contentRect, size:size, force: force, origin: origin)
@@ -614,6 +649,11 @@ class ScreenshotWindow: NSPanel {
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: NSEvent.EventTypeMask.keyDown) { event in
             if event.keyCode == 53 && !event.isARepeat {
+                // Let Esc close an active Resize sheet or Auto-stop popover instead of tearing down the whole selector.
+                let hasModalChild = NSApp.windows.contains {
+                    $0.isVisible && ($0.attachedSheet != nil || $0.className.contains("Popover"))
+                }
+                if hasModalChild { return event }
                 AppDelegate.shared.closeAreaSelection()
                 return nil
             }

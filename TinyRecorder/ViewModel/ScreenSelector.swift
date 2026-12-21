@@ -178,7 +178,11 @@ struct ScreenSelector: View {
                             Text(" Stop after".local)
                             TextField("", value: $autoStop, formatter: NumberFormatter())
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
-                            Stepper("", value: $autoStop)
+                                .onChange(of: autoStop) { newValue in
+                                    let clamped = min(max(newValue, 0), 1440)
+                                    if clamped != newValue { autoStop = clamped }
+                                }
+                            Stepper("", value: $autoStop, in: 0...1440)
                                 .padding(.leading, -10)
                             Text("minutes ".local)
                         }

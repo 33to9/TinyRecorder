@@ -19,9 +19,14 @@ struct PreviewView: View {
     @State private var isHovered: Bool = false
     @State private var isHovered2: Bool = false
     @State private var isSharing: Bool = false
+    @State private var dismissWorkItem: DispatchWorkItem?
     @State private var nsWindow: NSWindow?
     @State private var opacity: Double = 0.0
     @AppStorage("trimAfterRecord")  private var trimAfterRecord: Bool = false
+
+    private var isVideoFile: Bool {
+        ["mp4", "mov"].contains(filePath.pathExtension.lowercased())
+    }
     
     var body: some View {
         ZStack(alignment: Alignment(horizontal: .leading, vertical: .top)) {
@@ -78,15 +83,16 @@ struct PreviewView: View {
         .background(WindowAccessor(onWindowOpen: { w in nsWindow = w }))
         .onAppear {
             withAnimation(.easeIn(duration: 0.3)) { opacity = 1.0 }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                if isCurrent && !isHovered && !isSharing { closeWindow() }
-            }
+            scheduleDismiss()
+        }
+        .onDisappear {
+            cancelDismiss()
         }
         .onChange(of: isHovered) { newValue in
-            if !newValue {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                    if isCurrent && !isHovered && !isSharing { closeWindow() }
-                }
+            if newValue {
+                cancelDismiss()
+            } else {
+                scheduleDismiss()
             }
         }
         .contextMenu {
@@ -97,11 +103,19 @@ struct PreviewView: View {
                 closeWindow()
             }
             Button("Move to Trash") {
-                // 先确认，再移到废纸篓（可在访达中恢复），不再直接永久删除
+                guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+                cancelDismiss()
+                isSharing = true
+                // 先确认，再移到废纸篓（可在访达中恢复）；默认按钮为“取消”以防误按回车删除
                 let alert = createAlert(level: .warning, title: "Move this recording to the Trash?",
                                         message: filePath.lastPathComponent,
-                                        button1: "Move to Trash", button2: "Cancel")
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                                        button1: "Cancel", button2: "Move to Trash")
+                let response = alert.runModal()
+                isSharing = false
+                guard response == .alertSecondButtonReturn else {
+                    scheduleDismiss()
+                    return
+                }
                 do {
                     try fd.trashItem(at: filePath.url, resultingItemURL: nil)
                 } catch {
@@ -118,9 +132,12 @@ struct PreviewView: View {
                 }
                 closeWindow()
             }
-            Button("Share…") { showSharingServicePicker(for: filePath.url) }
+            Button("Share…") {
+                guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+                showSharingServicePicker(for: filePath.url)
+            }
             Divider()
-            if !trimAfterRecord {
+            if !trimAfterRecord && isVideoFile {
                 Button("Trim") {
                     if fd.fileExists(atPath: filePath) {
                         AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: filePath.url), title: filePath.lastPathComponent, only: false)
@@ -129,16 +146,25 @@ struct PreviewView: View {
                 }
             }
             if #available(macOS 13, *) {
-                if ["mp4", "mov"].contains(filePath.pathExtension) {
+                if isVideoFile {
                     Button("Make GIF") {
-                        if isAppInstalled(id: "com.sindresorhus.Gifski") {
-                            makeGif()
+                        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+                        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.sindresorhus.Gifski") {
+                            makeGif(appURL: appURL)
                             closeWindow()
                         } else {
+                            cancelDismiss()
+                            isSharing = true
                             let alert = createAlert(title: "Gifski not found",
                                                     message: "Please install \"Gifski\" first to make GIF!",
                                                     button1: "Open App Store", button2: "Cancel").runModal()
-                            if alert == .alertFirstButtonReturn { openURL("https://apps.apple.com/app/id1351639930") }
+                            isSharing = false
+                            if alert == .alertFirstButtonReturn {
+                                openURL("https://apps.apple.com/app/id1351639930")
+                                closeWindow()
+                            } else {
+                                scheduleDismiss()
+                            }
                         }
                     }
                     Divider()
@@ -156,8 +182,23 @@ struct PreviewView: View {
     
     /// 本预览是否仍是共享窗口当前显示的那一个
     private var isCurrent: Bool { generation == PreviewView.activeGeneration }
+
+    private func cancelDismiss() {
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
+    }
+
+    private func scheduleDismiss() {
+        cancelDismiss()
+        let item = DispatchWorkItem {
+            if isCurrent && !isHovered && !isSharing { closeWindow() }
+        }
+        dismissWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: item)
+    }
     
     private func closeWindow() {
+        cancelDismiss()
         // 已被更新的预览替换：不要关闭共享窗口
         guard isCurrent else { return }
         withAnimation(.easeIn(duration: 0.2)) { opacity = 0.0 }
@@ -166,33 +207,25 @@ struct PreviewView: View {
         }
     }
     
-    private func isAppInstalled(id: String) -> Bool {
-        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil
-    }
-    
-    private func makeGif() {
-        let task = Process()
-        task.arguments = ["-b", "com.sindresorhus.Gifski", filePath]
-        task.launchPath = "/usr/bin/open"
-        task.launch()
+    private func makeGif(appURL: URL) {
+        NSWorkspace.shared.open([filePath.url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
     }
     
     private func showSharingServicePicker(for url: URL) {
-        if let window = nsWindow {
+        if let window = nsWindow, let contentView = window.contentView {
+            cancelDismiss()
             isSharing = true
             sharingDelegate.onDidChooseService = { service in
                 isSharing = false
                 if service != nil {
                     DispatchQueue.main.async { closeWindow() }
                 } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                        if isCurrent && !isHovered && !isSharing { closeWindow() }
-                    }
+                    DispatchQueue.main.async { scheduleDismiss() }
                 }
             }
             let sharingPicker = NSSharingServicePicker(items: [url])
             sharingPicker.delegate = sharingDelegate
-            sharingPicker.show(relativeTo: .zero, of: window.contentView!, preferredEdge: .minY)
+            sharingPicker.show(relativeTo: .zero, of: contentView, preferredEdge: .minY)
         }
     }
 }

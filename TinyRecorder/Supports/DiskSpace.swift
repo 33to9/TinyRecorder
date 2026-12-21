@@ -10,6 +10,8 @@ enum DiskSpace {
     static let stopThreshold: Int64 = 500_000_000
     private static let pollInterval: TimeInterval = 5
 
+    private static let lock = NSLock()
+    private static var generation: UInt64 = 0
     private static var timer: Timer?
 
     /// Returns free bytes available for important writes on the volume containing `path`.
@@ -44,8 +46,18 @@ enum DiskSpace {
     }
 
     static func startMonitoring(_ path: String, onExhausted: @escaping (Int64) -> Void) {
+        let token: UInt64 = {
+            lock.lock(); defer { lock.unlock() }
+            generation &+= 1
+            return generation
+        }()
         DispatchQueue.main.async {
-            stopMonitoring()
+            let current: UInt64 = {
+                lock.lock(); defer { lock.unlock() }
+                return generation
+            }()
+            guard current == token else { return }
+            timer?.invalidate()
             let poll = Timer(timeInterval: pollInterval, repeats: true) { _ in
                 guard let free = availableBytes(at: path), free < stopThreshold else { return }
                 stopMonitoring()
@@ -58,6 +70,9 @@ enum DiskSpace {
     }
 
     static func stopMonitoring() {
+        lock.lock()
+        generation &+= 1
+        lock.unlock()
         let invalidate = {
             timer?.invalidate()
             timer = nil

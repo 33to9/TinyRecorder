@@ -36,72 +36,120 @@ struct AppSelector: View {
                 } else {
                     Text("Please select the App(s) to record")
                 }
-                TabView(selection: $selectedTab) {
-                    let allApps = sortedApps
-                    ForEach(allApps, id: \.key) { element in
-                        let (screen, apps) = element
-                        let index = allApps.firstIndex(where: { $0.key == screen }) ?? 0
-                        ScrollView(.vertical) {
-                            VStack(spacing: 8) {
-                                ForEach(0..<apps.count/5 + 1, id: \.self) { rowIndex in
-                                    HStack(spacing: 20) {
-                                        ForEach(0..<5, id: \.self) { columnIndex in
-                                            let index = 5 * rowIndex + columnIndex
-                                            if index <= apps.count - 1 {
-                                                let item = apps[index]
-                                                Button(action: {
-                                                    if !selected.contains(item) {
-                                                        selected.append(item)
-                                                        Analytics.pickerTargetSelected("application")
-                                                    } else {
-                                                        selected.removeAll{ $0 == item }
-                                                    }
-                                                }, label: {
-                                                    ZStack {
-                                                        VStack {
-                                                            Image(nsImage: SCContext.getAppIcon(item) ?? NSImage.unknowScreen)
-                                                            let appName = item.applicationName
-                                                            let appID = item.bundleIdentifier
-                                                            Text(appName != "" ? appName : appID)
-                                                                .foregroundStyle(.secondary)
-                                                                .lineLimit(1)
-                                                                .truncationMode(.tail)
-                                                        }
-                                                        .frame(width: 110, height: 94)
-                                                        .padding(10)
-                                                        .background(
-                                                            Rectangle()
-                                                                .foregroundStyle(.blue)
-                                                                .cornerRadius(5)
-                                                                .opacity(selected.contains(item) ? 0.2 : 0.0)
-                                                        )
-                                                        Image(systemName: "circle.fill")
-                                                            .font(.system(size: 31))
-                                                            .foregroundStyle(.white)
-                                                            .opacity(selected.contains(item) ? 1.0 : 0.0)
-                                                            .offset(x: 20, y: 10)
-                                                        Image(systemName: "checkmark.circle.fill")
-                                                            .font(.system(size: 27))
-                                                            .foregroundStyle(.green)
-                                                            .opacity(selected.contains(item) ? 1.0 : 0.0)
-                                                            .offset(x: 20, y: 10)
-                                                    }
-                                                }).buttonStyle(.plain)
-                                            }
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, 12).padding(.top, 4)
+                Group {
+                    switch viewModel.phase {
+                    case .loading:
+                        VStack(spacing: 10) {
+                            ProgressView()
+                            Text("Loading applications…")
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .needsPermission:
+                        VStack(spacing: 12) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(.secondary)
+                            Text("Screen recording permission is required.")
+                                .foregroundStyle(.secondary)
+                            Button("Open Settings") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
                                 }
                             }
                         }
-                        .tag(index)
-                        .tabItem { Text(screen.nsScreen?.localizedName ?? ("Display ".local + "\(index)")) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .failed(let message):
+                        VStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.system(size: 32))
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: message)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 40)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .ready:
+                        if sortedApps.allSatisfy({ $0.value.isEmpty }) {
+                            VStack(spacing: 10) {
+                                Image(systemName: "app")
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(.secondary)
+                                Text("No recordable applications found.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            TabView(selection: $selectedTab) {
+                                let allApps = sortedApps
+                                ForEach(allApps, id: \.key) { element in
+                                    let (screen, apps) = element
+                                    let index = allApps.firstIndex(where: { $0.key == screen }) ?? 0
+                                    ScrollView(.vertical) {
+                                        VStack(spacing: 8) {
+                                            ForEach(0..<apps.count/5 + 1, id: \.self) { rowIndex in
+                                                HStack(spacing: 20) {
+                                                    ForEach(0..<5, id: \.self) { columnIndex in
+                                                        let index = 5 * rowIndex + columnIndex
+                                                        if index <= apps.count - 1 {
+                                                            let item = apps[index]
+                                                            Button(action: {
+                                                                if !selected.contains(item) {
+                                                                    selected.append(item)
+                                                                    Analytics.pickerTargetSelected("application")
+                                                                } else {
+                                                                    selected.removeAll{ $0 == item }
+                                                                }
+                                                            }, label: {
+                                                                ZStack {
+                                                                    VStack {
+                                                                        Image(nsImage: SCContext.getAppIcon(item) ?? NSImage.unknowScreen)
+                                                                        let appName = item.applicationName
+                                                                        let appID = item.bundleIdentifier
+                                                                        Text(appName != "" ? appName : appID)
+                                                                            .foregroundStyle(.secondary)
+                                                                            .lineLimit(1)
+                                                                            .truncationMode(.tail)
+                                                                    }
+                                                                    .frame(width: 110, height: 94)
+                                                                    .padding(10)
+                                                                    .background(
+                                                                        Rectangle()
+                                                                            .foregroundStyle(.blue)
+                                                                            .cornerRadius(5)
+                                                                            .opacity(selected.contains(item) ? 0.2 : 0.0)
+                                                                    )
+                                                                    Image(systemName: "circle.fill")
+                                                                        .font(.system(size: 31))
+                                                                        .foregroundStyle(.white)
+                                                                        .opacity(selected.contains(item) ? 1.0 : 0.0)
+                                                                        .offset(x: 20, y: 10)
+                                                                    Image(systemName: "checkmark.circle.fill")
+                                                                        .font(.system(size: 27))
+                                                                        .foregroundStyle(.green)
+                                                                        .opacity(selected.contains(item) ? 1.0 : 0.0)
+                                                                        .offset(x: 20, y: 10)
+                                                                }
+                                                            }).buttonStyle(.plain)
+                                                        }
+                                                    }
+                                                }
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.leading, 12).padding(.top, 4)
+                                            }
+                                        }
+                                    }
+                                    .tag(index)
+                                    .tabItem { Text(screen.nsScreen?.localizedName ?? ("Display ".local + "\(index)")) }
+                                }
+                            }
+                            .onChange(of: selectedTab) { _ in selected.removeAll() }
+                        }
                     }
                 }
                 .frame(height: 445)
                 .padding(.horizontal, 10)
-                .onChange(of: selectedTab) { _ in selected.removeAll() }
                 .onReceive(viewModel.$isReady) { isReady in
                     if isReady {
                         let allApps = sortedApps
@@ -113,6 +161,7 @@ struct AppSelector: View {
                 }
                 HStack(spacing: 4) {
                     Button(action: {
+                        selected.removeAll()
                         viewModel.updateAppList()
                     }, label: {
                         VStack{
@@ -142,8 +191,11 @@ struct AppSelector: View {
                             Text(" Stop after".local)
                             TextField("", value: $autoStop, formatter: NumberFormatter())
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
-                                //.onChange(of: autoStop) { newValue in SCContext.autoStop = newValue }
-                            Stepper("", value: $autoStop)
+                                .onChange(of: autoStop) { newValue in
+                                    let clamped = min(max(newValue, 0), 1440)
+                                    if clamped != newValue { autoStop = clamped }
+                                }
+                            Stepper("", value: $autoStop, in: 0...1440)
                                 .padding(.leading, -10)
                             Text("minutes ".local)
                         }
@@ -186,38 +238,56 @@ struct AppSelector: View {
 }
 
 class AppSelectorViewModel: ObservableObject {
+    @Published var phase: PickerLoadPhase = .loading
     @Published var allApps = [SCDisplay: [SCRunningApplication]]()
     @Published var isReady = false
+    private var loadGeneration = 0
     
     init() {
         updateAppList()
     }
     
     func updateAppList() {
-        SCContext.updateAvailableContent {
-            guard let screens = SCContext.availableContent?.displays else { return }
-            var updated = [SCDisplay: [SCRunningApplication]]()
-            for screen in screens {
-                var apps = [SCRunningApplication]()
-                let windows = SCContext.getWindows().filter({ NSIntersectsRect(screen.frame, $0.frame) })
-                for app in windows.compactMap({ $0.owningApplication }) { if !apps.contains(app) { apps.append(app) } }
-                if ud.bool(forKey: "hideSelf") { apps = apps.filter({ $0.bundleIdentifier != Bundle.main.bundleIdentifier }) }
-                updated[screen] = apps
-            }
+        loadGeneration += 1
+        let generation = loadGeneration
+        isReady = false
+        guard CGPreflightScreenCaptureAccess() else {
+            allApps = [:]
+            phase = .needsPermission
+            return
+        }
+        phase = .loading
+        SCContext.refreshAvailableContent { ok in
             DispatchQueue.main.async {
+                guard generation == self.loadGeneration else { return }
+                if !ok {
+                    if !CGPreflightScreenCaptureAccess() {
+                        self.phase = .needsPermission
+                    } else {
+                        self.phase = .failed(SCContext.lastContentError?.localizedDescription ?? "Unknown Error".local)
+                    }
+                    return
+                }
+                guard let screens = SCContext.availableContent?.displays else {
+                    self.allApps = [:]
+                    self.phase = .ready
+                    self.isReady = true
+                    return
+                }
+                var updated = [SCDisplay: [SCRunningApplication]]()
+                for screen in screens {
+                    var apps = [SCRunningApplication]()
+                    let windows = SCContext.getWindows().filter({ NSIntersectsRect(screen.frame, $0.frame) })
+                    for app in windows.compactMap({ $0.owningApplication }) { if !apps.contains(app) { apps.append(app) } }
+                    if ud.bool(forKey: "hideSelf") { apps = apps.filter({ $0.bundleIdentifier != Bundle.main.bundleIdentifier }) }
+                    updated[screen] = apps
+                }
                 self.allApps = updated
+                self.phase = .ready
                 self.isReady = true
             }
         }
     }
-    
-    /*func updateAppList() {
-        SCContext.updateAvailableContent{
-            DispatchQueue.main.async {
-                self.allApps = SCContext.getApps().filter({ $0.bundleIdentifier != Bundle.main.bundleIdentifier })
-            }
-        }
-    }*/
 }
 
 struct OptionsView: View {
@@ -235,6 +305,7 @@ struct OptionsView: View {
     @AppStorage("recordHDR")      private var recordHDR: Bool = false
     @AppStorage("micDevice")      private var micDevice: String = "default"
     @AppStorage("enableAEC")      private var enableAEC: Bool = false
+    @AppStorage("withAlpha")      private var withAlpha: Bool = false
     
     var body: some View {
         VStack(spacing: 6) {
@@ -283,7 +354,7 @@ struct OptionsView: View {
                     .frame(minWidth: isMacOS12 ? 100 : 10)
                     Picker("", selection: $background) {
                         Text("Wallpaper").tag(BackgroundType.wallpaper)
-                        if ud.bool(forKey: "withAlpha") { Text("Transparent").tag(BackgroundType.clear) }
+                        if withAlpha { Text("Transparent").tag(BackgroundType.clear) }
                         Text("Black").tag(BackgroundType.black)
                         Text("White").tag(BackgroundType.white)
                         Text("Gray").tag(BackgroundType.gray)
@@ -367,7 +438,7 @@ struct OptionsView: View {
                             if !list.contains(micDevice) { micDevice = "default" }
                         }
                         Spacer().frame(width: 5)
-                        if micDevice != "default" && enableAEC{
+                        if micDevice != "default" && enableAEC && recordMic {
                             Button("⚠️", action: {
                                 let alert = createAlert(
                                     title: "Compatibility Warning".local,
@@ -381,6 +452,14 @@ struct OptionsView: View {
                     }
                 }.padding(.trailing, isMacOS12 ? 0 : -17)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+            if micList.isEmpty { recordMic = false }
+            if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
         }
     }
 }

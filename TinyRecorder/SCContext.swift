@@ -289,21 +289,22 @@ class SCContext {
     
     static func getScreenWithMouse() -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
-        let screenWithMouse = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
-        return screenWithMouse
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) {
+            return screen
+        }
+        if let screen = NSScreen.screens.first(where: { $0.frame.insetBy(dx: -1, dy: -1).contains(mouseLocation) }) {
+            return screen
+        }
+        return NSScreen.main ?? NSScreen.screens.first
     }
     
     static func getSCDisplayWithMouse() -> SCDisplay? {
-        if let displays = availableContent?.displays {
-            for display in displays {
-                if let currentDisplayID = getScreenWithMouse()?.displayID {
-                    if display.displayID == currentDisplayID {
-                        return display
-                    }
-                }
-            }
+        guard let displays = availableContent?.displays, !displays.isEmpty else { return nil }
+        if let currentDisplayID = getScreenWithMouse()?.displayID,
+           let match = displays.first(where: { $0.displayID == currentDisplayID }) {
+            return match
         }
-        return nil
+        return displays.first
     }
     
     static var defaultSaveDirectory: String {
@@ -647,7 +648,15 @@ class SCContext {
                 : format
         }
         let target = micTapFormat ?? format
-        let converter: AVAudioConverter? = (format == target) ? nil : AVAudioConverter(from: format, to: target)
+        let converter: AVAudioConverter?
+        if format == target {
+            converter = nil
+        } else {
+            guard let conv = AVAudioConverter(from: format, to: target) else {
+                throw RecordingError("Unable to convert microphone audio format.", code: "micConverter")
+            }
+            converter = conv
+        }
         if micTapInstalled { input.removeTap(onBus: 0) }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, when in
             let hostTime: UInt64? = when.isHostTimeValid ? when.hostTime : nil
@@ -671,10 +680,19 @@ class SCContext {
             streamQueue.async { appendMicSample(sample) }
         }
         micTapInstalled = true
-        try audioEngine.start()
+        do {
+            try audioEngine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            micTapInstalled = false
+            throw error
+        }
         if micConfigObserver == nil {
             micConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { _ in
                 guard micTapInstalled, streamType != nil else { return }
+                audioEngine.inputNode.removeTap(onBus: 0)
+                micTapInstalled = false
+                audioEngine.reset()
                 do {
                     try startMicTap()
                 } catch {
@@ -939,7 +957,7 @@ class SCContext {
                                 }
                             }
                         } else {
-                            mixAudioTracks(videoURL: path.url) { result in
+                            mixAudioTracks(videoURL: path.url, quiet: quiet) { result in
                                 let finalURL: URL
                                 switch result {
                                 case .success(let url):
@@ -1197,17 +1215,24 @@ class SCContext {
     }
     
     static func getCameras() -> [AVCaptureDevice] {
-        let discoverySession = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .externalUnknown], mediaType: .video, position: .unspecified)
+        let deviceTypes: [AVCaptureDevice.DeviceType]
+        if #available(macOS 14.0, *) {
+            deviceTypes = [.builtInWideAngleCamera, .external, .continuityCamera]
+        } else {
+            deviceTypes = [.builtInWideAngleCamera, .externalUnknown]
+        }
+        let discoverySession = AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes, mediaType: .video, position: .unspecified)
         return discoverySession.devices
     }
     
     static func getMicrophone() -> [AVCaptureDevice] {
-        var discoverySession: AVCaptureDevice.DiscoverySession
-        if #available(macOS 15.0, *) {
-            discoverySession = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .microphone], mediaType: .audio, position: .unspecified)
+        let deviceTypes: [AVCaptureDevice.DeviceType]
+        if #available(macOS 14.0, *) {
+            deviceTypes = [.microphone]
         } else {
-            discoverySession = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInMicrophone, .externalUnknown], mediaType: .audio, position: .unspecified)
+            deviceTypes = [.builtInMicrophone, .externalUnknown]
         }
+        let discoverySession = AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes, mediaType: .audio, position: .unspecified)
         return discoverySession.devices.filter({ !$0.localizedName.contains("CADefaultDeviceAggregate") })
     }
     
@@ -1517,19 +1542,14 @@ class SCContext {
         }
     }
     
-    static func mixAudioTracks(videoURL: URL, completion: @escaping (Result<URL, Error>) -> Void) {
+    static func mixAudioTracks(videoURL: URL, quiet: Bool = false, completion: @escaping (Result<URL, Error>) -> Void) {
         let asset = AVAsset(url: videoURL)
         let audioOutputURL = videoURL.deletingPathExtension()
         let outputURL = audioOutputURL.deletingPathExtension()
         let audioOnlyComposition = AVMutableComposition()
         
-        let fileEnding = ud.string(forKey: "videoFormat") ?? ""
-        var fileType: AVFileType?
-        switch fileEnding {
-        case VideoFormat.mov.rawValue: fileType = AVFileType.mov
-        case VideoFormat.mp4.rawValue: fileType = AVFileType.mp4
-        default: assertionFailure("loaded unknown video format".local)
-        }
+        let fileEnding = videoURL.pathExtension.lowercased()
+        let fileType: AVFileType = (fileEnding == VideoFormat.mov.rawValue) ? .mov : .mp4
         
         let audioTracks = asset.tracks(withMediaType: .audio)
         guard audioTracks.count > 1 else {
@@ -1537,43 +1557,46 @@ class SCContext {
             completion(.success(recoverUnmixedRecording(videoURL: videoURL)))
             return
         }
-        showNotification(title: "Still Processing".local, body: "Mixing audio track...".local, id: "quickrecorder.processing.\(UUID().uuidString)")
+        if !quiet {
+            showNotification(title: "Still Processing".local, body: "Mixing audio track...".local, id: "quickrecorder.processing.\(UUID().uuidString)")
+        }
         
+        var compositionAudioTracks = [AVMutableCompositionTrack]()
         for audioTrack in audioTracks {
+            let dur = CMTimeMinimum(asset.duration, audioTrack.timeRange.duration)
+            guard dur.isNumeric, CMTimeCompare(dur, .zero) > 0 else { continue }
             if let compositionAudioTrack = audioOnlyComposition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                 do {
-                    try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: audioTrack, at: .zero)
+                    try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: audioTrack, at: .zero)
+                    compositionAudioTracks.append(compositionAudioTrack)
                 } catch {
                     completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert audio track: \(error.localizedDescription)"])))
                     return
                 }
             }
         }
+        guard compositionAudioTracks.count > 1 else {
+            completion(.success(recoverUnmixedRecording(videoURL: videoURL)))
+            return
+        }
         
         let audioMix = AVMutableAudioMix()
-        audioMix.inputParameters = audioTracks.map {
-            let parameters = AVMutableAudioMixInputParameters(track: $0)
-            parameters.trackID = $0.trackID
+        audioMix.inputParameters = compositionAudioTracks.map { track in
+            let parameters = AVMutableAudioMixInputParameters(track: track)
+            parameters.trackID = track.trackID
             return parameters
         }
         
+        if fd.fileExists(atPath: audioOutputURL.path) { try? fd.removeItem(at: audioOutputURL) }
         guard let audioExportSession = AVAssetExportSession(asset: audioOnlyComposition, presetName: AVAssetExportPresetHighestQuality) else {
             completion(.failure(NSError(domain: "AudioExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create audio export session."])))
             return
         }
         audioExportSession.outputURL = audioOutputURL
-        audioExportSession.outputFileType = fileType ?? .mp4
+        audioExportSession.outputFileType = fileType
         audioExportSession.audioMix = audioMix
         
         audioExportSession.exportAsynchronously {
-            /*var exportStatus: AVAssetExportSession.Status = .unknown
-            
-            // Loop until export session is completed, failed, or cancelled
-            while exportStatus != .completed && exportStatus != .failed && exportStatus != .cancelled {
-                exportStatus = audioExportSession.status
-                Thread.sleep(forTimeInterval: 0.1)
-            }*/
-            
             switch audioExportSession.status {
             case .completed:
                 let audioAsset = AVAsset(url: audioOutputURL)
@@ -1581,63 +1604,77 @@ class SCContext {
                 
                 guard let videoTrack = asset.tracks(withMediaType: .video).first,
                       let compositionVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                    try? fd.removeItem(atPath: audioOutputURL.path)
                     completion(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track."])))
                     return
                 }
                 
+                let videoDur = CMTimeMinimum(asset.duration, videoTrack.timeRange.duration)
                 do {
-                    try compositionVideoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: videoTrack, at: .zero)
+                    try compositionVideoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: videoDur), of: videoTrack, at: .zero)
                 } catch {
+                    try? fd.removeItem(atPath: audioOutputURL.path)
                     completion(.failure(NSError(domain: "VideoTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert video track: \(error.localizedDescription)"])))
                     return
                 }
                 
-                let audioTracks = audioAsset.tracks(withMediaType: .audio)
-                guard audioTracks.count >= 1 else {
+                let mixedAudioTracks = audioAsset.tracks(withMediaType: .audio)
+                guard !mixedAudioTracks.isEmpty else {
+                    try? fd.removeItem(atPath: audioOutputURL.path)
                     completion(.failure(NSError(domain: "AudioTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Not enough audio tracks found."])))
                     return
                 }
                 
-                for audioTrack in audioTracks {
+                for audioTrack in mixedAudioTracks {
+                    let audioDur = CMTimeMinimum(asset.duration, audioTrack.timeRange.duration)
+                    guard audioDur.isNumeric, CMTimeCompare(audioDur, .zero) > 0 else { continue }
                     if let compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         do {
-                            try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: audioTrack, at: .zero)
+                            try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: audioDur), of: audioTrack, at: .zero)
                         } catch {
+                            try? fd.removeItem(atPath: audioOutputURL.path)
                             completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert audio track: \(error.localizedDescription)"])))
                             return
                         }
                     }
                 }
                 
+                if fd.fileExists(atPath: outputURL.path) { try? fd.removeItem(at: outputURL) }
                 guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+                    try? fd.removeItem(atPath: audioOutputURL.path)
                     completion(.failure(NSError(domain: "ExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session."])))
                     return
                 }
                 
                 exportSession.outputURL = outputURL
-                exportSession.outputFileType = fileType ?? .mp4
-                exportSession.audioMix = audioMix
+                exportSession.outputFileType = fileType
+                exportSession.metadata = recordingMetadata()
                 
                 exportSession.exportAsynchronously {
                     switch exportSession.status {
                     case .completed:
-                        let  fileManager = fd
-                        try? fileManager.removeItem(at: videoURL)
-                        try? fileManager.removeItem(atPath: audioOutputURL.path)
+                        try? fd.removeItem(at: videoURL)
+                        try? fd.removeItem(atPath: audioOutputURL.path)
                         completion(.success(outputURL))
                     case .failed:
+                        try? fd.removeItem(atPath: audioOutputURL.path)
                         completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason."])))
                     case .cancelled:
+                        try? fd.removeItem(atPath: audioOutputURL.path)
                         completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled."])))
                     default:
+                        try? fd.removeItem(atPath: audioOutputURL.path)
                         completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status."])))
                     }
                 }
             case .failed:
+                try? fd.removeItem(atPath: audioOutputURL.path)
                 completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason."])))
             case .cancelled:
+                try? fd.removeItem(atPath: audioOutputURL.path)
                 completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled."])))
             default:
+                try? fd.removeItem(atPath: audioOutputURL.path)
                 completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status."])))
             }
         }

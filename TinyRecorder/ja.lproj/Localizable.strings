@@ -164,7 +164,7 @@
 "Open Camera When Recording Starts" = "録画開始時にカメラを開く";
 "Open Main Panel" = "メインパネルを開く";
 "Open Preferences" = "設定を開く";
-"Open Settings" = "設定を開く";
+"Open Settings" = "システム設定を開く";
 "Open System Settings" = "システム設定を開く";
 "Open video trimmer after recording" = "録画後にビデオのトリミング画面を開く";
 "Opus" = "Opus";
@@ -371,3 +371,12 @@
 "Toggle Mobile Device Window" = "モバイルデバイスウィンドウを表示／非表示";
 "Unmute Microphone" = "マイクのミュートを解除";
 "Unable to add the audio track to the recording." = "録画に音声トラックを追加できません。";
+"Best compatibility with every player and website, but files are larger." = "すべてのプレーヤーや Web サイトとの互換性が最も高いですが、ファイルサイズは大きくなります。";
+"Folder Not Writable" = "フォルダに書き込めません";
+"Loading applications…" = "アプリケーションを読み込み中…";
+"No recordable applications found." = "録画可能なアプリケーションが見つかりません。";
+"Please stop the current recording before repairing permissions." = "権限を修復する前に、現在の録画を停止してください。";
+"The selected application is no longer available." = "選択したアプリケーションは利用できなくなりました。";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "選択したフォルダに録画を書き込めません。別のフォルダを選択してください。";
+"Unable to convert microphone audio format." = "マイクのオーディオ形式を変換できませんでした。";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "ログイン時に TinyRecorder を起動するには、「システム設定 → 一般 → ログイン項目」で許可する必要があります。";

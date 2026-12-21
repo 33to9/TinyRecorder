@@ -165,7 +165,7 @@
 "Open Camera When Recording Starts" = "Abrir la cámara al iniciar la grabación";
 "Open Main Panel" = "Abrir panel principal";
 "Open Preferences" = "Abrir Ajustes";
-"Open Settings" = "Abrir Ajustes";
+"Open Settings" = "Abrir Ajustes del Sistema";
 "Open System Settings" = "Abrir Ajustes del Sistema";
 "Open video trimmer after recording" = "Abrir el editor de recorte tras grabar";
 "Opus" = "Opus";
@@ -372,3 +372,12 @@
 "Toggle Mobile Device Window" = "Mostrar u ocultar ventana del dispositivo móvil";
 "Unmute Microphone" = "Activar micrófono";
 "Unable to add the audio track to the recording." = "No se puede añadir la pista de audio a la grabación.";
+"Best compatibility with every player and website, but files are larger." = "Máxima compatibilidad con todos los reproductores y sitios web, aunque los archivos ocupan más espacio.";
+"Folder Not Writable" = "No se puede escribir en la carpeta";
+"Loading applications…" = "Cargando aplicaciones…";
+"No recordable applications found." = "No se encontraron aplicaciones grabables.";
+"Please stop the current recording before repairing permissions." = "Detén la grabación actual antes de reparar los permisos.";
+"The selected application is no longer available." = "La aplicación seleccionada ya no está disponible.";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder no puede guardar grabaciones en la carpeta seleccionada. Elige otra carpeta.";
+"Unable to convert microphone audio format." = "No se pudo convertir el formato de audio del micrófono.";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS requiere tu aprobación en Ajustes del Sistema → General → Ítems de inicio para abrir TinyRecorder al iniciar sesión.";

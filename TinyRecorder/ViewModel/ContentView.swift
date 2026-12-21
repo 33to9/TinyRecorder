@@ -48,15 +48,22 @@ struct ContentView: View {
                     if #available(macOS 13, *) {
                         ZStack(alignment: Alignment(horizontal: .center, vertical: .bottom)) {
                             Button(action: {
+                                if fromStatusBar { PopoverState.shared.isShowing = false }
                                 // No picker: the click is the request
-                                Analytics.recordingRequested(.systemaudio)
-                                if let display = SCContext.getSCDisplayWithMouse() {
-                                    closeMainWindow()
-                                    appDelegate.createCountdownPanel(screen: display) {
-                                        AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil)
+                                let requestID = Analytics.recordingRequested(.systemaudio)
+                                appDelegate.withFreshScreenContent(onFailure: { step in
+                                    Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID)
+                                }) {
+                                    guard requestID == Analytics.pendingRequestID else { return }
+                                    if let display = SCContext.getSCDisplayWithMouse() {
+                                        closeMainWindow()
+                                        appDelegate.createCountdownPanel(screen: display) {
+                                            SCContext.autoStop = 0
+                                            AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
+                                        }
+                                    } else {
+                                        Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable", id: requestID)
                                     }
-                                } else {
-                                    Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable")
                                 }
                             }, label: {
                                 SelectorView(title: "System Audio".local, symbol: "waveform").cornerRadius(8)
@@ -160,6 +167,7 @@ struct ContentView: View {
                         Divider().frame(height: 70)
                     }
                     Button(action: {
+                        if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
                         appDelegate.createNewWindow(view: ScreenSelector(), title: "Screen Selector".local)
                     }, label: {
@@ -167,17 +175,17 @@ struct ContentView: View {
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
-                        SCContext.updateAvailableContent {
-                            DispatchQueue.main.async {
-                                appDelegate.startAreaSelection()
-                            }
+                        appDelegate.withFreshScreenContent {
+                            appDelegate.startAreaSelection()
                         }
                     }, label: {
                         SelectorView(title: "Screen Area".local, symbol: "viewfinder").cornerRadius(8)
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
                         appDelegate.createNewWindow(view: AppSelector(), title: "App Selector".local)
                     }, label: {
@@ -186,6 +194,7 @@ struct ContentView: View {
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
                         appDelegate.createNewWindow(view: WinSelector(), title: "Window Selector".local)
                     }, label: {
@@ -213,6 +222,7 @@ struct ContentView: View {
                     }
                     Divider().frame(height: 70)
                     Button(action: {
+                        if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
                         appDelegate.openSettingPanel()
                     }, label: {
@@ -245,6 +255,14 @@ struct ContentView: View {
                 .padding([.horizontal, .top], 7)
             }
         }.focusable(false)
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+            if micList.isEmpty { recordMic = false }
+            if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
+        }
     }
 }
 
@@ -289,6 +307,10 @@ struct SelectorView: View {
 
 /// Incremented for every countdown shown; a countdown only fires while it is still the latest.
 var countdownGeneration = 0
+/// Incremented for every area-selection session so a closing old toolbar never tears down a newly opened one.
+var areaSelectionGeneration = 0
+/// Local monitor paired with `areaSelectorScreenMonitor` so hovering our own windows also updates displays.
+var areaSelectorLocalScreenMonitor: Any?
 /// The open picker window's willClose observer, which reports leaving the picker (main thread).
 private var pickerWindowCloseObserver: NSObjectProtocol?
 
@@ -314,6 +336,8 @@ struct CountdownView: View {
                     $0.title == "Countdown Panel".local ||
                     $0.title == "Area Overlayer".local
                 }) { w.close() }
+                PopoverState.shared.isCountingDown = false
+                refreshRecordingMainMenu()
             }, label: {
                 ZStack {
                     Color.white.opacity(0.2)
@@ -321,6 +345,7 @@ struct CountdownView: View {
                 }.frame(width: 120, height: 24)
             })
             .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
             .padding(.top, 96)
         }
         .frame(width: 120, height: 120)
@@ -335,6 +360,8 @@ struct CountdownView: View {
                     // Does nothing if the Cancel button or a script already reported it
                     let replaced = generation != countdownGeneration || SCContext.streamType != nil
                     Analytics.recordingCancelled(step: "countdown", reason: replaced ? "superseded" : "closed", id: attemptID)
+                    PopoverState.shared.isCountingDown = countdownPanel.isVisible
+                    refreshRecordingMainMenu()
                     return
                 }
                 if countdownValue > 1 {
@@ -342,11 +369,15 @@ struct CountdownView: View {
                 } else {
                     timer.invalidate()
                     if let w = NSApp.windows.first(where: { $0.title == "Countdown Panel".local }) { w.close() }
+                    PopoverState.shared.isCountingDown = false
+                    refreshRecordingMainMenu()
                     atEnd()
                 }
             }
         }
         .onDisappear {
+            timer?.invalidate()
+            timer = nil
             PopoverState.shared.isCountingDown = countdownPanel.isVisible
             refreshRecordingMainMenu()
         }
@@ -356,24 +387,31 @@ struct CountdownView: View {
 
 extension AppDelegate {
     /// Shows the area selector on the display under the pointer and keeps it following the
-    /// pointer when it moves to another display. Must be called on the main thread with
-    /// up-to-date `SCContext.availableContent`.
+    /// pointer when it moves to another display until the user adjusts the area. Must be called
+    /// on the main thread with up-to-date `SCContext.availableContent`.
     func startAreaSelection(size: NSSize = NSSize(width: 600, height: 450)) {
         stopAreaSelectorScreenMonitor()
+        areaSelectionGeneration += 1
         showAreaSelector(size: size)
         areaSelectorDisplay = SCContext.getSCDisplayWithMouse()
         if areaSelectorDisplay != nil { Analytics.pickerOpened("area") }
+        let handlePointerMove: () -> Void = {
+            guard let display = SCContext.getSCDisplayWithMouse(),
+                  display != areaSelectorDisplay else { return }
+            areaSelectorDisplay = display
+            // The old "Start Recording" panel's close handler checks this flag so it
+            // won't close the new selector / remove the monitors.
+            isSwitchingAreaSelectorScreen = true
+            closeAllWindow()
+            AppDelegate.shared.showAreaSelector(size: size, display: display)
+            isSwitchingAreaSelectorScreen = false
+        }
         areaSelectorScreenMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .rightMouseDown, .leftMouseDown, .otherMouseDown]) { _ in
-            let display = SCContext.getSCDisplayWithMouse()
-            if display != areaSelectorDisplay {
-                areaSelectorDisplay = display
-                // The old "Start Recording" panel's close handler checks this flag so it
-                // won't close the new selector / remove the monitors.
-                isSwitchingAreaSelectorScreen = true
-                closeAllWindow()
-                AppDelegate.shared.showAreaSelector(size: size)
-                isSwitchingAreaSelectorScreen = false
-            }
+            handlePointerMove()
+        }
+        areaSelectorLocalScreenMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { event in
+            handlePointerMove()
+            return event
         }
     }
 
@@ -382,17 +420,23 @@ extension AppDelegate {
     /// the display). Used when the area is dragged onto another display (#9).
     func moveAreaSelectorToMouseScreen(size: NSSize, origin: NSPoint) {
         guard let display = SCContext.getSCDisplayWithMouse() else { return }
-        // So the screen monitor doesn't move it again with the default area
+        // User explicitly placed the area on this display: stop auto-following so moving
+        // the pointer back to another screen won't wipe the selection.
+        stopAreaSelectorScreenMonitor()
         areaSelectorDisplay = display
         isSwitchingAreaSelectorScreen = true
         closeAllWindow()
-        showAreaSelector(size: size, origin: origin)
+        showAreaSelector(size: size, origin: origin, display: display)
         isSwitchingAreaSelectorScreen = false
     }
     func stopAreaSelectorScreenMonitor() {
         if let monitor = areaSelectorScreenMonitor {
             NSEvent.removeMonitor(monitor)
             areaSelectorScreenMonitor = nil
+        }
+        if let monitor = areaSelectorLocalScreenMonitor {
+            NSEvent.removeMonitor(monitor)
+            areaSelectorLocalScreenMonitor = nil
         }
     }
 
@@ -408,13 +452,13 @@ extension AppDelegate {
         stopAreaSelectorScreenMonitor()
     }
 
-    func showAreaSelector(size: NSSize, noPanel: Bool = false, origin: NSPoint? = nil) {
-        guard let scDisplay = SCContext.getSCDisplayWithMouse() else { return }
+    func showAreaSelector(size: NSSize, noPanel: Bool = false, origin: NSPoint? = nil, display: SCDisplay? = nil) {
+        guard let scDisplay = display ?? SCContext.getSCDisplayWithMouse() else { return }
         guard let screen = scDisplay.nsScreen else { return }
         let screenshotWindow = ScreenshotWindow(contentRect: screen.frame, backing: .buffered, defer: false, size: size, force: noPanel, origin: origin)
         screenshotWindow.title = "Area Selector".local
-        //screenshotWindow.orderFront(self)
         screenshotWindow.orderFrontRegardless()
+        screenshotWindow.makeKey()
         if !noPanel {
             var wX = (screen.frame.width - 790) / 2 + screen.frame.minX
             var wY = screen.visibleFrame.minY + 80
@@ -423,7 +467,7 @@ extension AppDelegate {
                 wX = saved.x
                 wY = saved.y
             }
-            let contentView = NSHostingView(rootView: AreaSelector(screen: scDisplay))
+            let contentView = NSHostingView(rootView: AreaSelector(screen: scDisplay, generation: areaSelectionGeneration))
             contentView.frame = NSRect(x: wX, y: wY, width: 790, height: 90)
             contentView.focusRingType = .none
             let areaPanel = NSPanel(contentRect: contentView.frame, styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -470,7 +514,7 @@ extension AppDelegate {
             return
         }
         let countdown = seconds ?? ud.integer(forKey: "countdown")
-        if countdown == 0 {
+        if countdown <= 0 {
             action()
         } else {
             let wX = (screen.frame.width - 120) / 2 + screen.frame.minX

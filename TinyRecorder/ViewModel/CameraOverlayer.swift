@@ -14,7 +14,7 @@ extension AppDelegate {
     func startCameraOverlayer(size: NSSize = NSSize(width: 200, height: 200)){
         guard let screen = SCContext.getScreenWithMouse() else { return }
         camWindow.contentView = NSHostingView(rootView: SwiftCameraView(type: .camera))
-        let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.frame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.frame.minY, width: size.width, height: size.height)
+        let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.visibleFrame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.visibleFrame.minY, width: size.width, height: size.height)
         camWindow.setFrame(frame, display: true)
         //camWindow.setFrameOrigin(NSPoint(x: screen.visibleFrame.width/2-100, y: screen.visibleFrame.height/2-100))
         camWindow.contentView?.wantsLayer = true
@@ -104,7 +104,12 @@ struct SwiftCameraView: View {
                         .rotation3DEffect(.degrees(isFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0))
                     Button(action: {
                         if type == .idevice {
-                            for w in NSApp.windows.filter({ $0.title == "iDevice Overlayer".local }) { w.close() }
+                            if SCContext.streamType == .idevice {
+                                for w in NSApp.windows.filter({ $0.title == "iDevice Overlayer".local }) { w.close() }
+                            } else {
+                                SCContext.recordDevice = ""
+                                AVOutputClass.shared.closePreview()
+                            }
                         } else {
                             isFlipped.toggle()
                         }
@@ -128,9 +133,11 @@ struct SwiftCameraView: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .mask(Group { if isCircle { Circle() } else { Rectangle() } })
                 if SCContext.streamType == .window {
-                    Text("Unable to use camera overlayer when recording a single window!".local
-                         + (isMacOS14 ? " Please use \"Presenter Overlay\"".local : "")
-                    )
+                    let presenterHint: String = {
+                        if #available(macOS 14, *) { return " Please use \"Presenter Overlay\"".local }
+                        return ""
+                    }()
+                    Text("Unable to use camera overlayer when recording a single window!".local + presenterHint)
                     .padding()
                     .colorInvert()
                     .background(.secondary)
@@ -138,9 +145,26 @@ struct SwiftCameraView: View {
             }
         }
         .frame(minWidth: 100, minHeight: 100)
+        .onChange(of: cameraShape) { newShape in
+            guard type == .camera, camWindow.isVisible else { return }
+            if newShape == "circle" {
+                let side = min(camWindow.frame.width, camWindow.frame.height)
+                var frame = camWindow.frame
+                frame.size = NSSize(width: side, height: side)
+                camWindow.setFrame(frame, display: true)
+                camWindow.contentAspectRatio = NSSize(width: 1, height: 1)
+            } else {
+                camWindow.contentResizeIncrements = NSSize(width: 1, height: 1)
+            }
+            camWindow.invalidateShadow()
+        }
         .onHover { hovering in
             hideMousePointer = hovering
             hideScreenMagnifier = hovering
+        }
+        .onDisappear {
+            hideMousePointer = false
+            hideScreenMagnifier = false
         }
     }
 }
@@ -180,9 +204,11 @@ struct CameraPopoverView: View {
                         appDelegate.closeCamera()
                         return
                     }
-                    SCContext.recordCam = camera.localizedName
-                    appDelegate.closeCamera()
-                    appDelegate.recordingCamera(with: camera)
+                    SCContext.withCameraAccess {
+                        SCContext.recordCam = camera.localizedName
+                        appDelegate.closeCamera()
+                        appDelegate.recordingCamera(with: camera)
+                    }
                 }, label: {
                     HStack {
                         ZStack {
@@ -222,9 +248,11 @@ struct CameraPopoverView: View {
                             AVOutputClass.shared.closePreview()
                             return
                         }
-                        SCContext.recordDevice = device.localizedName
-                        AVOutputClass.shared.closePreview()
-                        AVOutputClass.shared.startRecording(with: device, mute: true, didOutput: false)
+                        SCContext.withCameraAccess {
+                            SCContext.recordDevice = device.localizedName
+                            AVOutputClass.shared.closePreview()
+                            AVOutputClass.shared.startRecording(with: device, mute: true, didOutput: false)
+                        }
                     }, label: {
                         HStack {
                             ZStack {

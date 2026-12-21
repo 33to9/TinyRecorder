@@ -104,7 +104,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 
 ## 隐私
 
-录像只保存在你的 Mac 上，不会上传。为了改进应用，TinyRecorder 会通过 [TelemetryDeck](https://telemetrydeck.com/privacy/) 发送匿名使用统计：应用和 macOS 版本、语言、Mac 机型，以及每次录制的类型（全屏、窗口、区域、音频等）、格式、编码器、帧率、是否开启麦克风、时长、是否保存成功，录制失败时还有错误代码。每次录制会带一个随机 ID，用来关联这些数据，它与你本人和文件都无关。此外还会发送首次引导走到了哪一步、是否中途关闭，以及是否请求并获得了录屏和麦克风权限。每次录制还会记录是从哪里开始的（工具栏、菜单栏、快捷键、脚本或命令行工具），以及是不是第一次录制。绝不发送录像内容、文件名、文件夹、窗口或应用标题，也不发送错误信息原文。没有账户或用户 ID：应用会生成一个随机标识符，发送前经过哈希处理，TelemetryDeck 也不保存 IP 地址。如需关闭，请打开 偏好设置 › 一般设置 › 隐私，关闭“共享匿名使用数据”。
+录像只保存在你的 Mac 上，不会上传。为了改进应用，TinyRecorder 会通过 [TelemetryDeck](https://telemetrydeck.com/privacy/) 发送匿名使用统计：应用和 macOS 版本、语言、Mac 机型，以及每次录制的类型（全屏、窗口、区域、音频等）、格式、编码器、帧率、是否开启麦克风、时长、是否保存成功，录制失败时还有错误代码。每次录制会带一个随机 ID，用来关联这些数据，它与你本人和文件都无关。打开录制选择器、选中目标或未开始录制就关闭也会带一个随机选择 ID；若应用在录制或保存途中退出或崩溃，下次启动会补报该次未完成的尝试（仅包含该随机 ID、类型、来源和最后阶段）。此外还会发送首次引导走到了哪一步、是否中途关闭，以及是否请求并获得了录屏和麦克风权限。每次录制还会记录是从哪里开始的（工具栏、菜单栏、快捷键、脚本或命令行工具），以及是不是第一次录制。绝不发送录像内容、文件名、文件夹、窗口或应用标题，也不发送错误信息原文。没有账户或用户 ID：应用会生成一个随机标识符，发送前经过哈希处理，TelemetryDeck 也不保存 IP 地址。如需关闭，请打开 偏好设置 › 一般设置 › 隐私，关闭“共享匿名使用数据”。
 
 使用统计默认开启。详细说明：[隐私页](https://www.tinyrecorder.app/zh-Hans/privacy)。
 
@@ -134,7 +134,7 @@ tinyrecorder doctor                               # 检查权限和保存文件�
 
 - `list displays`、`list windows` 和 `list apps` 列出可以录制的对象，附带屏幕编号和窗口 ID。
 - `record area X,Y,WIDTH,HEIGHT` 录制指定区域，以点为单位、从屏幕左上角算起（其他屏幕用 `--display N`），不用拖动鼠标。
-- `screenshot` 把屏幕、窗口或区域保存为 PNG，并打印文件路径。它用的是 TinyRecorder 的屏幕录制权限，终端不需要单独授权。
+- `screenshot` 把屏幕、窗口或区域保存为 PNG，并打印文件路径。它用的是 TinyRecorder 的屏幕录制权限，终端不需要单独授权（需要 macOS 14 及以上版本）。
 - `--output PATH` 把录制保存为指定的文件名。`config --format mp4|mov --codec h264|h265` 设置文件格式和编码。
 - `--quiet` 立即开始录制，结束后也不显示预览，不会挡住录制内容或下一张截图（`--no-countdown` 和 `--no-preview` 各只做其中一项）。
 - `frames FILE` 从录制中保存静态画面（`--every 2`、`--count 8`，或用 `--sheet` 生成一张带时间的缩略图总览），智能体不用播放视频就能检查录到了什么。
@@ -191,7 +191,7 @@ osascript -e 'tell application "TinyRecorder" to stop recording'
 | `list targets showing "windows"` | 列出可以录制的窗口及其 ID，每行一个。也可以用 `"displays"` 和 `"apps"`；加上 `in application "Safari"` 缩小范围，或加上 `json true` 输出 JSON |
 | `diagnose` | 检查屏幕录制和麦克风权限以及保存文件夹，并列出各项设置：每项一行（类别、状态、名称、值），或加上 `json true` 输出 JSON |
 | `extract frames from file "/path/demo.mp4"` | 从录制中保存静态画面并返回文件路径。可以加上 `interval 2`、`frame count 8`、`contact sheet true`、`maximum width 640` 或 `saving to "/folder"` |
-| `take screenshot` | 保存第 1 块屏幕的 PNG 截图并返回文件路径。可以加上 `display number 2`、`window identified by 1234`、`window titled "标题"` 或 `rectangle "x,y,w,h"`，以及 `saving to "~/shot.png"` |
+| `take screenshot` | 保存第 1 块屏幕的 PNG 截图并返回文件路径（需要 macOS 14 及以上版本）。可以加上 `display number 2`、`window identified by 1234`、`window titled "标题"` 或 `rectangle "x,y,w,h"`，以及 `saving to "~/shot.png"` |
 | `configure …` | 修改录制设置（见下表） |
 
 `configure` 可以带下面任意参数。修改会被保存，和在设置里改是一样的；录制过程中不能使用。
@@ -226,7 +226,7 @@ tell application "TinyRecorder" to stop recording
 注意：
 - 录制命令会立即返回。如果设置了 **开始录制前倒数**（设置 → 录制设置），录制会在倒数结束后才开始，`delay` 要把这段时间加上。
 - 倒数期间发送 `stop recording` 或 `discard recording` 会取消这次录制；再发录制命令会被当作“已在录制”拒绝。
-- 除了会打开选择窗口的命令，所有录制命令都可以带 `countdown 0` 立即开始，带 `showing preview false` 则结束后不显示预览、修剪器和通知，只对这一次录制有效。
+- 除了会打开选择窗口的命令，所有录制命令都可以带 `showing preview false`（结束后不显示预览、修剪器和通知）；除 `record system audio`（无倒计时）外，也都可以带 `countdown 0` 立即开始，只对这一次录制有效。
 - 除了会打开选择窗口的命令，所有录制命令都可以带 `saving to "/path/name"`：录制会保存到这里，并加上当前格式的扩展名。文件夹必须已存在，已有的文件不会被覆盖。
 - 标题匹配到多个窗口时，命令会返回错误，请改用窗口 ID。App 的窗口分布在多块屏幕上时，TinyRecorder 会打开选择窗口让你手动选，此时命令也会返回错误。
 - 出错时（已经在录制、没有在录制、没有屏幕录制权限）会把错误返回给脚本，`osascript` 会以出错状态退出。屏幕编号无效、找不到应用或窗口时也一样，不会弹出对话框。

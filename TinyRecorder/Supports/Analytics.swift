@@ -183,26 +183,40 @@ enum Analytics {
     /// "script" (AppleScript) or "cli" (the tinyrecorder command). Set by each entry point,
     /// taken by `recordingRequested` (or by the picker it opens), so a path that doesn't set
     /// it shows up as "unknown".
-    static var recordingSource: String?
+    private static var _recordingSource: String?
+    static var recordingSource: String? {
+        get { locked { _recordingSource } }
+        set { locked { _recordingSource = newValue } }
+    }
 
     /// How the toolbar now on screen was opened, sent with recordings started from it.
-    private static var toolbarOpenedFrom = "reopen"
+    private static var _toolbarOpenedFrom = "reopen"
+    private static var toolbarOpenedFrom: String {
+        get { locked { _toolbarOpenedFrom } }
+        set { locked { _toolbarOpenedFrom = newValue } }
+    }
     /// Set right before an in-app call opens the toolbar: "hotkey", "onboarding" or "launch".
     /// Otherwise the system opened it ("reopen": the Dock icon, or opening the app again).
-    private static var nextToolbarOpener: String?
+    private static var _nextToolbarOpener: String?
 
-    static func toolbarWillOpen(from opener: String) { nextToolbarOpener = opener }
+    static func toolbarWillOpen(from opener: String) {
+        locked { _nextToolbarOpener = opener }
+    }
 
     /// Called at the start of applicationShouldHandleReopen, whether or not it shows the toolbar.
     static func toolbarOpenRequested() -> String {
-        let opener = nextToolbarOpener ?? "reopen"
-        nextToolbarOpener = nil
-        return opener
+        locked {
+            let opener = _nextToolbarOpener ?? "reopen"
+            _nextToolbarOpener = nil
+            return opener
+        }
     }
 
     static func toolbarOpened(from opener: String) {
-        recordingSource = "toolbar"
-        toolbarOpenedFrom = opener
+        locked {
+            _recordingSource = "toolbar"
+            _toolbarOpenedFrom = opener
+        }
     }
 
     /// "pending" until this install's first recording starts, then "done". Installs that
@@ -432,9 +446,10 @@ enum Analytics {
             params["frameRate"] = String(ud.integer(forKey: "frameRate"))
         }
         // Screen/audio recordings use the per-recording snapshot (a script can override the
-        // microphone for one recording); iPhone/iPad recordings read the setting directly.
-        let mic = type == .idevice ? ud.bool(forKey: "recordMic") : SCContext.recMic
-        params["microphone"] = mic ? "on" : "off"
+        // microphone for one recording); iPhone/iPad recordings don't capture the Mac microphone.
+        if type != .idevice {
+            params["microphone"] = SCContext.recMic ? "on" : "off"
+        }
         if attempt.source == "toolbar" { params["toolbarOpenedFrom"] = attempt.toolbarOpenedFrom ?? toolbarOpenedFrom }
         if ud.string(forKey: firstRecordingKey) == "pending" {
             params["firstRecording"] = "true"
@@ -461,7 +476,12 @@ enum Analytics {
         }
         guard first else { return }
         savePending(id)
-        let seconds = startedAt.map { max(0, Date.now.timeIntervalSince($0)) }
+        let seconds: Double?
+        if type != .idevice && SCContext.isPaused {
+            seconds = max(0, SCContext.timePassed)
+        } else {
+            seconds = startedAt.map { max(0, Date.now.timeIntervalSince($0)) }
+        }
         var params = baseParams(type, id: id)
         params["format"] = format(type)
         params["stopReason"] = reason
@@ -717,7 +737,13 @@ enum Analytics {
     /// open) or "reset" (Reset Permission & Relaunch). `context`: "onboarding" or "guide"
     /// (the standalone guide shown later when the permission is missing).
     static func screenRecordingPermission(_ action: String, context: String) {
-        signal("Permission.screenRecording", parameters: ["action": action, "context": context])
+        let params = ["action": action, "context": context]
+        if action == "reset" {
+            // Followed immediately by relaunchApp() -> NSApp.terminate, so persist for next launch.
+            keepForNextLaunch("Permission.screenRecording", params, nil)
+        } else {
+            signal("Permission.screenRecording", parameters: params, deferrable: true)
+        }
     }
 
     /// Result of a system microphone prompt. `context`: "onboarding" or "recording"

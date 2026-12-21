@@ -373,3 +373,12 @@
 "Toggle Mobile Device Window" = "Toggle Mobile Device Window";
 "Unmute Microphone" = "Unmute Microphone";
 "Unable to add the audio track to the recording." = "Unable to add the audio track to the recording.";
+"Best compatibility with every player and website, but files are larger." = "Best compatibility with every player and website, but files are larger.";
+"Folder Not Writable" = "Folder Not Writable";
+"Loading applications…" = "Loading applications…";
+"No recordable applications found." = "No recordable applications found.";
+"Please stop the current recording before repairing permissions." = "Please stop the current recording before repairing permissions.";
+"The selected application is no longer available." = "The selected application is no longer available.";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder cannot write recordings to the selected folder. Please choose another folder.";
+"Unable to convert microphone audio format." = "Unable to convert microphone audio format.";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login.";

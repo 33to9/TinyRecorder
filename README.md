@@ -104,7 +104,7 @@ If TinyRecorder's toggle is already on, won't stay on, or every button still ope
 
 ## Privacy
 
-Your recordings never leave your Mac. To help improve the app, TinyRecorder sends anonymous usage statistics through [TelemetryDeck](https://telemetrydeck.com/privacy/): the app and macOS version, language and Mac model, and for each recording its type (screen, window, area, audio and so on), format, encoder, frame rate, whether the microphone was on, its length, whether it was saved and, if it failed, an error code. Each recording gets its own random ID so these can be linked; it isn't tied to you or the file. It also reports which steps of the first-launch setup you reached or skipped, and whether screen recording and microphone access were requested and granted. For each recording it also notes where you started it (toolbar, menu bar, shortcut, script or command-line tool) and whether it was your first. It never sends your recordings, file names, folders, window or app titles, or error messages. There is no account or user ID: the app creates a random identifier that is hashed before it is sent, and TelemetryDeck doesn't store IP addresses. To turn this off, open Preferences › General › Privacy and switch off “Share Anonymous Usage Data”.
+Your recordings never leave your Mac. To help improve the app, TinyRecorder sends anonymous usage statistics through [TelemetryDeck](https://telemetrydeck.com/privacy/): the app and macOS version, language and Mac model, and for each recording its type (screen, window, area, audio and so on), format, encoder, frame rate, whether the microphone was on, its length, whether it was saved and, if it failed, an error code. Each recording gets its own random ID so these can be linked; it isn't tied to you or the file. Opening a recording picker, selecting a target or closing it without starting is also recorded with its own random selection ID, and if the app quits or crashes while recording or saving, the next launch reports that the attempt did not finish (using only that random ID, type, source and last phase). It also reports which steps of the first-launch setup you reached or skipped, and whether screen recording and microphone access were requested and granted. For each recording it also notes where you started it (toolbar, menu bar, shortcut, script or command-line tool) and whether it was your first. It never sends your recordings, file names, folders, window or app titles, or error messages. There is no account or user ID: the app creates a random identifier that is hashed before it is sent, and TelemetryDeck doesn't store IP addresses. To turn this off, open Preferences › General › Privacy and switch off “Share Anonymous Usage Data”.
 
 Usage statistics are on by default. Full details: [privacy page](https://www.tinyrecorder.app/en/privacy).
 
@@ -134,7 +134,7 @@ tinyrecorder doctor                               # checks permissions and the s
 
 - `list displays`, `list windows` and `list apps` show what can be recorded, with display numbers and window IDs.
 - `record area X,Y,WIDTH,HEIGHT` records an area given in points from the display's top-left corner (`--display N` for another display), with no dragging.
-- `screenshot` saves a PNG of a display, a window or an area and prints its path. It uses TinyRecorder's Screen Recording permission, so your terminal doesn't need one.
+- `screenshot` saves a PNG of a display, a window or an area and prints its path. It uses TinyRecorder's Screen Recording permission, so your terminal doesn't need one (macOS 14 and later).
 - `--output PATH` saves the recording under that name. `config --format mp4|mov --codec h264|h265` sets the file format and codec.
 - `--quiet` starts right away and shows no preview afterwards, so nothing gets in the way of the recording or the next screenshot (`--no-countdown` and `--no-preview` do one each).
 - `frames FILE` saves still images from a recording (`--every 2`, `--count 8`, or `--sheet` for one contact sheet with times), so an agent can check what it recorded without playing the video.
@@ -191,7 +191,7 @@ The first time, macOS asks whether the app running the script (for example Termi
 | `list targets showing "windows"` | Lists the windows that can be recorded, with their IDs, one per line. Also `"displays"` and `"apps"`; add `in application "Safari"` to narrow it, or `json true` for JSON |
 | `diagnose` | Checks the Screen Recording and microphone permissions and the save folder, and lists the settings: one line per item (kind, status, name, value), or JSON with `json true` |
 | `extract frames from file "/path/demo.mp4"` | Saves still images from a recording and returns their paths. Add `interval 2`, `frame count 8`, `contact sheet true`, `maximum width 640` or `saving to "/folder"` |
-| `take screenshot` | Saves a PNG of display 1 and returns its path. Add `display number 2`, `window identified by 1234`, `window titled "Title"` or `rectangle "x,y,w,h"`, and `saving to "~/shot.png"` |
+| `take screenshot` | Saves a PNG of display 1 and returns its path (macOS 14 and later). Add `display number 2`, `window identified by 1234`, `window titled "Title"` or `rectangle "x,y,w,h"`, and `saving to "~/shot.png"` |
 | `configure …` | Changes recording settings (see below) |
 
 `configure` takes any of these parameters. The changes are saved, just like changing them in Preferences, and it can't be used while recording.
@@ -226,7 +226,7 @@ tell application "TinyRecorder" to stop recording
 Good to know:
 - The record commands return right away. If **Delay Before Recording** is set (Preferences → Recorder), recording starts after the countdown, so add that time to `delay`.
 - During the countdown, `stop recording` or `discard recording` cancels the recording before it starts, and another record command is refused as already recording.
-- Every record command (except the pickers) takes `countdown 0` to start right away and `showing preview false` to show no preview, trimmer or notification afterwards, for this recording only.
+- Every non-picker record command takes `showing preview false` to show no preview, trimmer or notification afterwards, and (except `record system audio`, which has no countdown) `countdown 0` to start right away, for this recording only.
 - Every record command (except the pickers) takes `saving to "/path/name"`: the recording is saved there, with the extension of the current format added. The folder must exist, and an existing file is never replaced.
 - If a title matches several windows, the command returns an error; use the window's ID instead. If an app has windows on more than one screen, TinyRecorder opens the picker so you can choose, and the command returns an error.
 - Errors (already recording, not recording, no Screen Recording permission) are returned to the script, so `osascript` exits with an error. So are an invalid screen number and an app or window that can't be found; no dialog is shown.

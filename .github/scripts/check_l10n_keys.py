@@ -73,10 +73,11 @@ def parse_strings(path):
 
 # ---------- Swift scanning ----------
 CALLS = ["Text(", "Button(", "Label(", "Toggle(", "SToggle(", "SPicker(", "SSteper(", "SSlider(",
+         "SButton(", "SField(",
          "Picker(", "Section(", ".navigationTitle(", ".alert(", ".help(", "Menu(", "TextField(",
          "SecureField(", "Link(", "ColorPicker(", "MatrixColorSelector(", ".confirmationDialog(",
          "KeyboardShortcuts.Recorder(", "SInfoButton(", "Alert(", "LocalizedStringKey("]
-LABELS = ["label:", "tips:", "title:", "message:", "button1:", "button2:"]
+LABELS = ["label:", "tips:", "title:", "message:", "button1:", "button2:", "buttonTitle:", "placeholder:"]
 INDIRECT = ("abortRecording(reason:", "RecordingError(")
 
 def swift_literals(src):
@@ -112,12 +113,27 @@ def unescape_swift(s):
     s = re.sub(r"\\u\{([0-9a-fA-F]+)\}", lambda m: chr(int(m.group(1), 16)), s)
     return unescape_strings(s)
 
+def _is_unescaped_quote(src, idx):
+    bs = 0
+    k = idx - 1
+    while k >= 0 and src[k] == "\\":
+        bs += 1
+        k -= 1
+    return (bs % 2) == 0
+
 def closing_paren_followed_by_local(src, pos):
     """True if the literal at pos sits inside (...) that is directly followed by .local"""
     depth, i = 0, pos
     while i > 0:
         i -= 1
         c = src[i]
+        if c == '"' and _is_unescaped_quote(src, i):
+            # Skip backward over the preceding string literal so ';' / '{' / '}' inside it
+            # don't abort the scan.
+            i -= 1
+            while i >= 0 and not (src[i] == '"' and _is_unescaped_quote(src, i)):
+                i -= 1
+            continue
         if c == ")": depth += 1
         elif c == "(":
             if depth == 0: break
@@ -162,6 +178,11 @@ def first_arg_of_call(src, pos):
     while i > 0:
         i -= 1
         c = src[i]
+        if c == '"' and _is_unescaped_quote(src, i):
+            i -= 1
+            while i >= 0 and not (src[i] == '"' and _is_unescaped_quote(src, i)):
+                i -= 1
+            continue
         if c == ")": depth += 1
         elif c == "(":
             if depth == 0: break
@@ -227,7 +248,7 @@ def main():
         else:
             problems.append("%s has no InfoPlist.strings" % l)
     A, interp = scan_code(root)
-    B = set().union(*(set(loc[l]) for l in ["zh-Hans", "zh-Hant", "it"]))
+    B = set().union(*(set(loc[l]) for l in LANGS))
     C = set().union(*(set(v) for v in info.values()))
     auth = set(A) | B
     print("== counts")

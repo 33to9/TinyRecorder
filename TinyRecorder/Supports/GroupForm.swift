@@ -77,7 +77,7 @@ struct SItem<Content: View>: View {
             if let label = label { Text(label) }
             Spacer()
             content()
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }
 
@@ -106,7 +106,7 @@ struct SSlider: View {
                 let modulo: Int = base % 1
                 value = base - modulo
             }), in: range).frame(maxWidth: width)
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }
 
@@ -157,7 +157,7 @@ struct SButton: View {
             if let tips = tips { SInfoButton(tips: tips) }
             Button(buttonTitle,
                    action: { action() })
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }
 
@@ -213,7 +213,7 @@ struct SPicker<T: Hashable, Content: View, Style: PickerStyle>: View {
                 .fixedSize()
                 .pickerStyle(style)
                 .buttonStyle(.borderless)
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }
 
@@ -237,7 +237,7 @@ struct SToggle: View {
                 .toggleStyle(.switch)
                 .scaleEffect(0.7)
                 .frame(width: 32)
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }
 
@@ -271,8 +271,8 @@ struct SSteper: View {
                     if newValue > max { value = max }
                     if newValue < min { value = min }
                 }
-            Stepper("", value: $value)
+            Stepper("", value: $value, in: min...max)
                 .padding(.leading, -6)
-        }.frame(height: 16)
+        }.frame(minHeight: 22)
     }
 }

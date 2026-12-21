@@ -14,58 +14,63 @@ struct WindowAccessor: NSViewRepresentable {
     var onWindowDeactivate: ((NSWindow?) -> Void)?
     var onWindowClose: (() -> Void)?
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            if let window = view.window {
-                window.delegate = context.coordinator
-                context.coordinator.window = window
-                self.onWindowOpen?(window)
-            } else {
-                self.onWindowOpen?(nil)
-            }
-        }
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onWindowOpen = onWindowOpen
+        view.onWindowActive = onWindowActive
+        view.onWindowDeactivate = onWindowDeactivate
+        view.onWindowClose = onWindowClose
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            onWindowOpen: onWindowOpen,
-            onWindowActive: onWindowActive,
-            onWindowDeactivate: onWindowDeactivate,
-            onWindowClose: onWindowClose
-        )
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.onWindowOpen = onWindowOpen
+        nsView.onWindowActive = onWindowActive
+        nsView.onWindowDeactivate = onWindowDeactivate
+        nsView.onWindowClose = onWindowClose
     }
 
-    class Coordinator: NSObject, NSWindowDelegate {
-        weak var window: NSWindow? // 使用 weak 避免循环引用
+    /// Observes window lifecycle via NotificationCenter instead of replacing `window.delegate`,
+    /// preserving DocumentGroup, Settings, and SwiftUI system window delegates.
+    final class ObserverView: NSView {
         var onWindowOpen: ((NSWindow?) -> Void)?
         var onWindowActive: ((NSWindow?) -> Void)?
         var onWindowDeactivate: ((NSWindow?) -> Void)?
         var onWindowClose: (() -> Void)?
 
-        init(onWindowOpen: ((NSWindow?) -> Void)? = nil,
-             onWindowActive: ((NSWindow?) -> Void)? = nil,
-             onWindowDeactivate: ((NSWindow?) -> Void)? = nil,
-             onWindowClose: (() -> Void)? = nil) {
-            self.onWindowOpen = onWindowOpen
-            self.onWindowClose = onWindowClose
-            self.onWindowActive = onWindowActive
-            self.onWindowDeactivate = onWindowDeactivate
+        private weak var observedWindow: NSWindow?
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window !== observedWindow else { return }
+            removeObservers()
+            observedWindow = window
+            guard let window else { return }
+            let center = NotificationCenter.default
+            observers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onWindowClose?()
+            })
+            observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                self?.onWindowActive?(window)
+            })
+            observers.append(center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                self?.onWindowDeactivate?(window)
+            })
+            DispatchQueue.main.async { [weak self, weak window] in
+                self?.onWindowOpen?(window)
+            }
         }
 
-        func windowWillClose(_ notification: Notification) {
-            onWindowClose?()
-        }
-        
-        func windowDidBecomeKey(_ notification: Notification) {
-            onWindowActive?(window)
+        private func removeObservers() {
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observers.removeAll()
         }
 
-        func windowDidResignKey(_ notification: Notification) {
-            onWindowDeactivate?(window)
+        deinit {
+            removeObservers()
         }
     }
 }

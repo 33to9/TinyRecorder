@@ -38,6 +38,7 @@ struct ContentViewNew: View {
             VStack {
                 HStack {
                     Button(action: {
+                        PopoverState.shared.isShowing = false
                         closeMainWindow()
                         appDelegate.createNewWindow(view: ScreenSelector(), title: "Screen Selector".local)
                     }, label: {
@@ -45,17 +46,17 @@ struct ContentViewNew: View {
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        PopoverState.shared.isShowing = false
                         closeMainWindow()
-                        SCContext.updateAvailableContent {
-                            DispatchQueue.main.async {
-                                appDelegate.startAreaSelection()
-                            }
+                        appDelegate.withFreshScreenContent {
+                            appDelegate.startAreaSelection()
                         }
                     }, label: {
                         SelectorView(title: "Screen Area".local, symbol: "viewfinder").cornerRadius(8)
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        PopoverState.shared.isShowing = false
                         closeMainWindow()
                         appDelegate.createNewWindow(view: AppSelector(), title: "App Selector".local)
                     }, label: {
@@ -64,6 +65,7 @@ struct ContentViewNew: View {
                     }).buttonStyle(.plain)
                     Divider().frame(height: 70)
                     Button(action: {
+                        PopoverState.shared.isShowing = false
                         closeMainWindow()
                         appDelegate.createNewWindow(view: WinSelector(), title: "Window Selector".local)
                     }, label: {
@@ -79,15 +81,22 @@ struct ContentViewNew: View {
                 HStack {
                     ZStack(alignment: Alignment(horizontal: .center, vertical: .bottom)) {
                         Button(action: {
+                            PopoverState.shared.isShowing = false
                             // No picker: the click is the request
-                            Analytics.recordingRequested(.systemaudio)
-                            if let display = SCContext.getSCDisplayWithMouse() {
-                                closeMainWindow()
-                                appDelegate.createCountdownPanel(screen: display) {
-                                    AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil)
+                            let requestID = Analytics.recordingRequested(.systemaudio)
+                            appDelegate.withFreshScreenContent(onFailure: { step in
+                                Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID)
+                            }) {
+                                guard requestID == Analytics.pendingRequestID else { return }
+                                if let display = SCContext.getSCDisplayWithMouse() {
+                                    closeMainWindow()
+                                    appDelegate.createCountdownPanel(screen: display) {
+                                        SCContext.autoStop = 0
+                                        AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
+                                    }
+                                } else {
+                                    Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable", id: requestID)
                                 }
-                            } else {
-                                Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable")
                             }
                         }, label: {
                             SelectorView(title: "System Audio".local, symbol: "waveform").cornerRadius(8)
@@ -200,6 +209,7 @@ struct ContentViewNew: View {
                         }
                     Divider().frame(height: 70)
                     Button(action: {
+                        PopoverState.shared.isShowing = false
                         closeMainWindow()
                         appDelegate.openSettingPanel()
                     }, label: {
@@ -215,6 +225,14 @@ struct ContentViewNew: View {
                     }).buttonStyle(.plain)
                 }
             }.padding(10)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+            if micList.isEmpty { recordMic = false }
+            if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
         }
     }
 }

@@ -178,12 +178,12 @@
 
 // Please don't translate the following warning strings, it will make it difficult for me to read the logs
 "failed to fetch file for size indicator: %@" = "獲取檔案大小失敗: %@";
-"unknown audio format while setting audio settings: " = "更改音频设置时设置了未知的音频格式";
-"[no defaults]" = "[无默认设置]";
-"loaded unknown audio format: " = "加载了未知的音频格式: ";
-"loaded unknown video format" = "加载了未知的视频格式";
-"closing stream with error:\n" = "关闭流时发生错误:\n";
-"\nthis might be due to the window closing or the user stopping from the sonoma ui" = "\n这可能是有由于用户关闭了正在录制中的窗口, 或使用窗口上的附加按钮停止了录制.";
+"unknown audio format while setting audio settings: " = "更改音訊設定時設定了未知的音訊格式";
+"[no defaults]" = "[無預設設定]";
+"loaded unknown audio format: " = "載入了未知的音訊格式: ";
+"loaded unknown video format" = "載入了未知的視訊格式";
+"closing stream with error:\n" = "關閉串流時發生錯誤:\n";
+"\nthis might be due to the window closing or the user stopping from the sonoma ui" = "\n這可能是由於使用者關閉了正在錄製中的視窗，或使用視窗上的附加按鈕停止了錄製。";
 
 /* Permission guide (v1.7.4) */
 "Screen Recording Permission" = "螢幕錄製權限";
@@ -194,7 +194,7 @@
 "Grant Permission" = "開始授權";
 "Waiting for permission…" = "等待授權中…";
 "Click \"Grant Permission\" below; macOS will show a system dialog." = "點擊下方「開始授權」，macOS 會彈出系統授權對話框。";
-"In the dialog, click \"Open System Settings\" — TinyRecorder will then appear in the list; turn on its toggle and approve the relaunch." = "在弹窗中点「打开系统设置」——TinyRecorder 会出现在列表中，打开它的开关并确认重启。";
+"In the dialog, click \"Open System Settings\" — TinyRecorder will then appear in the list; turn on its toggle and approve the relaunch." = "在彈窗中點擊「開啟系統設定」——TinyRecorder 會出現在列表中，開啟它的開關並確認重新啟動。";
 "Return here and restart TinyRecorder when the checkmark turns green." = "看到綠色勾後，回到本視窗重新啟動 TinyRecorder。";
 
 /* Permission repair (v1.7.3) */
@@ -398,3 +398,12 @@
 "Toggle Mobile Device Window" = "顯示/隱藏行動裝置視窗";
 "Unmute Microphone" = "取消麥克風靜音";
 "Unable to add the audio track to the recording." = "無法將音訊軌道加入錄製中。";
+"Best compatibility with every player and website, but files are larger." = "相容性最佳，所有播放器與網站皆支援，但檔案體積較大。";
+"Folder Not Writable" = "資料夾無法寫入";
+"Loading applications…" = "正在載入應用程式…";
+"No recordable applications found." = "找不到可錄製的應用程式。";
+"Please stop the current recording before repairing permissions." = "請先停止目前的錄製，再修復權限。";
+"The selected application is no longer available." = "所選應用程式已無法使用。";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder 無法將錄製檔案寫入所選資料夾，請選擇其他資料夾。";
+"Unable to convert microphone audio format." = "無法轉換麥克風音訊格式。";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS 需要您在「系統設定 → 一般 → 登入項目」中允許 TinyRecorder 於登入時啟動。";

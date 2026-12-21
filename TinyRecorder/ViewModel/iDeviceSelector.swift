@@ -12,7 +12,7 @@ import Combine
 extension AppDelegate {
     func startDeviceOverlayer(size: NSSize = NSSize(width: 200, height: 200)){
         guard let screen = SCContext.getScreenWithMouse() else { return }
-        let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.frame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.frame.minY, width: size.width, height: size.height)
+        let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.visibleFrame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.visibleFrame.minY, width: size.width, height: size.height)
         deviceWindow.contentView = NSHostingView(rootView: SwiftCameraView(type: .idevice))
         deviceWindow.setFrame(frame, display: true)
         deviceWindow.contentView?.wantsLayer = true
@@ -28,6 +28,7 @@ struct iDevicePopoverView: View {
     @State private var hoveredDeviceID: String?
     @State private var mute = false
     @State private var preset = AVCaptureSession.Preset.high
+    @State private var isOpen = false
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     var appDelegate = AppDelegate.shared
     
@@ -118,9 +119,24 @@ struct iDevicePopoverView: View {
                     .padding(.bottom, 1)
             }
         }.padding(5)
-        .onAppear { Analytics.pickerOpened("device") }
+        .onAppear {
+            isOpen = true
+            Analytics.pickerOpened("device")
+            devices = SCContext.getiDevice()
+            // Enabling screen-capture devices for the first time causes connected iPhones/iPads
+            // to appear a fraction of a second later; re-poll once if the list is still empty.
+            if devices.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    guard isOpen else { return }
+                    devices = SCContext.getiDevice()
+                }
+            }
+        }
         // Closed without picking a device (after picking one the session has already ended)
-        .onDisappear { Analytics.pickerClosed("device") }
+        .onDisappear {
+            isOpen = false
+            Analytics.pickerClosed("device")
+        }
         // Keep the list current when a device is plugged in or removed while the popover is open.
         // Notification names as strings: their Swift spellings differ between SDK versions.
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in

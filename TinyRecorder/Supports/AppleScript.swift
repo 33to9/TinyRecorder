@@ -32,13 +32,7 @@ extension NSScriptCommand {
     /// Cancels a countdown that hasn't started recording yet. CountdownView skips its action
     /// once the panel is hidden. Returns true if there was one.
     func cancelPendingCountdown() -> Bool {
-        guard countdownPanel.isVisible else { return false }
-        Analytics.recordingCancelled(step: "countdown", reason: "script")
-        // Same as the countdown's Cancel button: also drop the area frame of an area recording.
-        for w in NSApp.windows.filter({
-            $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local
-        }) { w.close() }
-        return true
+        cancelActiveCountdown(reason: "script")
     }
 
     /// Common precondition for the recording commands. Returns an error message if the
@@ -90,6 +84,13 @@ extension NSScriptCommand {
                     if request != nil { Analytics.startFailed(step: "content", type: request, error: SCContext.lastContentError) }
                     Analytics.recordingSource = nil
                     self.resume(error: "Couldn't read the screens and windows. Check the Screen Recording permission.")
+                    return
+                }
+                // Re-check after the async refresh in case another recording or countdown started meanwhile.
+                if SCContext.streamType != nil || countdownPanel.isVisible {
+                    if request != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded") }
+                    Analytics.recordingSource = nil
+                    self.resume(error: "Already recording!".local)
                     return
                 }
                 let error = start()
@@ -155,15 +156,15 @@ enum ScriptTargets {
     static func window(id: Int?, title: String?, app: String?) -> (SCWindow?, String?) {
         guard let content = SCContext.availableContent else { return (nil, "Couldn't read the screens and windows.") }
         if let id {
-            guard let w = content.windows.first(where: { $0.windowID == CGWindowID(clamping: id) }) else {
+            guard let targetID = CGWindowID(exactly: id),
+                  let w = SCContext.getWindows().first(where: { $0.windowID == targetID })
+                    ?? content.windows.first(where: { $0.windowID == targetID }) else {
                 return (nil, "No window with ID \(id). Run \"tinyrecorder list windows\" for the current IDs.")
             }
             return (w, nil)
         }
         guard let title else { return (nil, nil) }
-        let found = content.windows.filter {
-            $0.title == title && (app == nil || $0.owningApplication?.applicationName == app)
-        }
+        let found = windows(app: app).filter { $0.title == title }
         if found.isEmpty { return (nil, "No such window!".local) }
         if found.count > 1 {
             return (nil, "Several windows have this title. Pick one by its ID (see \"tinyrecorder list windows\").")
@@ -221,8 +222,15 @@ enum ScriptTargets {
     /// `allowed` are the extensions the file may have; the first is added when there is none.
     /// Returns the full path or an error message.
     static func outputPath(_ raw: String, allowed: [String]) -> (String?, String?) {
+        if raw.hasSuffix("/") {
+            return (nil, "The output path must be a file path, not a folder: \(raw)")
+        }
         let expanded = (raw as NSString).expandingTildeInPath
         guard expanded.hasPrefix("/") else { return (nil, "The output path must be absolute: \(raw)") }
+        var existingIsDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: expanded, isDirectory: &existingIsDir), existingIsDir.boolValue {
+            return (nil, "The output path must be a file path, not a folder: \(raw)")
+        }
         var path = URL(fileURLWithPath: expanded).standardizedFileURL.path
         let ext = (path as NSString).pathExtension.lowercased()
         if !mediaExtensions.contains(ext) {
@@ -235,6 +243,9 @@ enum ScriptTargets {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDir), isDir.boolValue else {
             return (nil, "The output folder doesn't exist: \(folder)")
+        }
+        guard FileManager.default.isWritableFile(atPath: folder) else {
+            return (nil, "The output folder isn't writable: \(folder)")
         }
         if FileManager.default.fileExists(atPath: path) { return (nil, "A file already exists at \(path)") }
         return (path, nil)
@@ -258,6 +269,7 @@ class selectScreen: NSScriptCommand {
             let output = self.scriptRecordingOutput()
             if let error = output.error { return error }
             AppDelegate.shared.createCountdownPanel(screen: screen, seconds: self.scriptCountdown) {
+                SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
                 AppDelegate.shared.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
@@ -329,7 +341,11 @@ class selectApps: NSScriptCommand {
             }
             let windows = content.windows.filter {
                 guard let title = $0.title else { return false }
-                return !title.contains("Item-0") && title != "Window" && $0.frame.width > 40 && $0.frame.height > 40
+                return $0.owningApplication?.processID == app.processID
+                    && !title.contains("Item-0")
+                    && title != "Window"
+                    && $0.frame.width > 40
+                    && $0.frame.height > 40
             }
             var s = [SCDisplay]()
             for screen in content.displays {
@@ -343,6 +359,7 @@ class selectApps: NSScriptCommand {
             let output = self.scriptRecordingOutput()
             if let error = output.error { return error }
             AppDelegate.shared.createCountdownPanel(screen: s[0], seconds: self.scriptCountdown) {
+                SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
                 AppDelegate.shared.prepRecord(type: "application", screens: s[0], windows: nil, applications: [app])
@@ -375,6 +392,7 @@ class selectWindows: NSScriptCommand {
             // the window's screen.
             let countdownScreen = SCContext.getSCDisplayWithMouse().flatMap { s.contains($0) ? $0 : nil } ?? s[0]
             AppDelegate.shared.createCountdownPanel(screen: countdownScreen, seconds: self.scriptCountdown) {
+                SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
                 AppDelegate.shared.prepRecord(type: "window", screens: s[0], windows: [window], applications: nil)
@@ -387,16 +405,23 @@ class selectWindows: NSScriptCommand {
 @objc(recordAudio)
 class recordAudio: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
+        guard #available(macOS 13, *) else {
+            return scriptFail("System audio recording needs macOS 13 or later.")
+        }
         let mic = scriptArgs["mic"] as? Bool
         return runRecordingCommand(request: .systemaudio) {
             let m = UserDefaults.standard.bool(forKey: "recordMic")
             let output = self.scriptRecordingOutput(audio: true, mic: mic ?? m)
             if let error = output.error { return error }
+            guard let display = SCContext.getSCDisplayWithMouse() ?? ScriptTargets.display(1) else {
+                return "Invalid screen number!".local
+            }
             if let mic { UserDefaults.standard.set(mic, forKey: "recordMic") }
             closeAllWindow()
+            SCContext.autoStop = 0
             SCContext.nextOutputBase = output.base
             SCContext.nextQuiet = self.scriptQuiet
-            AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil)
+            AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
             UserDefaults.standard.set(m, forKey: "recordMic")
             return nil
         }
@@ -442,10 +467,10 @@ class recordingStatusCommand: NSScriptCommand {
         let elapsed: TimeInterval
         if SCContext.isPaused {
             state = "paused"
-            elapsed = SCContext.timePassed
+            elapsed = max(0, SCContext.timePassed)
         } else if let start = SCContext.startTime {
             state = "recording"
-            elapsed = Date.now.timeIntervalSince(start)
+            elapsed = max(0, Date.now.timeIntervalSince(start))
         } else {
             state = "starting"
             elapsed = 0
@@ -458,7 +483,7 @@ class recordingStatusCommand: NSScriptCommand {
 class pauseRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         if SCContext.stream == nil { return scriptFail("Not recording.") }
-        DispatchQueue.main.async { if SCContext.stream != nil && !SCContext.isPaused { SCContext.pauseRecording() } }
+        if !SCContext.isPaused { SCContext.pauseRecording() }
         return nil
     }
 }
@@ -467,7 +492,7 @@ class pauseRecordingCommand: NSScriptCommand {
 class resumeRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         if SCContext.stream == nil { return scriptFail("Not recording.") }
-        DispatchQueue.main.async { if SCContext.stream != nil && SCContext.isPaused { SCContext.pauseRecording() } }
+        if SCContext.isPaused { SCContext.pauseRecording() }
         return nil
     }
 }
@@ -478,7 +503,7 @@ class discardRecordingCommand: NSScriptCommand {
         if SCContext.stream == nil {
             return cancelPendingCountdown() ? nil : scriptFail("Not recording.")
         }
-        DispatchQueue.main.async { SCContext.discardRecording() }
+        SCContext.discardRecording()
         return nil
     }
 }
@@ -486,9 +511,11 @@ class discardRecordingCommand: NSScriptCommand {
 @objc(setPreferences)
 class setPreferences: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
-        if SCContext.streamType != nil { return scriptFail("Already recording!".local) }
+        if SCContext.streamType != nil || countdownPanel.isVisible { return scriptFail("Already recording!".local) }
         let args = scriptArgs
-        if let fps = args["fps"] as? Int, ![240, 144, 120, 90, 60, 30, 24, 15, 10].contains(fps) {
+        // Validate every option before mutating any UserDefaults so invalid calls are atomic.
+        let fps = args["fps"] as? Int
+        if let fps, ![240, 144, 120, 90, 60, 30, 24, 15, 10].contains(fps) {
             return scriptFail("Invalid frame rate! Allowed values: 240, 144, 120, 90, 60, 30, 24, 15, 10")
         }
         let format = (args["format"] as? String)?.lowercased()
@@ -499,43 +526,71 @@ class setPreferences: NSScriptCommand {
         if let codec, Encoder(rawValue: codec) == nil {
             return scriptFail("Invalid video codec! Allowed values: h264, h265")
         }
-        if let countdown = args["countdown"] as? Int, !(0...99).contains(countdown) {
+        let countdown = args["countdown"] as? Int
+        if let countdown, !(0...99).contains(countdown) {
             return scriptFail("Invalid countdown! Allowed values: 0 to 99 seconds")
         }
-        if let countdown = args["countdown"] as? Int { UserDefaults.standard.set(countdown, forKey: "countdown") }
+        let quality = args["quality"] as? Int
+        if let quality, ![1, 2, 3].contains(quality) {
+            return scriptFail("Invalid quality! Allowed values: 1 (low), 2 (medium), 3 (high)")
+        }
+        let micname = args["micname"] as? String
+        if let micname {
+            let validMics = SCContext.getMicrophone().map { $0.localizedName }
+            if micname != "default" && !validMics.contains(micname) {
+                return scriptFail("No microphone named \"\(micname)\". Use \"default\" or a connected input device name.")
+            }
+        }
+        var validatedFolder: String? = nil
+        if let folder = args["folder"] as? String {
+            let path = (folder as NSString).expandingTildeInPath
+            guard path.hasPrefix("/") else {
+                return scriptFail("The save folder must be an absolute path: \(folder)")
+            }
+            let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: normalized, isDirectory: &isDir), isDir.boolValue else {
+                return scriptFail("The save folder doesn't exist: \(normalized)")
+            }
+            guard FileManager.default.isWritableFile(atPath: normalized) else {
+                return scriptFail("The save folder isn't writable: \(normalized)")
+            }
+            validatedFolder = normalized
+        }
+        let hdr = args["hdr"] as? Bool
+        if let hdr, hdr {
+            guard #available(macOS 15.0, *) else {
+                return scriptFail("HDR recording needs macOS 15 or later.")
+            }
+            guard hevcHardwareEncoderAvailable else {
+                return scriptFail("This Mac doesn't have a hardware H.265 encoder required for HDR recording.")
+            }
+        }
+
+        // All inputs validated — commit changes.
+        if let countdown { UserDefaults.standard.set(countdown, forKey: "countdown") }
         if let preview = args["preview"] as? Bool { UserDefaults.standard.set(preview, forKey: "showPreview") }
         if let format { UserDefaults.standard.set(format, forKey: "videoFormat") }
         if let codec { UserDefaults.standard.set(codec, forKey: "encoder") }
         if let hires = args["hires"] as? Bool { UserDefaults.standard.set(hires ? 2 : 1, forKey: "highRes") }
-        if let fps = self.scriptArgs["fps"] as? Int { UserDefaults.standard.set(fps, forKey: "frameRate") }
-        if let cursor = self.scriptArgs["cursor"] as? Bool { UserDefaults.standard.set(cursor, forKey: "showMouse") }
-        if let sound = self.scriptArgs["sound"] as? Bool { UserDefaults.standard.set(sound, forKey: "recordWinSound") }
-        if let microphone = self.scriptArgs["microphone"] as? Bool { UserDefaults.standard.set(microphone, forKey: "recordMic") }
-        if let quality = self.scriptArgs["quality"] as? Int {
-            if [1,2,3].contains(quality) {
-                switch quality {
-                    case 1: UserDefaults.standard.set(0.3, forKey: "videoQuality")
-                    case 2: UserDefaults.standard.set(0.7, forKey: "videoQuality")
-                    default: UserDefaults.standard.set(1.0, forKey: "videoQuality")
-                }
+        if let fps { UserDefaults.standard.set(fps, forKey: "frameRate") }
+        if let cursor = args["cursor"] as? Bool { UserDefaults.standard.set(cursor, forKey: "showMouse") }
+        if let sound = args["sound"] as? Bool { UserDefaults.standard.set(sound, forKey: "recordWinSound") }
+        if let microphone = args["microphone"] as? Bool { UserDefaults.standard.set(microphone, forKey: "recordMic") }
+        if let quality {
+            switch quality {
+            case 1: UserDefaults.standard.set(0.3, forKey: "videoQuality")
+            case 2: UserDefaults.standard.set(0.7, forKey: "videoQuality")
+            default: UserDefaults.standard.set(1.0, forKey: "videoQuality")
             }
         }
-        if let micname = self.scriptArgs["micname"] as? String {
-            if SCContext.getMicrophone().map({$0.localizedName}).contains(micname) || micname == "default" {
-                UserDefaults.standard.set(micname, forKey: "micDevice")
-            }
-        }
-        if let folder = args["folder"] as? String {
-            let path = (folder as NSString).expandingTildeInPath
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
-                return scriptFail("The save folder doesn't exist: \(path)")
-            }
-            UserDefaults.standard.set(path, forKey: "saveDirectory")
-        }
-        if let hdr = self.scriptArgs["hdr"] as? Bool {
+        if let micname { UserDefaults.standard.set(micname, forKey: "micDevice") }
+        if let validatedFolder { UserDefaults.standard.set(validatedFolder, forKey: "saveDirectory") }
+        if let hdr {
             if #available(macOS 15.0, *) {
                 UserDefaults.standard.set(hdr, forKey: "recordHDR")
+            } else if !hdr {
+                UserDefaults.standard.set(false, forKey: "recordHDR")
             }
         }
         return nil
@@ -873,7 +928,10 @@ class extractFramesCommand: NSScriptCommand {
     }
 
     private static func timestamp(_ t: Double) -> String {
-        String(format: "%ld:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60))
+        let tenths = max(0, Int((t * 10).rounded()))
+        let mins = tenths / 600
+        let remTenths = tenths % 600
+        return String(format: "%d:%02d.%d", mins, remTenths / 10, remTenths % 10)
     }
 
     /// All frames in a grid, each with its time underneath.

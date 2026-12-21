@@ -27,11 +27,14 @@ extension AppDelegate {
     /// `step`, `error` and `analyticsReason` only go to the statistics (see Analytics.startFailed).
     func abortRecording(reason: String, step: String = "capture", error: Error? = nil, analyticsReason: String? = nil) {
         print("Recording aborted: \(reason)")
+        let quiet = SCContext.recQuiet
+        let recordingID = Analytics.recordingID
         SCContext.recOutputBase = nil
         SCContext.recQuiet = false
         SCContext.discardRequested = false
         SCContext.autoStop = 0
         Analytics.startFailed(step: step, type: SCContext.streamType, error: error, reason: analyticsReason)
+        SCContext.savingFinished(recordingID: recordingID, file: nil, error: reason.local)
         Analytics.recordingID = nil
         SCContext.streamQueue.sync {
             SCContext.isStopping = true
@@ -61,7 +64,11 @@ extension AppDelegate {
             SCContext.screen = nil
             self.stopGlobalMouseMonitor()
             updateStatusBar()
-            _ = createAlert(level: .critical, title: "Failed to Record", message: reason, button1: "OK").runModal()
+            if quiet {
+                SCContext.showNotification(title: "Failed to Record".local, body: reason.local, id: "quickrecorder.error.\(UUID().uuidString)")
+            } else {
+                _ = createAlert(level: .critical, title: "Failed to Record", message: reason, button1: "OK").runModal()
+            }
         }
     }
     
@@ -103,29 +110,51 @@ extension AppDelegate {
         let outputPath = saveDirectory ?? SCContext.defaultSaveDirectory
         if fd.fileExists(atPath: outputPath, isDirectory: &isDirectory) {
             if !isDirectory.boolValue {
+                let quiet = SCContext.recQuiet
                 SCContext.streamType = nil
+                SCContext.recOutputBase = nil
+                SCContext.recQuiet = false
+                SCContext.autoStop = 0
                 Analytics.startFailed(step: "output", type: requestedType, reason: "outputPathIsFile")
-                _ = createAlert(title: "Failed to Record".local, message: "The output path is a file instead of a folder!".local, button1: "OK").runModal()
+                if quiet {
+                    SCContext.showNotification(title: "Failed to Record".local, body: "The output path is a file instead of a folder!".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                } else {
+                    _ = createAlert(title: "Failed to Record".local, message: "The output path is a file instead of a folder!".local, button1: "OK").runModal()
+                }
                 return
             }
         } else {
             do {
                 try fd.createDirectory(atPath: outputPath, withIntermediateDirectories: true, attributes: nil)
             } catch {
+                let quiet = SCContext.recQuiet
                 SCContext.streamType = nil
+                SCContext.recOutputBase = nil
+                SCContext.recQuiet = false
+                SCContext.autoStop = 0
                 Analytics.startFailed(step: "output", type: requestedType, error: error, reason: "outputFolder")
-                _ = createAlert(title: "Failed to Record".local, message: "Unable to create output folder!".local, button1: "OK").runModal()
+                if quiet {
+                    SCContext.showNotification(title: "Failed to Record".local, body: "Unable to create output folder!".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                } else {
+                    _ = createAlert(title: "Failed to Record".local, message: "Unable to create output folder!".local, button1: "OK").runModal()
+                }
                 return
             }
         }
         let targetDir = SCContext.recOutputBase.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? outputPath
         if let free = DiskSpace.availableBytes(at: targetDir), free < DiskSpace.startThreshold {
+            let quiet = SCContext.recQuiet
             SCContext.streamType = nil
             SCContext.recOutputBase = nil
             SCContext.recQuiet = false
+            SCContext.autoStop = 0
             Analytics.startFailed(step: "output", type: requestedType, reason: "lowDiskSpace")
             let msg = String(format: "Not enough free disk space! Only %@ left on the output volume.".local, DiskSpace.formatted(free))
-            _ = createAlert(title: "Failed to Record".local, message: msg, button1: "OK").runModal()
+            if quiet {
+                SCContext.showNotification(title: "Failed to Record".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
+            } else {
+                _ = createAlert(title: "Failed to Record".local, message: msg, button1: "OK").runModal()
+            }
             return
         }
         
@@ -140,6 +169,9 @@ extension AppDelegate {
             SCContext.screen = content.displays.first(where: { $0.displayID == screens.displayID })
         } else {
             SCContext.streamType = nil
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            SCContext.autoStop = 0
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
             return
         }
@@ -149,6 +181,9 @@ extension AppDelegate {
             SCContext.window = content.windows.filter({ windowIDs.contains($0.windowID) })
         } else if SCContext.streamType == .window || SCContext.streamType == .windows {
             SCContext.streamType = nil
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            SCContext.autoStop = 0
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
             return
         }
@@ -158,6 +193,9 @@ extension AppDelegate {
             SCContext.application = content.applications.filter({ processIDs.contains($0.processID) })
         } else if SCContext.streamType == .application {
             SCContext.streamType = nil
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            SCContext.autoStop = 0
             Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
             return
         }
@@ -178,8 +216,7 @@ extension AppDelegate {
             return $0.owningApplication?.bundleIdentifier == "" && title == "Desktop"
         })
         let dockWindow = content.windows.filter({
-            guard let title = $0.title else { return true }
-            return $0.owningApplication?.bundleIdentifier == "com.apple.dock" && title == "Dock"
+            $0.owningApplication?.bundleIdentifier == "com.apple.dock" && ($0.title == nil || $0.title == "Dock")
         })
         let desktopFiles = content.windows.filter({
             $0.owningApplication?.bundleIdentifier == "com.apple.finder"
@@ -239,6 +276,10 @@ extension AppDelegate {
             }
             if SCContext.streamType == .application {
                 var includ = SCContext.application ?? []
+                if includ.isEmpty {
+                    abortRecording(reason: "The selected application is no longer available.", step: "content", analyticsReason: "targetUnavailable")
+                    return
+                }
                 var except = [SCWindow]()
                 // Audio is often played by another process than the selected app: browser web
                 // apps (com.google.Chrome.app.<id>) play through the browser's helpers, and
@@ -340,11 +381,7 @@ extension AppDelegate {
                 conf.height = conf.height * (highRes == 2 ? Int(pointPixelScaleOld) : 1)
             }
             
-            if fastStart{
-                conf.showsCursor = false
-            } else{
-                conf.showsCursor = showMouse
-            }
+            conf.showsCursor = showMouse
                     
 
             if background.rawValue != BackgroundType.wallpaper.rawValue { conf.backgroundColor = SCContext.getBackgroundColor() }
@@ -367,7 +404,7 @@ extension AppDelegate {
         }
         
         if #available(macOS 13, *) {
-            conf.capturesAudio = recordWinSound || fastStart || audioOnly
+            conf.capturesAudio = recordWinSound || audioOnly
             conf.sampleRate = 48000
             conf.channelCount = 2
         }
@@ -439,7 +476,7 @@ extension AppDelegate {
                 compressionSessionOut: &session
             )
             
-            if status != noErr {
+            if status != noErr && !SCContext.recQuiet {
                 let button = showAlertSyncOnMainThread(
                     level: .critical,
                     title: "Encoder Warning",
@@ -487,6 +524,10 @@ extension AppDelegate {
             // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
             if SCContext.recMic {
                 step = "microphone"
+                if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined && !SCContext.recQuiet {
+                    let granted = await AVCaptureDevice.requestAccess(for: .audio)
+                    Analytics.microphonePermission(granted: granted, context: "recording")
+                }
                 try startMicRecording()
             }
             step = "capture"
@@ -549,7 +590,7 @@ extension AppDelegate {
                 
                 SCContext.audioFile = try AVAudioFile(forWriting: SCContext.filePath1.url, settings: SCContext.updateAudioSettings(), commonFormat: .pcmFormatFloat32, interleaved: false)
 
-                let sampleRate = SCContext.getSampleRate() ?? 48000
+                let sampleRate = (micDevice == "default" && enableAEC) ? 48000 : (SCContext.getSampleRate() ?? 48000)
                 let settings = SCContext.updateAudioSettings(rate: sampleRate)
                 let writer = try AVAssetWriter(outputURL: SCContext.filePath2.url, fileType: fileType)
                 if fileType == .m4a {
@@ -608,7 +649,7 @@ final class HiddenAppsWatcher {
     private var appsObservation: NSKeyValueObservation?
     private var pollTimer: Timer?
     private var windowTimer: Timer?
-    private var windowTicks = 0
+    private var windowTimerInterval: TimeInterval = 0
     private var firstSeen = [pid_t: Date]()      // 在运行但还没被排除的名单内进程 → 第一次发现的时间
     private var windowSeen = Set<pid_t>()        // 其中已经有窗口出现在屏幕上的
     private var lastFetch = Date.distantPast
@@ -758,6 +799,7 @@ final class HiddenAppsWatcher {
                     DispatchQueue.main.async {
                         if let error = error {
                             print("Failed to update the content filter: \(error.localizedDescription)")
+                            self.releaseHold(margin: 0)
                         } else {
                             self.excluded = apps
                             // 刚排除的进程不再算「待排除」，免得窗口观察又为它们定格
@@ -787,20 +829,31 @@ final class HiddenAppsWatcher {
     /// 有名单内 App 没被排除时看它的窗口有没有出现在屏幕上（刚发现 10 秒内每 20 ms 看一次，之后每 0.5 秒），
     /// 出现了就马上重新获取 SCShareableContent。读窗口列表很便宜（实测约 0.25 ms），也不需要录屏权限。
     private func watchWindows(_ on: Bool) {
-        guard on else { windowTimer?.invalidate(); windowTimer = nil; return }
-        guard windowTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in self?.checkWindows() }
+        guard on else {
+            windowTimer?.invalidate()
+            windowTimer = nil
+            windowTimerInterval = 0
+            return
+        }
+        let now = Date()
+        let desiredInterval: TimeInterval = firstSeen.values.contains(where: { now.timeIntervalSince($0) < 10 }) ? 0.02 : 0.5
+        guard windowTimer == nil || windowTimerInterval != desiredInterval else { return }
+        windowTimer?.invalidate()
+        let timer = Timer(timeInterval: desiredInterval, repeats: true) { [weak self] _ in self?.checkWindows() }
         RunLoop.main.add(timer, forMode: .common)
         windowTimer = timer
+        windowTimerInterval = desiredInterval
     }
 
     private func checkWindows() {
         let known = Set(excluded.map { $0.processID })
         let pending = firstSeen.filter { !windowSeen.contains($0.key) && !known.contains($0.key) }
-        guard !pending.isEmpty else { return }
-        windowTicks += 1
-        let recent = pending.values.contains { Date().timeIntervalSince($0) < 10 }
-        guard recent || windowTicks % 25 == 0 else { return }
+        guard !pending.isEmpty else { watchWindows(false); return }
+        let now = Date()
+        let desiredInterval: TimeInterval = pending.values.contains(where: { now.timeIntervalSince($0) < 10 }) ? 0.02 : 0.5
+        if windowTimerInterval != desiredInterval {
+            watchWindows(true)
+        }
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         let owners = Set(windows.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
         let appeared = Set(pending.keys).intersection(owners)
@@ -916,7 +969,7 @@ extension AppDelegate {
         }
 
         if SCContext.recMic {
-            let sampleRate = SCContext.getSampleRate() ?? 48000
+            let sampleRate = (micDevice == "default" && enableAEC) ? 48000 : (SCContext.getSampleRate() ?? 48000)
             let settings = SCContext.updateAudioSettings(rate: sampleRate, forVideo: true)
             
             let micInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: settings)
@@ -932,6 +985,9 @@ extension AppDelegate {
     }
     
     func startMicRecording() throws {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            throw RecordingError("TinyRecorder needs permission to record your microphone.", code: "micPermission")
+        }
         if micDevice == "default" {
             if enableAEC {
                 var level = AUVoiceIOOtherAudioDuckingLevel.mid
@@ -1180,12 +1236,13 @@ extension AppDelegate {
               "\nthis might be due to the window closing or the user stopping from the sonoma ui".local)
         let id = ObjectIdentifier(stream)
         DispatchQueue.main.async {
-            // 旧 stream 迟到的错误不能停掉新的录制
-            guard SCContext.streamQueue.sync(execute: { SCContext.activeStream == id }) else { return }
+            // 旧 stream 迟到的错误或已开始主动停止时，不能再弹出系统中断提示或停掉新录制
+            guard SCContext.streamQueue.sync(execute: { SCContext.activeStream == id && !SCContext.isStopping }) else { return }
             // Stopping from the system's screen sharing indicator is the user's own choice;
             // anything else (sleep, lock, display change, -3821 ...) used to end the recording
             // with only "Recording Completed", so say why it stopped (#222 #142 #290).
-            let fromIndicator = (error as NSError).code == SCStreamError.Code.userStopped.rawValue
+            let nsError = error as NSError
+            let fromIndicator = nsError.domain == SCStreamErrorDomain && nsError.code == SCStreamError.Code.userStopped.rawValue
             if !fromIndicator {
                 SCContext.showNotification(title: "Recording Stopped by macOS".local,
                                            body: String(format: "Reason: %@\nWhat was recorded until then has been saved.".local, error.localizedDescription),
@@ -1199,44 +1256,47 @@ extension AppDelegate {
 
 class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     static let shared = AudioRecorder()
-    private var captureSession: AVCaptureSession!
-    private var audioInput: AVCaptureDeviceInput!
-    private var audioDataOutput: AVCaptureAudioDataOutput!
+    private var captureSession: AVCaptureSession?
+    private var audioInput: AVCaptureDeviceInput?
+    private var audioDataOutput: AVCaptureAudioDataOutput?
+    private var disconnectObserver: NSObjectProtocol?
 
     @discardableResult
     func setupAudioCapture() -> Bool {
-        captureSession = AVCaptureSession()
+        stop()
+        let session = AVCaptureSession()
 
-        // Get the default audio device (microphone)
+        // Get the selected audio device (microphone)
         guard let audioDevice = SCContext.getCurrentMic() else {
             print("Unable to access microphone")
             return false
         }
         
         // Create audio input
+        let input: AVCaptureDeviceInput
         do {
-            audioInput = try AVCaptureDeviceInput(device: audioDevice)
+            input = try AVCaptureDeviceInput(device: audioDevice)
         } catch {
             print("Unable to create audio input: \(error)")
             return false
         }
         
         // Add audio input to capture session
-        if captureSession.canAddInput(audioInput) {
-            captureSession.addInput(audioInput)
+        if session.canAddInput(input) {
+            session.addInput(input)
         } else {
             print("Unable to add audio input to capture session")
             return false
         }
 
         // Create audio data output
-        audioDataOutput = AVCaptureAudioDataOutput()
+        let output = AVCaptureAudioDataOutput()
         // Interfaces with more than 2 inputs: the microphone track is stereo, and appending
         // their native multi-channel buffers failed and stopped the recording (#133).
         // Ask for the first two channels as 32-bit float PCM instead.
         if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(audioDevice.activeFormat.formatDescription)?.pointee,
            asbd.mChannelsPerFrame > 2 {
-            audioDataOutput.audioSettings = [
+            output.audioSettings = [
                 AVFormatIDKey: kAudioFormatLinearPCM,
                 AVSampleRateKey: asbd.mSampleRate,
                 AVNumberOfChannelsKey: 2,
@@ -1246,28 +1306,47 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             ]
         }
         // 与 SCStream 回调共用串行队列，避免与停止流程竞争
-        audioDataOutput.setSampleBufferDelegate(self, queue: SCContext.streamQueue)
+        output.setSampleBufferDelegate(self, queue: SCContext.streamQueue)
         
         // Add audio data output to capture session
-        if captureSession.canAddOutput(audioDataOutput) {
-            captureSession.addOutput(audioDataOutput)
+        if session.canAddOutput(output) {
+            session.addOutput(output)
         } else {
             print("Unable to add audio data output to capture session")
             return false
+        }
+        captureSession = session
+        audioInput = input
+        audioDataOutput = output
+        disconnectObserver = NotificationCenter.default.addObserver(forName: .AVCaptureDeviceWasDisconnected, object: audioDevice, queue: .main) { [weak self] _ in
+            guard let self, self.captureSession === session else { return }
+            self.stop()
+            SCContext.showNotification(
+                title: "Microphone Unavailable".local,
+                body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
+                id: "quickrecorder.error.\(UUID().uuidString)"
+            )
         }
         return true
     }
     
     func start() {
-        if let session = captureSession {
+        if let session = captureSession, !session.isRunning {
             session.startRunning()
         }
     }
     
     func stop() {
+        if let observer = disconnectObserver {
+            NotificationCenter.default.removeObserver(observer)
+            disconnectObserver = nil
+        }
         if let session = captureSession {
             if session.isRunning { session.stopRunning() }
         }
+        captureSession = nil
+        audioInput = nil
+        audioDataOutput = nil
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

@@ -48,8 +48,8 @@ let mousePointer = NSWindow(contentRect: NSRect(x: -70, y: -70, width: 70, heigh
 let screenMagnifier = NSWindow(contentRect: NSRect(x: -402, y: -402, width: 402, height: 348), styleMask: [.borderless], backing: .buffered, defer: false)
 let camWindow = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 200, height: 200), styleMask: [.fullSizeContentView, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
 let deviceWindow = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 200, height: 200), styleMask: [.fullSizeContentView, .resizable], backing: .buffered, defer: false)
-let controlPanel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
-let countdownPanel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
+let controlPanel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+let countdownPanel = AppDelegate.CountdownPanel(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
 let previewWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 266, height: 156), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
 var updaterController: SPUStandardUpdaterController!
 
@@ -61,7 +61,11 @@ struct TinyRecorderApp: App {
     init() {
         // If you want to start the updater manually, pass false to startingUpdater and call .startUpdater() later
         // This is where you can also pass an updater delegate if you need one
-        updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        updaterController = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: SparkleUpdaterDelegate.shared,
+            userDriverDelegate: SparkleUpdaterDelegate.shared
+        )
         Analytics.start()
     }
     
@@ -332,6 +336,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         camWindow.title = "Camera Overlayer".local
         camWindow.isReleasedWhenClosed = false
         camWindow.isMovableByWindowBackground = true
+        camWindow.hidesOnDeactivate = false
         camWindow.backgroundColor = NSColor.clear
         // Above full-screen apps and slideshows (Keynote play mode), so the camera overlay
         // stays visible in the recording (#238)
@@ -342,6 +347,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         countdownPanel.level = .floating
         countdownPanel.isReleasedWhenClosed = false
         countdownPanel.isMovableByWindowBackground = false
+        countdownPanel.hidesOnDeactivate = false
         countdownPanel.backgroundColor = NSColor.clear
         
         deviceWindow.title = "iDevice Overlayer".local
@@ -357,6 +363,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         controlPanel.isReleasedWhenClosed = false
         controlPanel.titlebarAppearsTransparent = true
         controlPanel.isMovableByWindowBackground = true
+        controlPanel.hidesOnDeactivate = false
         controlPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         
         previewWindow.level = .statusBar
@@ -375,7 +382,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         KeyboardShortcuts.onKeyDown(for: .saveFrame) { if SCContext.stream != nil { SCContext.saveFrame = true }}
         KeyboardShortcuts.onKeyDown(for: .screenMagnifier) { if SCContext.stream != nil { SCContext.isMagnifierEnabled.toggle() }}
-        KeyboardShortcuts.onKeyDown(for: .stop) { stopActiveRecording() }
+        KeyboardShortcuts.onKeyDown(for: .stop) { self.dockStopRecording() }
         KeyboardShortcuts.onKeyDown(for: .discard) { if SCContext.stream != nil { SCContext.discardRecording() } }
         KeyboardShortcuts.onKeyDown(for: .pauseResume) { if SCContext.stream != nil { SCContext.pauseRecording() }}
         KeyboardShortcuts.onKeyDown(for: .toggleMicMute) { SCContext.toggleMicrophoneMute() }
@@ -383,33 +390,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // the app uses) and refresh the shareable content first, so they never run on stale
         // content or crash when screen recording permission is missing.
         KeyboardShortcuts.onKeyDown(for: .startWithAudio) {
+            guard #available(macOS 13, *) else { return }
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
-            if SCContext.streamType != nil { stopActiveRecording(); return }
+            if SCContext.streamType != nil || countdownPanel.isVisible { self.dockStopRecording(); return }
             // The key press is the request, before the permission check
             Analytics.recordingSource = "hotkey"
-            Analytics.recordingRequested(.systemaudio)
-            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError) }) {
-                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
+            let requestID = Analytics.recordingRequested(.systemaudio)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID) }) {
+                guard requestID == Analytics.pendingRequestID else { return }
+                if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
                 closeAllWindow()
+                SCContext.autoStop = 0
                 AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
             }
         }
         KeyboardShortcuts.onKeyDown(for: .startWithScreen) {
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
-            if SCContext.streamType != nil { stopActiveRecording(); return }
+            if SCContext.streamType != nil || countdownPanel.isVisible { self.dockStopRecording(); return }
             Analytics.recordingSource = "hotkey"
-            Analytics.recordingRequested(.screen)
-            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError) }) {
-                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
+            let requestID = Analytics.recordingRequested(.screen)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError, id: requestID) }) {
+                guard requestID == Analytics.pendingRequestID else { return }
+                if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
                 closeAllWindow()
+                SCContext.autoStop = 0
                 AppDelegate.shared.prepRecord(type: "display", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
             }
         }
         KeyboardShortcuts.onKeyDown(for: .startWithArea) {
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
-            if SCContext.streamType != nil { stopActiveRecording(); return }
+            if SCContext.streamType != nil || countdownPanel.isVisible { self.dockStopRecording(); return }
             AppDelegate.shared.withFreshScreenContent {
-                if SCContext.streamType != nil { return }
+                if SCContext.streamType != nil || countdownPanel.isVisible { return }
                 closeAllWindow()
                 Analytics.recordingSource = "hotkey"
                 AppDelegate.shared.startAreaSelection()
@@ -417,19 +429,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         KeyboardShortcuts.onKeyDown(for: .startWithWindow) {
             // Pressing a recording hotkey again stops the recording, so one key starts and stops (#95)
-            if SCContext.streamType != nil { stopActiveRecording(); return }
+            if SCContext.streamType != nil || countdownPanel.isVisible { self.dockStopRecording(); return }
             let frontmostApp = NSWorkspace.shared.frontmostApplication
             Analytics.recordingSource = "hotkey"
-            Analytics.recordingRequested(.window)
-            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .window, error: SCContext.lastContentError) }) {
-                if SCContext.streamType != nil { Analytics.recordingCancelled(step: "starting", reason: "superseded"); return }
-                closeAllWindow()
-                // The frontmost app has no window that can be recorded
+            let requestID = Analytics.recordingRequested(.window)
+            AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .window, error: SCContext.lastContentError, id: requestID) }) {
+                guard requestID == Analytics.pendingRequestID else { return }
+                if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
+                // Validate the target window BEFORE closing any open windows so a missing target doesn't disrupt the user
                 guard let pid = frontmostApp?.processIdentifier,
                       let scWindow = SCContext.getWindows().first(where: { $0.owningApplication?.processID == pid && $0.title != "" && $0.isOnScreen }) else {
-                    Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable")
+                    Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable", id: requestID)
                     return
                 }
+                closeAllWindow()
+                SCContext.autoStop = 0
                 AppDelegate.shared.prepRecord(type: "window", screens: SCContext.getSCDisplayWithMouse(), windows: [scWindow], applications: nil, fastStart: true)
             }
         }
@@ -527,6 +541,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 NotificationCenter.default.removeObserver(o)
                 onboardingCloseObserver = nil
             }
+            // Tear down the SwiftUI hierarchy immediately so embedded pollTimer stops firing.
+            panel.contentView = nil
         }
         panel.titlebarAppearsTransparent = true
         panel.isRestorable = false
@@ -602,10 +618,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        // 幂等：引导窗已存在时仅激活，避免重复弹出多个
+        // 幂等：引导窗已存在且仍持有视图时仅激活，避免重复弹出多个。
         // Don't filter by visibility: the guide may be temporarily hidden while the system
-        // permission prompt is on screen, and must not be duplicated then.
-        if let existing = NSApp.windows.first(where: { $0.title == "Screen Recording Permission".local }) {
+        // permission prompt is on screen, and must not be duplicated then. Closed guides clear
+        // contentView so they aren't mistakenly reused as zombies.
+        if let existing = NSApp.windows.first(where: { $0.title == "Screen Recording Permission".local && $0.contentView != nil }) {
             existing.makeKeyAndOrderFront(self)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -618,6 +635,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         guidePanel.hidesOnDeactivate = false
         guidePanel.isRestorable = false
         guidePanel.isReleasedWhenClosed = false
+        if let old = guideCloseObserver { NotificationCenter.default.removeObserver(old) }
+        guideCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: guidePanel, queue: .main) { _ in
+            guidePanel.contentView = nil
+            if let o = guideCloseObserver {
+                NotificationCenter.default.removeObserver(o)
+                guideCloseObserver = nil
+            }
+        }
         guidePanel.center()
         guidePanel.makeKeyAndOrderFront(self)
         NSApp.activate(ignoringOtherApps: true)
@@ -707,7 +732,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         case #selector(dockShowRecordingController):
             return SCContext.streamType != nil
         case #selector(dockOpenMainPanel), #selector(menuOpenMainPanel):
-            return SCContext.streamType == nil
+            return SCContext.streamType == nil && !countdownPanel.isVisible
         default:
             return true
         }
@@ -780,15 +805,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func dockOpenMainPanel() {
-        Analytics.toolbarWillOpen(from: "reopen")
-        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        showMainPanel(opener: "reopen")
         NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc func menuOpenMainPanel() {
-        Analytics.toolbarWillOpen(from: "menu")
-        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        showMainPanel(opener: "menu")
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func showMainPanel(opener: String) {
+        guard SCContext.streamType == nil, SCContext.stream == nil, !countdownPanel.isVisible else { return }
+        if let existing = NSApp.windows.first(where: { $0 is EscPanel && $0.title == "TinyRecorder".local && $0.isVisible }) {
+            existing.makeKeyAndOrderFront(self)
+            return
+        }
+        let offset = (!showOnDock && !showMenubar) ? 127 : 0
+        let width = isMacOS12 ? 800 : 928
+        let mainPanel = EscPanel(contentRect: NSRect(x: 0, y: 0, width: width + offset, height: 100), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        mainPanel.contentView = NSHostingView(rootView: ContentView())
+        Analytics.toolbarOpened(from: opener)
+        mainPanel.title = "TinyRecorder".local
+        mainPanel.isOpaque = false
+        mainPanel.level = .floating
+        mainPanel.isRestorable = false
+        mainPanel.backgroundColor = .clear
+        mainPanel.isReleasedWhenClosed = false
+        mainPanel.isMovableByWindowBackground = true
+        mainPanel.collectionBehavior = [.canJoinAllSpaces]
+        mainPanel.center()
+        if let screen = mainPanel.screen {
+            let wX = (screen.frame.width - mainPanel.frame.width) / 2 + screen.frame.minX
+            let wY = (screen.frame.height - mainPanel.frame.height) / 2 + screen.frame.minY
+            mainPanel.setFrameOrigin(NSPoint(x: wX, y: wY))
+        }
+        // Reopen where the user last dragged it (#159), if that spot is still on a screen
+        if let saved = ud.string(forKey: mainPanelOriginKey) {
+            let origin = NSPointFromString(saved)
+            let rect = NSRect(origin: origin, size: mainPanel.frame.size)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: rect.midX, y: rect.midY)) }) {
+                mainPanel.setFrameOrigin(origin)
+            }
+        }
+        mainPanel.makeKeyAndOrderFront(self)
+        if #unavailable(macOS 13) { NSApp.activate(ignoringOtherApps: true) }
+        PopoverState.shared.isShowing = false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -797,40 +858,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             showRecordingController(pinned: true)
             return false
         }
-        if SCContext.stream == nil {
+        if SCContext.stream == nil && !countdownPanel.isVisible {
             let w1 = NSApp.windows.filter({ !$0.title.contains("Item-0") && !$0.title.isEmpty && $0.isVisible })
             let w2 = w1.filter({ !$0.title.contains(".qma") })
             if (!w1.isEmpty && w2.isEmpty) || w1.isEmpty {
-                let offset = (!showOnDock && !showMenubar) ? 127 : 0
-                let width = isMacOS12 ? 800 : 928
-                let mainPanel = EscPanel(contentRect: NSRect(x: 0, y: 0, width: width + offset, height: 100), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-                mainPanel.contentView = NSHostingView(rootView: ContentView())
-                Analytics.toolbarOpened(from: opener)
-                mainPanel.title = "TinyRecorder".local
-                mainPanel.isOpaque = false
-                mainPanel.level = .floating
-                mainPanel.isRestorable = false
-                mainPanel.backgroundColor = .clear
-                mainPanel.isReleasedWhenClosed = false
-                mainPanel.isMovableByWindowBackground = true
-                mainPanel.collectionBehavior = [.canJoinAllSpaces]
-                mainPanel.center()
-                if let screen = mainPanel.screen {
-                    let wX = (screen.frame.width - mainPanel.frame.width) / 2 + screen.frame.minX
-                    let wY = (screen.frame.height - mainPanel.frame.height) / 2 + screen.frame.minY
-                    mainPanel.setFrameOrigin(NSPoint(x: wX, y: wY))
-                }
-                // Reopen where the user last dragged it (#159), if that spot is still on a screen
-                if let saved = ud.string(forKey: mainPanelOriginKey) {
-                    let origin = NSPointFromString(saved)
-                    let rect = NSRect(origin: origin, size: mainPanel.frame.size)
-                    if NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: rect.midX, y: rect.midY)) }) {
-                        mainPanel.setFrameOrigin(origin)
-                    }
-                }
-                mainPanel.makeKeyAndOrderFront(self)
-                if #unavailable(macOS 13) { NSApp.activate(ignoringOtherApps: true) }
-                PopoverState.shared.isShowing = false
+                showMainPanel(opener: opener)
             }
         }
         return false
@@ -859,7 +891,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return true
         }
     }
+
+    class CountdownPanel: EscPanel {
+        override func cancelOperation(_ sender: Any?) {
+            cancelActiveCountdown(reason: "user")
+        }
+    }
 }
+
+/// The standalone screen permission guide's willClose observer (main thread).
+private var guideCloseObserver: NSObjectProtocol?
 
 /// Onboarding view shown at first launch when screen recording permission is missing.
 struct ScreenPermissionGuide: View {
@@ -869,6 +910,7 @@ struct ScreenPermissionGuide: View {
     @State private var showResetFailed = false
     /// Seconds left before the automatic relaunch after permission is granted; nil = no countdown.
     @State private var countdown: Int? = nil
+    @State private var isActive = true
     private let pollTimer = Timer.publish(every: 1.0, on: .main, in: .common).autoconnect()
     /// Title of the window hosting this view (standalone guide or the onboarding window),
     /// used to hide/show it around the system prompt.
@@ -924,7 +966,7 @@ struct ScreenPermissionGuide: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .frame(maxWidth: 370, alignment: .leading)
-                    Button(requested ? "Open System Settings" : "Grant Permission") {
+                    Button((requested ? "Open System Settings" : "Grant Permission").local) {
                         if !requested {
                             requested = true
                             Analytics.screenRecordingPermission("requested", context: analyticsContext)
@@ -933,7 +975,7 @@ struct ScreenPermissionGuide: View {
                                 // 屏幕上什么都没有。保持引导窗可见，并直接打开系统设置的录屏页面。
                                 CGRequestScreenCaptureAccess()
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                    if !CGPreflightScreenCaptureAccess() { openScreenCaptureSettings() }
+                                    if isActive && !CGPreflightScreenCaptureAccess() { openScreenCaptureSettings() }
                                 }
                             } else {
                                 // 请求权限前先隐藏引导窗：系统 TCC 授权弹窗出现在屏幕顶部中央，
@@ -942,7 +984,7 @@ struct ScreenPermissionGuide: View {
                                 CGRequestScreenCaptureAccess()
                                 // 若 15 秒后仍未授权（用户点了“拒绝”或未处理），重新显示引导窗
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-                                    if !CGPreflightScreenCaptureAccess() {
+                                    if isActive && !CGPreflightScreenCaptureAccess() {
                                         orderGuidePanel(visible: true)
                                     }
                                 }
@@ -994,7 +1036,10 @@ struct ScreenPermissionGuide: View {
         } message: {
             Text("Please run this command in Terminal instead:\ntccutil reset ScreenCapture \(Bundle.main.bundleIdentifier ?? "com.33to9.TinyRecorder")")
         }
+        .onAppear { isActive = true }
+        .onDisappear { isActive = false; countdown = nil }
         .onReceive(pollTimer) { _ in
+            guard isActive else { return }
             if let left = countdown {
                 // 授权成功后的自动重启倒计时（用户可取消，改为手动点“立即重启”）
                 if left <= 1 { countdown = nil; relaunch(); return }
@@ -1147,13 +1192,11 @@ struct OnboardingView: View {
         onboardingFinishing = true
         Analytics.onboardingCompleted(replay: onboardingIsReplay)
         ud.set(true, forKey: firstRunSetupKey)
-        NSApp.windows.first(where: { $0.title == onboardingTitle })?.close()
-        // 打开录制工具栏，让用户马上能开始第一次录制。先关掉其他窗口（例如刚打开的偏好设置），
-        // 否则“已有可见窗口”时工具栏不会弹出
+        NSApp.windows.first(where: { $0.title == onboardingTitle && $0.isVisible })?.close()
+        // 打开录制工具栏，让用户马上能开始第一次录制。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             closeAllWindow()
-            Analytics.toolbarWillOpen(from: "onboarding")
-            _ = AppDelegate.shared.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+            AppDelegate.shared.showMainPanel(opener: "onboarding")
         }
     }
 }
@@ -1501,11 +1544,23 @@ func closeMainWindow() {
 }
 
 func closeAllWindow(except: String = "") {
-    for w in NSApp.windows.filter({
-        // 首次引导不随其他窗口一起关闭：点菜单栏图标或按录制快捷键不应跳过剩下的引导步骤
-        $0.title != "Item-0" && $0.title != "" && $0.title != onboardingTitle
-        && !$0.title.lowercased().contains(".qma")
-        && !$0.title.contains(except) }) { w.close() }
+    let transientTitles: Set<String> = [
+        "TinyRecorder".local,
+        "Screen Selector".local,
+        "Window Selector".local,
+        "App Selector".local,
+        "Area Selector".local,
+        "Start Recording".local,
+        "Area Overlayer".local,
+        "Countdown Panel".local,
+        "Mask Window",
+        windowStartBarTitle,
+        "Screen Cover",
+    ]
+    for w in NSApp.windows where transientTitles.contains(w.title) {
+        if !except.isEmpty && w.title.contains(except) { continue }
+        w.close()
+    }
 }
 
 func findNSSplitVIew(view: NSView?) -> NSSplitView? {
@@ -1528,6 +1583,7 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     case nil: width = mini ? 36.0 : 36.0
     case .idevice: width = mini ? 68.0 : 138.0
     case .systemaudio: width = mini ? 68.0 : 114.0
+    case .window: width = mini ? 78.0 : 114.0
     default: width = mini ? 78.0 : 158.0
     }
     if SCContext.streamType != nil && SCContext.recMic && SCContext.streamType != .idevice {

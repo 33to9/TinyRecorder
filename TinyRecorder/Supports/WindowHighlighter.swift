@@ -19,6 +19,7 @@ struct HighlightMask: View {
     let title: String
     let windowID: Int
     @State var color: Color = .blue
+    @State private var isResolving = false
 
     var body: some View {
         color
@@ -26,17 +27,21 @@ struct HighlightMask: View {
             .cornerRadius(10)
             .help("\(app) - \(title)")
             .onPressGesture {
-                if let w = WindowHighlighter.shared.getSCWindowWithID(UInt32(windowID)),
-                   let d = SCContext.getSCDisplayWithMouse() {
-                    WindowHighlighter.shared.stopMouseMonitor()
-                    Analytics.pickerTargetSelected(WindowHighlighter.shared.pickerKind)
-                    // A panel of its own rather than a sheet on this mask: a sheet can't be
-                    // moved away from the window it covers (#8)
-                    WindowHighlighter.shared.showStartBar(window: w, display: d)
-                    return
+                guard !isResolving else { return }
+                isResolving = true
+                WindowHighlighter.shared.resolveSCWindow(withID: UInt32(windowID)) { w in
+                    isResolving = false
+                    if let w, let d = SCContext.getSCDisplayWithMouse() {
+                        WindowHighlighter.shared.stopMouseMonitor()
+                        Analytics.pickerTargetSelected(WindowHighlighter.shared.pickerKind)
+                        // A panel of its own rather than a sheet on this mask: a sheet can't be
+                        // moved away from the window it covers (#8)
+                        WindowHighlighter.shared.showStartBar(window: w, display: d)
+                        return
+                    }
+                    color = .red
+                    withAnimation(.easeInOut(duration: 0.6)) { color = .blue }
                 }
-                color = .red
-                withAnimation(.easeInOut(duration: 0.6)) { color = .blue }
             }
     }
 }
@@ -87,7 +92,11 @@ struct WindowStartBar: View {
                         Text(" Stop after".local)
                         TextField("", value: $autoStop, formatter: NumberFormatter())
                             .textFieldStyle(RoundedBorderTextFieldStyle())
-                        Stepper("", value: $autoStop)
+                            .onChange(of: autoStop) { newValue in
+                                let clamped = min(max(newValue, 0), 1440)
+                                if clamped != newValue { autoStop = clamped }
+                            }
+                        Stepper("", value: $autoStop, in: 0...1440)
                             .padding(.leading, -10)
                         Text("minutes ".local)
                     }
@@ -175,22 +184,26 @@ class WindowHighlighter {
     var pickerKind: String { Mode == 2 ? "windowArea" : "windowClick" }
     
     func registerMouseMonitor(mode: Int = 1) {
+        stopMouseMonitor()
         closeAllWindow()
+        targetWindowID = nil
+        mask?.close()
+        mask = nil
         Mode = mode
         Analytics.pickerOpened(pickerKind)
-        DispatchQueue.main.async {
-            var message = ""
-            var id = ""
-            switch mode {
-            case 2:
-                id = "qr.how-to-select.note2"
-                message = "Click on a window to select its area\nor press Esc to cancel.".local
-            default:
-                message = "Click the window you want to record\nor press Esc to cancel.".local
-                id = "qr.how-to-select.note"
-            }
-            tips(message, id: id)
+        // Show one-time guidance BEFORE installing Screen Covers and event monitors so the
+        // modal alert doesn't fight the highlight overlays.
+        let message: String
+        let id: String
+        switch mode {
+        case 2:
+            id = "qr.how-to-select.note2"
+            message = "Click on a window to select its area\nor press Esc to cancel.".local
+        default:
+            message = "Click the window you want to record\nor press Esc to cancel.".local
+            id = "qr.how-to-select.note"
         }
+        tips(message, id: id)
         
         for screen in NSScreen.screens {
             let cover = EscPanel(contentRect: screen.frame, styleMask: [.nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
@@ -221,6 +234,8 @@ class WindowHighlighter {
                 if event.keyCode == 53 && !event.isARepeat {
                     Analytics.pickerClosed(self.pickerKind)
                     self.mask?.close()
+                    self.mask = nil
+                    self.targetWindowID = nil
                     self.stopMouseMonitor()
                     return nil
                 }
@@ -240,9 +255,11 @@ class WindowHighlighter {
     }
         
     func stopMouseMonitor() {
-        DispatchQueue.main.async {
+        targetWindowID = nil
+        let closeCovers = {
             for w in NSApp.windows.filter({ $0.title == "Screen Cover" }) { w.close() }
         }
+        if Thread.isMainThread { closeCovers() } else { DispatchQueue.main.async(execute: closeCovers) }
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
             mouseMonitor = nil
@@ -258,15 +275,18 @@ class WindowHighlighter {
     }
     
     func updateMask() {
-        guard let targetWindow = getWindowUnderMouse() else {
+        guard let targetWindow = getWindowUnderMouse(),
+              let app = targetWindow["kCGWindowOwnerName"] as? String,
+              app != Bundle.main.appName,
+              let windowID = targetWindow["kCGWindowNumber"] as? Int else {
             mask?.close()
+            mask = nil
             targetWindowID = nil
             makeCoverKeyIfNeeded()
             return
         }
         
-        if let app = targetWindow["kCGWindowOwnerName"] as? String, app != Bundle.main.appName,
-           let windowID = targetWindow["kCGWindowNumber"] as? Int, targetWindowID != windowID {
+        if targetWindowID != windowID {
             mask?.close()
             targetWindowID = windowID
             createMaskWindow(window: targetWindow)
@@ -326,6 +346,8 @@ class WindowHighlighter {
             panel.setFrameOrigin(origin)
         }
         startBar = panel
+        // Prevent clicking the highlighted window behind the Start toolbar from re-triggering selection.
+        mask?.ignoresMouseEvents = true
         let center = NotificationCenter.default
         startBarObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: panel, queue: .main) { [weak self] _ in
             self?.dismissStartBar(closing: panel)
@@ -345,12 +367,16 @@ class WindowHighlighter {
     private func dismissStartBar(closing: NSWindow?) {
         startBarObservers.forEach { NotificationCenter.default.removeObserver($0) }
         startBarObservers.removeAll()
+        targetWindowID = nil
         guard let bar = startBar else { return }
         startBar = nil
         // Does nothing after Start: that already ended the session
         Analytics.pickerClosed(pickerKind)
         if bar !== closing, bar.isVisible { bar.close() }
-        if let m = mask, m !== closing, m.isVisible { m.close() }
+        if let m = mask {
+            mask = nil
+            if m !== closing, m.isVisible { m.close() }
+        }
     }
 
     func getWindowUnderMouse() -> [String: Any]? {
@@ -372,7 +398,10 @@ class WindowHighlighter {
         }
         
         windowList = windowList.filter({
-            !["SystemUIServer", "Window Server"].contains($0["kCGWindowOwnerName"] as? String)
+            let name = $0["kCGWindowName"] as? String
+            return !["SystemUIServer", "Window Server"].contains($0["kCGWindowOwnerName"] as? String)
+            && name != "Mask Window"
+            && name != "Screen Cover"
             && $0["kCGWindowAlpha"] as? NSNumber != 0
             && $0["kCGWindowLayer"] as? NSNumber == 0
         })
@@ -380,11 +409,14 @@ class WindowHighlighter {
         return windowList
     }
     
-    func getSCWindowWithID(_ windowID: UInt32?) -> SCWindow? {
-        guard let windowID else { return nil }
-        _ = SCContext.updateAvailableContentSync()
-        let windows = SCContext.getWindows()
-        return windows.first(where: { $0.windowID == windowID })
+    func resolveSCWindow(withID windowID: UInt32?, completion: @escaping (SCWindow?) -> Void) {
+        guard let windowID else { completion(nil); return }
+        SCContext.refreshAvailableContent { _ in
+            DispatchQueue.main.async {
+                let windows = SCContext.getWindows()
+                completion(windows.first(where: { $0.windowID == windowID }))
+            }
+        }
     }
     
     func getCGWindowFrame(window: [String: Any]) -> CGRect? {

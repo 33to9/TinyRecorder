@@ -185,7 +185,7 @@
 "loaded unknown audio format: " = "加载了未知的音频格式: ";
 "loaded unknown video format" = "加载了未知的视频格式";
 "closing stream with error:\n" = "关闭流时发生错误:\n";
-"\nthis might be due to the window closing or the user stopping from the sonoma ui" = "\n这可能是有由于用户关闭了正在录制中的窗口, 或使用窗口上的附加按钮停止了录制.";
+"\nthis might be due to the window closing or the user stopping from the sonoma ui" = "\n这可能是由于用户关闭了正在录制中的窗口, 或使用窗口上的附加按钮停止了录制.";
 
 /* Permission guide (v1.7.4) */
 "Screen Recording Permission" = "屏幕录制权限";
@@ -398,3 +398,12 @@
 "Toggle Mobile Device Window" = "显示/隐藏移动设备窗口";
 "Unmute Microphone" = "取消麦克风静音";
 "Unable to add the audio track to the recording." = "无法将音频轨道添加到录制中。";
+"Best compatibility with every player and website, but files are larger." = "兼容性最好，所有播放器和网站都支持，但文件体积更大。";
+"Folder Not Writable" = "文件夹不可写入";
+"Loading applications…" = "正在加载应用程序…";
+"No recordable applications found." = "未找到可录制的应用程序。";
+"Please stop the current recording before repairing permissions." = "请先停止当前录制，再修复权限。";
+"The selected application is no longer available." = "所选应用程序已不可用。";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder 无法将录制文件写入所选文件夹，请选择其他文件夹。";
+"Unable to convert microphone audio format." = "无法转换麦克风音频格式。";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS 需要您在「系统设置 → 通用 → 登录项」中允许 TinyRecorder 在登录时启动。";

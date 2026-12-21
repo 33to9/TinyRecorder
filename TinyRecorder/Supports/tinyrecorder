@@ -102,12 +102,28 @@ EOF
 die() { echo "tinyrecorder: $*" >&2; exit 1; }
 usage_error() { echo "tinyrecorder: $*" >&2; echo "Run 'tinyrecorder help' for usage." >&2; exit 2; }
 
-# JSON string literal for $1.
+# JSON string literal for $1. Implemented in LC_ALL=C awk so it is immune to macOS
+# Bash 3.2's backslash-replacement bug in ${var//\\/\\\\} and handles all control chars.
 json_str() {
-  local s=$1
-  s=${s//\\/\\\\}; s=${s//\"/\\\"}
-  s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
-  printf '"%s"' "$s"
+  TR_JSON_S=$1 LC_ALL=C awk 'BEGIN {
+    for (k = 1; k < 32; k++) ctrl[sprintf("%c", k)] = sprintf("\\u%04x", k)
+    ctrl["\b"] = "\\b"
+    ctrl["\f"] = "\\f"
+    ctrl["\n"] = "\\n"
+    ctrl["\r"] = "\\r"
+    ctrl["\t"] = "\\t"
+    s = ENVIRON["TR_JSON_S"]
+    out = "\""
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+      c = substr(s, i, 1)
+      if (c == "\\") out = out "\\\\"
+      else if (c == "\"") out = out "\\\""
+      else if (c in ctrl) out = out ctrl[c]
+      else out = out c
+    }
+    printf "%s\"", out
+  }'
 }
 
 # Runs an AppleScript, passing the remaining arguments as argv (never pasted into the
@@ -124,8 +140,9 @@ run_script() {
   fi
   msg=$(cat "$errfile"); rm -f "$errfile"
   case $msg in
-    *-1743*) die "not allowed to control TinyRecorder. Allow your terminal in System Settings › Privacy & Security › Automation." ;;
-    *-1728*|*-1708*) die "this TinyRecorder version doesn't support this command. Update the app (Check for Updates…)." ;;
+    *"(-1743)"*) die "not allowed to control TinyRecorder. Allow your terminal in System Settings › Privacy & Security › Automation." ;;
+    *"Can't get application id"*|*"Can’t get application id"*|*"(-600)"*|*"(-10814)"*|*"(-2700)"*) die "macOS can't find TinyRecorder. Install it from tinyrecorder.app." ;;
+    *"(-1728)"*|*"(-1708)"*) die "this TinyRecorder version doesn't support this command. Update the app (Check for Updates…)." ;;
   esac
   # "execution error: TinyRecorder got an error: No such window! (-10000)" → "No such window!"
   msg=${msg#*execution error: }; msg=${msg#*got an error: }; msg=${msg% (-[0-9]*)}
@@ -226,9 +243,11 @@ simple_command() { # simple_command <applescript command>
 wait_for_start() {
   local limit=$(( $1 * 2 )) i=0 state
   while [ $i -lt $limit ]; do
+    [ "${TR_INTERRUPTED:-0}" = 0 ] || return 130
     state=$(current_state) || exit 1
     case $state in
       recording|paused) return 0 ;;
+      not-running) die "TinyRecorder is not running" ;;
       idle) [ "$2" = 0 ] && [ $i -ge 4 ] && die "the recording didn't start (it was cancelled, or the window or display went away)" ;;
     esac
     sleep 0.5
@@ -260,20 +279,27 @@ check_rect() {
 cmd_record() {
   local what=${1:-}; [ -n "$what" ] || usage_error "record what? screen, window, app, area or audio"
   shift
-  local target="" app="" mic="" duration="" wait=1 output="" id="" display="" countdown="" preview=""
+  local target="" app="" mic="" duration="" wait=1 output="" id="" display="" countdown="" preview="" end_opts=0
   while [ $# -gt 0 ]; do
+    if [ $end_opts = 1 ]; then
+      [ -z "$target" ] || usage_error "unexpected argument: $1"
+      target=$1
+      shift
+      continue
+    fi
     case $1 in
-      --app) [ $# -ge 2 ] || usage_error "--app needs a name"; app=$2; shift ;;
-      --id) [ $# -ge 2 ] || usage_error "--id needs a window ID"; id=$2; shift ;;
-      --display) [ $# -ge 2 ] || usage_error "--display needs a number"; display=$2; shift ;;
-      --output|-o) [ $# -ge 2 ] || usage_error "--output needs a path"; output=$2; shift ;;
-      --countdown) [ $# -ge 2 ] || usage_error "--countdown needs a number of seconds"; countdown=$2; shift ;;
+      --) end_opts=1 ;;
+      --app) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--app needs a name"; app=$2; shift ;;
+      --id) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--id needs a window ID"; id=$2; shift ;;
+      --display) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--display needs a number"; display=$2; shift ;;
+      --output|-o) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--output needs a path"; output=$2; shift ;;
+      --countdown) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--countdown needs a number of seconds"; countdown=$2; shift ;;
       --no-countdown) countdown=0 ;;
       --no-preview) preview=false ;;
       --quiet|-q) countdown=0; preview=false ;;
       --mic) mic=true ;;
       --no-mic) mic=false ;;
-      --duration) [ $# -ge 2 ] || usage_error "--duration needs a number of seconds"; duration=$2; shift ;;
+      --duration) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--duration needs a number of seconds"; duration=$2; shift ;;
       --no-wait) wait=0 ;;
       -*) usage_error "unknown option for record: $1" ;;
       *) [ -z "$target" ] || usage_error "unexpected argument: $1"; target=$1 ;;
@@ -281,7 +307,9 @@ cmd_record() {
     shift
   done
   if [ -n "$duration" ]; then
-    case $duration in ''|*[!0-9]*|0) usage_error "--duration must be a whole number of seconds (1 or more)" ;; esac
+    case $duration in ''|*[!0-9]*) usage_error "--duration must be a whole number of seconds (1 or more)" ;; esac
+    duration=$((10#$duration))
+    [ "$duration" -ge 1 ] || usage_error "--duration must be a whole number of seconds (1 or more)"
     [ $wait = 1 ] || usage_error "--duration can't be combined with --no-wait"
   fi
   [ -z "$id" ] || check_number --id "$id"
@@ -298,7 +326,7 @@ cmd_record() {
       command="record screen"
       if [ -n "$target" ]; then
         case $target in *[!0-9]*) usage_error "the screen number must be a number (1 = main display)" ;; esac
-        add_param numbered "$target" int
+        add_param numbered "$((10#$target))" int
       else
         interactive=1
       fi ;;
@@ -306,7 +334,7 @@ cmd_record() {
       command="record window"
       if [ -n "$id" ]; then
         [ -z "$target$app" ] || usage_error "give a window ID or a title, not both"
-        add_param "identified by" "$id" int
+        add_param "identified by" "$((10#$id))" int
       elif [ -n "$target" ]; then
         add_param titled "$target"
         [ -z "$app" ] || add_param "in application" "$app"
@@ -322,7 +350,7 @@ cmd_record() {
       if [ -n "$target" ]; then
         check_rect "$target"
         add_param rectangle "$target"
-        [ -z "$display" ] || add_param "display number" "$display" int
+        [ -z "$display" ] || add_param "display number" "$((10#$display))" int
       else
         [ -z "$display" ] || usage_error "--display needs the area too: record area X,Y,WIDTH,HEIGHT --display N"
         interactive=1
@@ -338,7 +366,7 @@ cmd_record() {
   fi
   [ -z "$output" ] || add_param "saving to" "$(abs_path "$output")"
   # Audio recordings have no countdown.
-  [ -z "$countdown" ] || [ "$what" = audio ] || add_param countdown "$countdown" int
+  [ -z "$countdown" ] || [ "$what" = audio ] || add_param countdown "$((10#$countdown))" int
   [ -z "$preview" ] || P="$P showing preview false"
 
   # Lets TinyRecorder's usage statistics tell this tool apart from other scripts.
@@ -352,18 +380,38 @@ end run" ${A[@]+"${A[@]}"} >/dev/null || exit 1
     [ $JSON = 1 ] || { [ $interactive = 1 ] && echo "Choose what to record in TinyRecorder." >&2; }
     return 0
   fi
+
+  # Install Ctrl-C / TERM trap before waiting for start so interrupting during countdown
+  # or startup cleanly cancels/stops the recording instead of leaving it running.
+  TR_INTERRUPTED=0
+  if [ -n "$duration" ]; then
+    trap 'TR_INTERRUPTED=1' INT TERM
+  fi
+
   if [ $interactive = 1 ]; then wait_for_start 600 1; else wait_for_start 120 0; fi
+  local wait_rc=$?
+  if [ $wait_rc = 130 ] || [ "$TR_INTERRUPTED" = 1 ]; then
+    trap - INT TERM
+    stop_and_save
+    return 0
+  fi
 
   if [ -z "$duration" ]; then
     if [ $JSON = 1 ]; then echo '{"state":"recording"}'; else echo "Recording. Run 'tinyrecorder stop' to finish." >&2; fi
     return 0
   fi
-  # Record for the given time; Ctrl-C ends early but still saves.
-  local stopped_early=0 s=0
-  trap 'stopped_early=1' INT TERM
-  while [ $s -lt "$duration" ] && [ $stopped_early = 0 ]; do
+  # Record for the given time; Ctrl-C ends early and still saves. Also detect early external stop.
+  local s=0 cur_state=""
+  while [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; do
     sleep 1
     s=$((s + 1))
+    if [ $((s % 2)) -eq 0 ] && [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; then
+      cur_state=$(current_state) || break
+      case $cur_state in
+        recording|paused) ;;
+        *) trap - INT TERM; die "recording stopped before the ${duration}s duration finished (state: $cur_state)" ;;
+      esac
+    fi
   done
   trap - INT TERM
   stop_and_save
@@ -406,15 +454,27 @@ end run" "${A[@]}") || exit 1
 }
 
 cmd_screenshot() {
-  local what=${1:-screen}
-  [ $# -gt 0 ] && shift
-  local target="" app="" output="" id="" display=""
-  while [ $# -gt 0 ]; do
+  local what="screen"
+  if [ $# -gt 0 ]; then
     case $1 in
-      --app) [ $# -ge 2 ] || usage_error "--app needs a name"; app=$2; shift ;;
-      --id) [ $# -ge 2 ] || usage_error "--id needs a window ID"; id=$2; shift ;;
-      --display) [ $# -ge 2 ] || usage_error "--display needs a number"; display=$2; shift ;;
-      --output|-o) [ $# -ge 2 ] || usage_error "--output needs a path"; output=$2; shift ;;
+      -*) ;;
+      *) what=$1; shift ;;
+    esac
+  fi
+  local target="" app="" output="" id="" display="" end_opts=0
+  while [ $# -gt 0 ]; do
+    if [ $end_opts = 1 ]; then
+      [ -z "$target" ] || usage_error "unexpected argument: $1"
+      target=$1
+      shift
+      continue
+    fi
+    case $1 in
+      --) end_opts=1 ;;
+      --app) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--app needs a name"; app=$2; shift ;;
+      --id) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--id needs a window ID"; id=$2; shift ;;
+      --display) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--display needs a number"; display=$2; shift ;;
+      --output|-o) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--output needs a path"; output=$2; shift ;;
       -*) usage_error "unknown option for screenshot: $1" ;;
       *) [ -z "$target" ] || usage_error "unexpected argument: $1"; target=$1 ;;
     esac
@@ -427,11 +487,11 @@ cmd_screenshot() {
   P=""; A=()
   case $what in
     screen|display)
-      if [ -n "$target" ]; then check_number "the screen number" "$target"; add_param "display number" "$target" int; fi ;;
+      if [ -n "$target" ]; then check_number "the screen number" "$target"; add_param "display number" "$((10#$target))" int; fi ;;
     window)
       if [ -n "$id" ]; then
         [ -z "$target$app" ] || usage_error "give a window ID or a title, not both"
-        add_param "window identified by" "$id" int
+        add_param "window identified by" "$((10#$id))" int
       else
         [ -n "$target" ] || usage_error "screenshot window needs a title or --id (see 'tinyrecorder list windows')"
         add_param "window titled" "$target"
@@ -441,7 +501,7 @@ cmd_screenshot() {
       [ -n "$target" ] || usage_error "screenshot area needs X,Y,WIDTH,HEIGHT"
       check_rect "$target"
       add_param rectangle "$target"
-      [ -z "$display" ] || add_param "display number" "$display" int ;;
+      [ -z "$display" ] || add_param "display number" "$((10#$display))" int ;;
     *) usage_error "can't take a screenshot of \"$what\"; use screen, window or area" ;;
   esac
   [ -z "$output" ] || add_param "saving to" "$(abs_path "$output")"
@@ -459,7 +519,7 @@ cmd_config() {
     show_settings
     return 0
   fi
-  local params="" n=0 args=() v
+  local params="" n=0 args=() v seen=" "
   bool() {
     case $1 in
       on|true|yes|1) echo true ;;
@@ -468,7 +528,15 @@ cmd_config() {
     esac
   }
   while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || usage_error "$1 needs a value"
+    case $1 in
+      --fps|--quality|--hires|--cursor|--sound|--mic|--hdr|--mic-device|--folder|--countdown|--preview|--format|--codec) ;;
+      *) usage_error "unknown config option: $1" ;;
+    esac
+    case $seen in
+      *" $1 "*) usage_error "duplicate config option: $1" ;;
+    esac
+    seen="$seen$1 "
+    [ $# -ge 2 ] && [ -n "$2" ] || usage_error "$1 needs a value"
     n=$((n + 1))
     case $1 in
       --fps) params="$params fps ((item $n of argv) as integer)"; v=$2 ;;
@@ -482,13 +550,20 @@ cmd_config() {
       --folder) params="$params save folder (item $n of argv)"; v=$(abs_path "$2") ;;
       --countdown) params="$params countdown ((item $n of argv) as integer)"; v=$2 ;;
       --preview) params="$params show preview ((item $n of argv) is \"true\")"; v=$(bool "$2") || exit 2 ;;
-      --format) params="$params file format (item $n of argv)"; v=$2
-        case $v in mp4|mov) ;; *) usage_error "--format must be mp4 or mov" ;; esac ;;
-      --codec) params="$params video codec (item $n of argv)"; v=$2
-        case $v in h264|h265|h.264|h.265|H264|H265|H.264|H.265) ;; *) usage_error "--codec must be h264 or h265" ;; esac ;;
-      *) usage_error "unknown config option: $1" ;;
+      --format)
+        v=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+        case $v in mp4|mov) ;; *) usage_error "--format must be mp4 or mov" ;; esac
+        params="$params file format (item $n of argv)" ;;
+      --codec)
+        v=$2
+        case $v in h264|h265|h.264|h.265|H264|H265|H.264|H.265) ;; *) usage_error "--codec must be h264 or h265" ;; esac
+        params="$params video codec (item $n of argv)" ;;
     esac
-    case $1 in --fps|--quality|--countdown) case $v in ''|*[!0-9]*) usage_error "$1 must be a number" ;; esac ;; esac
+    case $1 in
+      --fps|--quality|--countdown)
+        case $v in ''|*[!0-9]*) usage_error "$1 must be a number" ;; esac
+        v=$((10#$v)) ;;
+    esac
     args+=("$v")
     shift 2
   done
@@ -500,13 +575,22 @@ end run" "${args[@]}" >/dev/null || exit 1
 }
 
 show_settings() {
+  local out TAB first=1 kind status name value
+  out=$(run_script 'tell application id "com.33to9.TinyRecorder" to diagnose') || exit 1
   if [ $JSON = 1 ]; then
-    run_script 'tell application id "com.33to9.TinyRecorder" to diagnose json true' || exit 1
-    echo
+    TAB=$(printf '\t')
+    printf '{'
+    while IFS="$TAB" read -r kind status name value; do
+      [ "$kind" = "setting" ] || continue
+      [ $first = 1 ] || printf ','
+      first=0
+      printf '%s:%s' "$(json_str "$name")" "$(json_str "$value")"
+    done <<SETTINGS
+$out
+SETTINGS
+    printf '}\n'
     return 0
   fi
-  local out
-  out=$(run_script 'tell application id "com.33to9.TinyRecorder" to diagnose') || exit 1
   printf '%s\n' "$out" | awk -F'\t' '$1 == "setting" { printf "%-22s %s\n", $3 ":", $4 }'
 }
 
@@ -528,7 +612,9 @@ cmd_doctor() {
   local rows="" errors=0 app on_path out msg errfile TAB
   TAB=$(printf '\t')
   add_row() {
-    rows="$rows$1$TAB$2$TAB$3
+    local clean_val
+    clean_val=$(printf '%s' "$3" | tr '\r\n\t' '   ')
+    rows="$rows$1$TAB$2$TAB$clean_val
 "
     [ "$1" != error ] || errors=$((errors + 1))
   }
@@ -552,9 +638,9 @@ cmd_doctor() {
   else
     msg=$(cat "$errfile")
     case $msg in
-      *-1743*) add_row error automation-permission "this terminal may not control TinyRecorder. Allow it in System Settings › Privacy & Security › Automation" ;;
-      *-1728*|*-1708*) add_row error app-version "TinyRecorder is too old for doctor (1.8.26 or later). Update it with Check for Updates…" ;;
-      *-600*|*-10814*|*-2700*) add_row error app "macOS can't find TinyRecorder. Install it from tinyrecorder.app" ;;
+      *"(-1743)"*) add_row error automation-permission "this terminal may not control TinyRecorder. Allow it in System Settings › Privacy & Security › Automation" ;;
+      *"Can't get application id"*|*"Can’t get application id"*|*"(-600)"*|*"(-10814)"*|*"(-2700)"*) add_row error app "macOS can't find TinyRecorder. Install it from tinyrecorder.app" ;;
+      *"(-1728)"*|*"(-1708)"*) add_row error app-version "TinyRecorder is too old for doctor (1.8.26 or later). Update it with Check for Updates…" ;;
       *) add_row error app "couldn't ask TinyRecorder: ${msg#*execution error: }" ;;
     esac
   fi
@@ -580,21 +666,31 @@ ROWS
 }
 
 cmd_frames() {
-  local file=${1:-}; [ -n "$file" ] || usage_error "frames needs the path of a recording"
-  shift
-  local every="" count="" sheet=0 width="" output="" ms
+  local file="" every="" count="" sheet=0 width="" output="" ms end_opts=0
   while [ $# -gt 0 ]; do
+    if [ $end_opts = 1 ]; then
+      [ -z "$file" ] || usage_error "unexpected argument: $1"
+      file=$1
+      shift
+      continue
+    fi
     case $1 in
-      --every) [ $# -ge 2 ] || usage_error "--every needs a number of seconds"; every=$2; shift ;;
-      --count) [ $# -ge 2 ] || usage_error "--count needs a number"; count=$2; shift ;;
+      --) end_opts=1 ;;
+      --every) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--every needs a number of seconds"; every=$2; shift ;;
+      --count) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--count needs a number"; count=$2; shift ;;
       --sheet) sheet=1 ;;
-      --width) [ $# -ge 2 ] || usage_error "--width needs a number of pixels"; width=$2; shift ;;
-      --output|-o) [ $# -ge 2 ] || usage_error "--output needs a folder"; output=$2; shift ;;
+      --width) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--width needs a number of pixels"; width=$2; shift ;;
+      --output|-o) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--output needs a folder"; output=$2; shift ;;
       -*) usage_error "unknown option for frames: $1" ;;
-      *) usage_error "unexpected argument: $1" ;;
+      *) [ -z "$file" ] || usage_error "unexpected argument: $1"; file=$1 ;;
     esac
     shift
   done
+  [ -n "$file" ] || usage_error "frames needs the path of a recording"
+  case $file in
+    "~") file=$HOME ;;
+    "~/"*) file="$HOME/${file#~/}" ;;
+  esac
   [ -z "$every" ] || [ -z "$count" ] || usage_error "give --every or --count, not both"
   [ -z "$count" ] || check_number --count "$count"
   [ -z "$width" ] || check_number --width "$width"
@@ -602,14 +698,15 @@ cmd_frames() {
   P=""; A=()
   add_param "from file" "$(abs_path "$file")"
   if [ -n "$every" ]; then
-    case $every in *[!0-9.]*|.*|*.*.*) usage_error "--every must be a number of seconds, e.g. 2 or 0.5" ;; esac
+    case $every in ''|*[!0-9.]*|.|.*|*.*.*) usage_error "--every must be a number of seconds, e.g. 2 or 0.5" ;; esac
     # Milliseconds as a whole number: "0.5" as real would depend on the decimal separator.
-    ms=$(awk -v s="$every" 'BEGIN { printf "%d", s * 1000 + 0.5 }')
+    ms=$(LC_ALL=C awk -v s="$every" 'BEGIN { v = s * 1000 + 0.5; if (v > 2147483647) { print "overflow"; exit } printf "%d", v }')
+    [ "$ms" != "overflow" ] || usage_error "--every is too large"
     [ "$ms" -gt 0 ] || usage_error "--every must be more than 0"
     A+=("$ms"); P="$P interval (((item ${#A[@]} of argv) as integer) / 1000)"
   fi
-  [ -z "$count" ] || add_param "frame count" "$count" int
-  [ -z "$width" ] || add_param "maximum width" "$width" int
+  [ -z "$count" ] || add_param "frame count" "$((10#$count))" int
+  [ -z "$width" ] || add_param "maximum width" "$((10#$width))" int
   [ -z "$output" ] || add_param "saving to" "$(abs_path "$output")"
   [ $sheet = 0 ] || P="$P contact sheet true"
   [ $JSON = 0 ] || P="$P json true"

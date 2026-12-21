@@ -37,14 +37,20 @@ func installStatusBarEventLocationFix() {
         // `locationInWindow`. Using it (v1.7.15/v1.7.16) made this fix a no-op and the
         // stop / pause buttons unclickable again.
         let screenPoint = NSEvent.mouseLocation
-        // Only rewrite clicks that really happen inside the status item window. Allow 1pt
-        // of slack: a pointer pushed against the top screen edge sits exactly on maxY,
-        // which NSRect.contains excludes.
-        guard window.frame.insetBy(dx: -1, dy: -1).contains(screenPoint) else { return event }
+        let inWindow = window.frame.insetBy(dx: -1, dy: -1).contains(screenPoint)
+        // On mouse-down, only rewrite clicks that actually begin inside the status item window.
+        // On drag / mouse-up, always convert the real pointer position (unclamped when outside)
+        // so dragging off a button and releasing cancels the click instead of delivering macOS 27's
+        // bogus window-centre point.
+        if event.type == .leftMouseDown {
+            guard inWindow else { return event }
+        }
 
         var real = window.convertPoint(fromScreen: screenPoint)
-        real.x = min(max(real.x, 0), window.frame.width - 1)
-        real.y = min(max(real.y, 0), window.frame.height - 1)
+        if inWindow {
+            real.x = min(max(real.x, 0), window.frame.width - 1)
+            real.y = min(max(real.y, 0), window.frame.height - 1)
+        }
         let reported = event.locationInWindow
         guard abs(real.x - reported.x) > 0.5 || abs(real.y - reported.y) > 0.5 else { return event }
 
@@ -88,6 +94,7 @@ struct StatusBarItem: View {
     }
     @State private var deviceWindowIsShowing = true
     @State private var isMainMenuShowing = false
+    @State private var isCameraPopoverShowing = false
     @State private var isHovering = false
     @State private var recordingLength = "00:00"
     //@State private var isPassed = SCContext.isPaused
@@ -106,15 +113,14 @@ struct StatusBarItem: View {
                         .fill(Color.mypurple)
                         .shadow(color: .black.opacity(0.3), radius: 4)
                         .cornerRadius(4)
+                    if alwaysShowControls {
+                        WindowDragArea()
+                    }
                     HStack(spacing: 4) {
                         if useMiniBar {
                             if isHovering {
                                 Button(action: {
-                                    if SCContext.streamType == .idevice {
-                                        AVOutputClass.shared.stopRecording()
-                                    } else {
-                                        SCContext.stopRecording()
-                                    }
+                                    stopActiveRecording()
                                 }, label: {
                                     ZStack {
                                         Image(systemName: "circle.fill")
@@ -127,19 +133,19 @@ struct StatusBarItem: View {
                                             .frame(width: 16, alignment: .center)
                                     }
                                 }).buttonStyle(.plain)
-                                    .help("Stop Recording")
-                                    .accessibilityLabel(Text("Stop Recording"))
+                                    .help("Stop Recording".local)
+                                    .accessibilityLabel(Text("Stop Recording".local))
                                 if SCContext.streamType != .idevice {
                                     Button(action: {
-                                        SCContext.pauseRecording()
+                                        if SCContext.stream != nil { SCContext.pauseRecording() }
                                     }, label: {
                                         Image(systemName: popoverState.isPaused ? "play.circle.fill" : "pause.circle.fill")
                                             .font(.system(size: 16))
                                             .foregroundStyle(.white)
                                             .frame(width: 16, alignment: .center)
                                     }).buttonStyle(.plain)
-                                        .help(popoverState.isPaused ? "Resume Recording" : "Pause Recording")
-                                        .accessibilityLabel(Text(popoverState.isPaused ? "Resume Recording" : "Pause Recording"))
+                                        .help((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local)
+                                        .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
                                         Button(action: {
                                             SCContext.toggleMicrophoneMute()
@@ -149,8 +155,8 @@ struct StatusBarItem: View {
                                                 .foregroundStyle(popoverState.isMicMuted ? .red : .white)
                                                 .frame(width: 16, alignment: .center)
                                         }).buttonStyle(.plain)
-                                            .help(popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone")
-                                            .accessibilityLabel(Text(popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone"))
+                                            .help((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local)
+                                            .accessibilityLabel(Text((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local))
                                     }
                                 } else {
                                     Button(action:{
@@ -165,20 +171,20 @@ struct StatusBarItem: View {
                                             .frame(width: 16, alignment: .center)
                                             .opacity(deviceWindowIsShowing ? 1 : 0.7)
                                     }).buttonStyle(.plain)
-                                        .help("Toggle Mobile Device Window")
-                                        .accessibilityLabel(Text("Toggle Mobile Device Window"))
+                                        .help("Toggle Mobile Device Window".local)
+                                        .accessibilityLabel(Text("Toggle Mobile Device Window".local))
                                 }
                                 if SCContext.streamType != .systemaudio && SCContext.streamType != .idevice && SCContext.streamType != .window {
                                     Button(action:{
-                                        popoverState.isShowing = true
+                                        isCameraPopoverShowing = true
                                     }, label: {
                                         Image(systemName: "camera.circle.fill")
                                             .font(.system(size: 16))
                                             .foregroundStyle(.white)
                                             .frame(width: 16, alignment: .center)
                                     }).buttonStyle(.plain)
-                                        .help("Camera Overlay")
-                                        .accessibilityLabel(Text("Camera Overlay"))
+                                        .help("Camera Overlay".local)
+                                        .accessibilityLabel(Text("Camera Overlay".local))
                                 }
                             } else {
                                 Text(recordingLength)
@@ -189,11 +195,7 @@ struct StatusBarItem: View {
                         } else {
                             Group {
                                 Button(action: {
-                                    if SCContext.streamType == .idevice {
-                                        AVOutputClass.shared.stopRecording()
-                                    } else {
-                                        SCContext.stopRecording()
-                                    }
+                                    stopActiveRecording()
                                 }, label: {
                                     ZStack {
                                         Image(systemName: "circle.fill")
@@ -206,19 +208,19 @@ struct StatusBarItem: View {
                                             .frame(width: 16, alignment: .center)
                                     }
                                 }).buttonStyle(.plain)
-                                    .help("Stop Recording")
-                                    .accessibilityLabel(Text("Stop Recording"))
+                                    .help("Stop Recording".local)
+                                    .accessibilityLabel(Text("Stop Recording".local))
                                 if SCContext.streamType != .idevice {//&& SCContext.streamType != .systemaudio {
                                     Button(action: {
-                                        SCContext.pauseRecording()
+                                        if SCContext.stream != nil { SCContext.pauseRecording() }
                                     }, label: {
                                         Image(systemName: popoverState.isPaused ? "play.circle.fill" : "pause.circle.fill")
                                             .font(.system(size: 16))
                                             .foregroundStyle(.white)
                                             .frame(width: 16, alignment: .center)
                                     }).buttonStyle(.plain)
-                                        .help(popoverState.isPaused ? "Resume Recording" : "Pause Recording")
-                                        .accessibilityLabel(Text(popoverState.isPaused ? "Resume Recording" : "Pause Recording"))
+                                        .help((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local)
+                                        .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
                                         Button(action: {
                                             SCContext.toggleMicrophoneMute()
@@ -228,8 +230,8 @@ struct StatusBarItem: View {
                                                 .foregroundStyle(popoverState.isMicMuted ? .red : .white)
                                                 .frame(width: 16, alignment: .center)
                                         }).buttonStyle(.plain)
-                                            .help(popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone")
-                                            .accessibilityLabel(Text(popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone"))
+                                            .help((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local)
+                                            .accessibilityLabel(Text((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local))
                                     }
                                 }
                                 Text(recordingLength)
@@ -241,13 +243,18 @@ struct StatusBarItem: View {
                     }
                 }
                 .padding([.leading,.trailing], 4)
-                .popover(isPresented: $popoverState.isShowing, arrowEdge: .bottom) {
-                    CameraPopoverView(closePopover: { popoverState.isShowing = false })
+                .popover(isPresented: $isCameraPopoverShowing, arrowEdge: .bottom) {
+                    CameraPopoverView(closePopover: { isCameraPopoverShowing = false })
                 }
-                .onReceive(updateTimer) { t in
+                .onReceive(updateTimer) { _ in
                     recordingLength = SCContext.getRecordingLength()
+                    if SCContext.streamType == .idevice {
+                        deviceWindowIsShowing = deviceWindow.isVisible
+                    }
                     // 按实际录制时长（不含暂停）判断自动停止；暂停期间不会触发
-                    if SCContext.autoStop != 0 && !SCContext.isPaused && SCContext.timePassed / 60 >= CGFloat(SCContext.autoStop) { SCContext.stopRecording(reason: "autoStop") }
+                    if SCContext.autoStop > 0 && !SCContext.isPaused && SCContext.timePassed / 60 >= CGFloat(SCContext.autoStop) {
+                        stopActiveRecording(reason: "autoStop")
+                    }
                     guard !alwaysShowControls else { return }
                     if let statusWindow = statusBarItem.button?.window {
                         let visible = statusWindow.occlusionState.contains(.visible)
@@ -260,7 +267,12 @@ struct StatusBarItem: View {
                             return
                         }
                         // The user can turn the on-screen controller off completely (#250)
-                        if !ud.bool(forKey: "showFloatingController") { return }
+                        if !ud.bool(forKey: "showFloatingController") {
+                            if !popoverState.isControlPanelPinned && controlPanel.isVisible {
+                                controlPanel.close()
+                            }
+                            return
+                        }
                         // Debounce: only show the fallback panel after the status item has
                         // stayed occluded for about a second.
                         let now = Date()
@@ -274,29 +286,32 @@ struct StatusBarItem: View {
                 if !useMiniBar {
                     if SCContext.streamType != .systemaudio {
                         if SCContext.streamType != .idevice {
-                            Button(action:{
-                                popoverState.isShowing = true
-                            }, label: {
-                                ZStack {
-                                    Rectangle()
-                                        .fill(SCContext.isCameraRunning() ? Color.mygreen : .gray)
-                                        .shadow(color: .black.opacity(0.3), radius: 4)
-                                        .cornerRadius(4)
-                                    Image("camera")
-                                        .foregroundStyle(.white)
-                                }.frame(width: 36).padding([.leading,.trailing], 4)
-                            }).buttonStyle(.plain)
-                                .help("Camera Overlay")
-                                .accessibilityLabel(Text("Camera Overlay"))
+                            if SCContext.streamType != .window {
+                                Button(action:{
+                                    isCameraPopoverShowing = true
+                                }, label: {
+                                    ZStack {
+                                        Rectangle()
+                                            .fill(SCContext.isCameraRunning() ? Color.mygreen : .gray)
+                                            .shadow(color: .black.opacity(0.3), radius: 4)
+                                            .cornerRadius(4)
+                                        Image("camera")
+                                            .foregroundStyle(.white)
+                                    }.frame(width: 36).padding([.leading,.trailing], 4)
+                                }).buttonStyle(.plain)
+                                    .help("Camera Overlay".local)
+                                    .accessibilityLabel(Text("Camera Overlay".local))
+                            }
                         } else {
                             Button(action:{
                                 DispatchQueue.main.async {
                                     if deviceWindow.isVisible { deviceWindow.close() } else { deviceWindow.orderFront(nil) }
+                                    deviceWindowIsShowing = deviceWindow.isVisible
                                 }
                             }, label: {
                                 ZStack {
                                     Rectangle()
-                                        .fill(deviceWindow.isVisible ? Color.myblue : .gray.opacity(0.7))
+                                        .fill(deviceWindowIsShowing ? Color.myblue : .gray.opacity(0.7))
                                         .shadow(color: .black.opacity(0.3), radius: 4)
                                         .cornerRadius(4)
                                     Image(systemName: "apps.ipad")
@@ -305,8 +320,8 @@ struct StatusBarItem: View {
                                 }.frame(width: 36).padding([.leading,.trailing], 4)
                             })
                             .buttonStyle(.plain)
-                            .help("Toggle Mobile Device Window")
-                            .accessibilityLabel(Text("Toggle Mobile Device Window"))
+                            .help("Toggle Mobile Device Window".local)
+                            .accessibilityLabel(Text("Toggle Mobile Device Window".local))
                         }
                     }
                 }
@@ -340,7 +355,12 @@ struct StatusBarItem: View {
                 }
             }
         }
-        .onTapGesture {}
+        .onChange(of: popoverState.streamType) { newValue in
+            if newValue == nil {
+                statusBarOccludedSince = nil
+                isCameraPopoverShowing = false
+            }
+        }
         .onHover { hovering in
             isHovering = hovering
             hideMousePointer = hovering
@@ -360,7 +380,8 @@ func showRecordingController(pinned: Bool) {
     guard let screen = SCContext.getScreenWithMouse() ?? NSScreen.main ?? NSScreen.screens.first else { return }
     let width = getStatusBarWidth(forceExpanded: true)
     let wX = (screen.frame.width - width) / 2 + screen.frame.minX
-    let wY = screen.visibleFrame.maxY - 28
+    let topEdge = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
+    let wY = topEdge - 28
     let frame = NSRect(x: wX, y: wY, width: width, height: 24)
     if !controlPanel.isVisible {
         let contentView = NSHostingView(rootView: StatusBarItem(alwaysShowControls: true))
@@ -372,14 +393,17 @@ func showRecordingController(pinned: Bool) {
         controlPanel.setFrame(resized, display: true)
         controlPanel.contentView?.frame = NSRect(origin: .zero, size: resized.size)
     }
-    controlPanel.makeKeyAndOrderFront(nil)
+    controlPanel.orderFrontRegardless()
 }
 
 func updateStatusBar() {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-        if SCContext.streamType == nil && !ud.bool(forKey: "showMenubar") {
-            statusBarItem.isVisible = false
-            return
+        if SCContext.streamType == nil {
+            statusBarOccludedSince = nil
+            if !ud.bool(forKey: "showMenubar") {
+                statusBarItem.isVisible = false
+                return
+            }
         }
         guard let button = statusBarItem.button else { return }
         //let width = SCContext.streamType == nil ? 36 : ((SCContext.streamType == .idevice || SCContext.streamType == .systemaudio) ? 138 : 158)

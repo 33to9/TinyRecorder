@@ -164,7 +164,7 @@
 "Open Camera When Recording Starts" = "Kamera bei Aufnahmebeginn öffnen";
 "Open Main Panel" = "Hauptfenster öffnen";
 "Open Preferences" = "Einstellungen öffnen";
-"Open Settings" = "Einstellungen öffnen";
+"Open Settings" = "Systemeinstellungen öffnen";
 "Open System Settings" = "Systemeinstellungen öffnen";
 "Open video trimmer after recording" = "Nach der Aufnahme Video zum Trimmen öffnen";
 "Opus" = "Opus";
@@ -339,11 +339,11 @@
 "Command-Line Tool" = "Befehlszeilenwerkzeug";
 "Install…" = "Installieren …";
 "Adds the tinyrecorder command to Terminal, so scripts and AI agents can control TinyRecorder." = "Fügt den Befehl tinyrecorder zum Terminal hinzu, damit Skripte und KI-Agenten TinyRecorder steuern können.";
-"The command-line tool is missing from this copy of TinyRecorder. Download TinyRecorder again from tinyrecorder.app." = "In dieser Kopie von TinyRecorder fehlt das Befehlszeilenwerkzeug. Lade TinyRecorder erneut von tinyrecorder.app herunter.";
-"Move TinyRecorder to the Applications folder, open it from there, then try again." = "Bewege TinyRecorder in den Ordner „Programme“, öffne es von dort und versuche es erneut.";
-"There is already a file at %@. Remove it, then try again." = "Unter %@ gibt es bereits eine Datei. Entferne sie und versuche es erneut.";
+"The command-line tool is missing from this copy of TinyRecorder. Download TinyRecorder again from tinyrecorder.app." = "In dieser Kopie von TinyRecorder fehlt das Befehlszeilenwerkzeug. Laden Sie TinyRecorder erneut von tinyrecorder.app herunter.";
+"Move TinyRecorder to the Applications folder, open it from there, then try again." = "Bewegen Sie TinyRecorder in den Ordner „Programme“, öffnen Sie es von dort und versuchen Sie es erneut.";
+"There is already a file at %@. Remove it, then try again." = "Unter %@ gibt es bereits eine Datei. Entfernen Sie sie und versuchen Sie es erneut.";
 "Command-Line Tool Installed" = "Befehlszeilenwerkzeug installiert";
-"Open a new Terminal window to use the tinyrecorder command (windows that were already open won't find it). Run “tinyrecorder help” to see what it can do." = "Öffne ein neues Terminal-Fenster, um den Befehl tinyrecorder zu verwenden (bereits geöffnete Fenster finden ihn nicht). Führe „tinyrecorder help“ aus, um zu sehen, was er kann.";
+"Open a new Terminal window to use the tinyrecorder command (windows that were already open won't find it). Run “tinyrecorder help” to see what it can do." = "Öffnen Sie ein neues Terminal-Fenster, um den Befehl tinyrecorder zu verwenden (bereits geöffnete Fenster finden ihn nicht). Führen Sie „tinyrecorder help“ aus, um zu sehen, was er kann.";
 "Couldn't Install the Command-Line Tool" = "Befehlszeilenwerkzeug konnte nicht installiert werden";
 
 /* B-frames setting */
@@ -361,7 +361,7 @@
 "Screen recording permission is required." = "Berechtigung für Bildschirmaufnahme erforderlich.";
 "The output disk is almost full, only %@ left." = "Das Zielvolume ist fast voll, nur noch %@ verfügbar.";
 "The recording was saved with separate audio tracks to: %@" = "Die Aufnahme wurde mit getrennten Audiospuren gespeichert unter: %@";
-"Toggle Microphone Mute" = "Mikrofon stummschalten";
+"Toggle Microphone Mute" = "Mikrofon stumm-/einschalten";
 "Camera Overlay" = "Kameraüberlagerung";
 "Mute Microphone" = "Mikrofon stummschalten";
 "Pause Recording" = "Aufnahme pausieren";
@@ -371,3 +371,12 @@
 "Toggle Mobile Device Window" = "Mobilgerät-Fenster ein-/ausblenden";
 "Unmute Microphone" = "Mikrofon aktivieren";
 "Unable to add the audio track to the recording." = "Die Audiospur konnte der Aufnahme nicht hinzugefügt werden.";
+"Best compatibility with every player and website, but files are larger." = "Beste Kompatibilität mit allen Playern und Websites, die Dateien sind jedoch größer.";
+"Folder Not Writable" = "Ordner nicht beschreibbar";
+"Loading applications…" = "Apps werden geladen…";
+"No recordable applications found." = "Keine aufnehmbaren Apps gefunden.";
+"Please stop the current recording before repairing permissions." = "Bitte beenden Sie die laufende Aufnahme, bevor Sie die Berechtigungen reparieren.";
+"The selected application is no longer available." = "Die ausgewählte App ist nicht mehr verfügbar.";
+"TinyRecorder cannot write recordings to the selected folder. Please choose another folder." = "TinyRecorder kann keine Aufnahmen im ausgewählten Ordner speichern. Bitte wählen Sie einen anderen Ordner.";
+"Unable to convert microphone audio format." = "Das Audioformat des Mikrofons konnte nicht konvertiert werden.";
+"macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login." = "macOS erfordert Ihre Zustimmung unter Systemeinstellungen → Allgemein → Anmeldeobjekte, um TinyRecorder beim Anmelden zu starten.";

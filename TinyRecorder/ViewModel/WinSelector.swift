@@ -30,6 +30,17 @@ struct WinSelector: View {
     @State private var autoStop = 0
     var appDelegate = AppDelegate.shared
 
+    private var sortedThumbnails: [(key: SCDisplay, value: [WindowThumbnail])] {
+        viewModel.windowThumbnails.sorted(by: { $0.key.displayID < $1.key.displayID })
+    }
+
+    private var selectedDisplay: SCDisplay? {
+        let all = sortedThumbnails
+        guard !all.isEmpty else { return display }
+        let idx = min(max(0, selectedTab), all.count - 1)
+        return all[idx].key
+    }
+
     private var selectedWindows: [SCWindow] {
         var byID = [CGWindowID: SCWindow]()
         for list in viewModel.windowThumbnails.values {
@@ -111,7 +122,7 @@ struct WinSelector: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
                             TabView(selection: $selectedTab) {
-                                let allApps = viewModel.windowThumbnails.sorted(by: { $0.key.displayID < $1.key.displayID })
+                                let allApps = sortedThumbnails
                                 ForEach(allApps, id: \.key) { element in
                                     let (screen, thumbnails) = element
                                     let index = allApps.firstIndex(where: { $0.key.displayID == screen.displayID }) ?? 0
@@ -214,8 +225,8 @@ struct WinSelector: View {
                 .padding(.horizontal, 10)
                 .onReceive(viewModel.$isReady) { isReady in
                     if isReady {
-                        let allApps = viewModel.windowThumbnails.sorted(by: { $0.key.displayID < $1.key.displayID })
-                        if let s = NSApp.windows.first(where: { $0.title == "Window Selector".local })?.screen,
+                        let allApps = sortedThumbnails
+                        if let s = NSApp.windows.first(where: { $0.title == "Window Selector".local && $0.isVisible })?.screen,
                            let index = allApps.firstIndex(where: { $0.key.displayID == s.displayID }) {
                             selectedTab = index
                             display = allApps[index].key
@@ -284,7 +295,11 @@ struct WinSelector: View {
                             Text(" Stop after".local)
                             TextField("", value: $autoStop, formatter: NumberFormatter())
                                 .textFieldStyle(RoundedBorderTextFieldStyle())
-                            Stepper("", value: $autoStop)
+                                .onChange(of: autoStop) { newValue in
+                                    let clamped = min(max(newValue, 0), 1440)
+                                    if clamped != newValue { autoStop = clamped }
+                                }
+                            Stepper("", value: $autoStop, in: 0...1440)
                                 .padding(.leading, -10)
                             Text("minutes ".local)
                         }
@@ -311,23 +326,15 @@ struct WinSelector: View {
         }
         .frame(width: 780, height:555)
         .onDisappear { viewModel.invalidate() }
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                HoverButton(action: {
-                    viewModel.invalidate()
-                    WindowHighlighter.shared.registerMouseMonitor()
-                }, label: {
-                    Image("window.select")
-                        .resizable().scaledToFit()
-                        .frame(width: 20)
-                }).help("Select Window Directly")
-            }
-        }
+        .modifier(MacOS15DirectSelectToolbar {
+            viewModel.invalidate()
+            WindowHighlighter.shared.registerMouseMonitor()
+        })
     }
     
     func startRecording() {
         let windows = selectedWindows
-        guard !windows.isEmpty, let targetDisplay = display ?? viewModel.windowThumbnails.keys.first else { return }
+        guard !windows.isEmpty, let targetDisplay = selectedDisplay else { return }
         // Before closing the picker, so its session ends as started rather than closed
         Analytics.recordingRequested(windows.count < 2 ? .window : .windows, picker: "window")
         viewModel.invalidate()
@@ -335,6 +342,25 @@ struct WinSelector: View {
         appDelegate.createCountdownPanel(screen: targetDisplay) {
             SCContext.autoStop = autoStop
             appDelegate.prepRecord(type: (windows.count < 2 ? "window" : "windows") , screens: targetDisplay, windows: windows, applications: nil)
+        }
+    }
+}
+
+private struct MacOS15DirectSelectToolbar: ViewModifier {
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.toolbar {
+                ToolbarItem(placement: .automatic) {
+                    HoverButton(action: action, label: {
+                        Image("window.select")
+                            .resizable().scaledToFit()
+                            .frame(width: 20)
+                    }).help("Select Window Directly")
+                }
+            }
+        } else {
+            content
         }
     }
 }

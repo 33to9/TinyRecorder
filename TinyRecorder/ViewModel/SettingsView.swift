@@ -121,7 +121,13 @@ struct GeneralView: View {
     @AppStorage("showMenubar") private var showMenubar: Bool = true
     @AppStorage(Analytics.enabledKey) private var shareUsageData: Bool = true
     
-    @State private var launchAtLogin = false
+    @State private var launchAtLogin: Bool = {
+        if #available(macOS 13, *) { return SMAppService.mainApp.status == .enabled }
+        return false
+    }()
+    @State private var isSyncingLoginItem = false
+    @State private var showLoginItemAlert = false
+    @State private var loginItemError = ""
     @State private var showRepairConfirm = false
     @State private var showRepairFailed = false
     @State private var language: String = AppLanguage.current
@@ -155,14 +161,24 @@ struct GeneralView: View {
                 if #available(macOS 13, *) {
                     SToggle("Launch at Login", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { newValue in
+                            guard !isSyncingLoginItem else { return }
                             do {
                                 if newValue {
                                     try SMAppService.mainApp.register()
+                                    if SMAppService.mainApp.status == .requiresApproval {
+                                        loginItemError = "macOS requires your approval in System Settings → General → Login Items to launch TinyRecorder at login.".local
+                                        showLoginItemAlert = true
+                                    }
                                 } else {
                                     try SMAppService.mainApp.unregister()
                                 }
-                            }catch{
+                            } catch {
                                 print("Failed to \(newValue ? "enable" : "disable") launch at login: \(error.localizedDescription)")
+                                isSyncingLoginItem = true
+                                launchAtLogin = (SMAppService.mainApp.status == .enabled)
+                                DispatchQueue.main.async { isSyncingLoginItem = false }
+                                loginItemError = error.localizedDescription
+                                showLoginItemAlert = true
                             }
                         }
                     SDivider()
@@ -200,7 +216,16 @@ struct GeneralView: View {
                 }
             }
         }
-        .onAppear{ if #available(macOS 13, *) { launchAtLogin = (SMAppService.mainApp.status == .enabled) }}
+        .onAppear {
+            if #available(macOS 13, *) {
+                let enabled = (SMAppService.mainApp.status == .enabled)
+                if launchAtLogin != enabled {
+                    isSyncingLoginItem = true
+                    launchAtLogin = enabled
+                    DispatchQueue.main.async { isSyncingLoginItem = false }
+                }
+            }
+        }
         .onChange(of: showMenubar) { _ in updateStatusBar() }
         .onChange(of: showOnDock) { newValue in
             if !newValue {
@@ -210,11 +235,24 @@ struct GeneralView: View {
                 NSApp.setActivationPolicy(.regular)
             }
         }
-        .alert("Repair Screen Recording Permission?", isPresented: $showRepairConfirm) {
-            Button("Repair & Relaunch", role: .destructive) { resetScreenPermission() }
-            Button("Cancel", role: .cancel) {}
+        .alert("Launch at Login", isPresented: $showLoginItemAlert) {
+            Button("OK", role: .cancel) {}
         } message: {
-            Text("Warning: this removes the screen recording permission TinyRecorder currently has and relaunches the app. Only use it when the System Settings toggle won't stay enabled — you will need to grant the permission again afterwards.")
+            Text(verbatim: loginItemError)
+        }
+        .alert("Repair Screen Recording Permission?", isPresented: $showRepairConfirm) {
+            if AppLanguage.isRecording {
+                Button("OK", role: .cancel) {}
+            } else {
+                Button("Repair & Relaunch", role: .destructive) { resetScreenPermission() }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: {
+            if AppLanguage.isRecording {
+                Text("Please stop the current recording before repairing permissions.")
+            } else {
+                Text("Warning: this removes the screen recording permission TinyRecorder currently has and relaunches the app. Only use it when the System Settings toggle won't stay enabled — you will need to grant the permission again afterwards.")
+            }
         }
         .alert("Restart to Change Language", isPresented: $showLanguageRestart) {
             if AppLanguage.isRecording {
@@ -287,7 +325,9 @@ enum AppLanguage {
         }
     }
 
-    static var isRecording: Bool { SCContext.streamType != nil || SCContext.stream != nil }
+    static var isRecording: Bool {
+        SCContext.streamType != nil || SCContext.stream != nil || countdownPanel.isVisible || SCContext.pendingMixes > 0
+    }
 }
 
 struct RecorderView: View {
@@ -324,12 +364,13 @@ struct RecorderView: View {
                         ColorPicker("", selection: $userColor)
                     } else {
                         MatrixColorSelector("", selection: $userColor)
-                            .onChange(of: userColor) { userColor in ud.setColor(userColor, forKey: "userColor") }
                     }
                 }
+                .onChange(of: userColor) { newColor in ud.setColor(newColor, forKey: "userColor") }
             }
             SGroupBox {
                 SToggle("Mini size Menu Bar controller", isOn: $miniStatusBar)
+                    .onChange(of: miniStatusBar) { _ in updateStatusBar() }
                 SDivider()
                 SToggle("Prevent Mac from sleeping while recording", isOn: $preventSleep)
                 SDivider()
@@ -366,7 +407,7 @@ struct RecorderView: View {
             SGroupBox {
                 SToggle("Exclude TinyRecorder itself", isOn: $hideSelf)
                 SDivider()
-                if #available (macOS 13, *) {
+                if #available(macOS 14.2, *) {
                     SToggle("Include Menu Bar in Recording", isOn: $includeMenuBar)
                     SDivider()
                 }
@@ -376,7 +417,17 @@ struct RecorderView: View {
                 SDivider()
                 SToggle("Exclude Files on Desktop", isOn: $hideDesktopFiles, tips: "If enabled, all files on the Desktop will be hidden from the video when recording.")
             }
-        }.onAppear{ userColor = ud.color(forKey: "userColor") ?? Color.black }
+        }
+        .onAppear {
+            userColor = ud.color(forKey: "userColor") ?? Color.black
+            cameras = SCContext.getCameras()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            cameras = SCContext.getCameras()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            cameras = SCContext.getCameras()
+        }
     }
 }
 
@@ -400,11 +451,12 @@ struct OutputView: View {
                 SPicker("Quality", selection: $audioQuality) {
                     if audioFormat == .alac || audioFormat == .flac {
                         Text("Lossless").tag(audioQuality)
+                    } else {
+                        Text("Normal - 128Kbps").tag(AudioQuality.normal)
+                        Text("Good - 192Kbps").tag(AudioQuality.good)
+                        Text("High - 256Kbps").tag(AudioQuality.high)
+                        Text("Extreme - 320Kbps").tag(AudioQuality.extreme)
                     }
-                    Text("Normal - 128Kbps").tag(AudioQuality.normal)
-                    Text("Good - 192Kbps").tag(AudioQuality.good)
-                    Text("High - 256Kbps").tag(AudioQuality.high)
-                    Text("Extreme - 320Kbps").tag(AudioQuality.extreme)
                 }.disabled(audioFormat == .alac || audioFormat == .flac)
                 SDivider()
                 SPicker("Format", selection: $audioFormat) {
@@ -439,6 +491,13 @@ struct OutputView: View {
                     Text("H.264").tag(Encoder.h264)
                     Text("H.265").tag(Encoder.h265)
                 }.disabled(withAlpha)
+                if (encoder == .h265 || withAlpha) && !hevcHardwareEncoderAvailable {
+                    Label("This Mac has no hardware H.265 encoder. Recording in H.265 will use much more CPU.".local,
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SDivider()
                 SToggle("Smaller Files (B-Frames)", isOn: $allowBFrames,
                         tips: "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected.")
@@ -454,11 +513,13 @@ struct OutputView: View {
             }
             SGroupBox(label: "Save") {
                 SItem(label: "Output Folder") {
-                    Text(String(format: "Currently set to \"%@\"".local, (saveDirectory ?? SCContext.defaultSaveDirectory).lastPathComponent))
+                    let currentPath = saveDirectory ?? SCContext.defaultSaveDirectory
+                    Text(String(format: "Currently set to \"%@\"".local, currentPath.lastPathComponent))
                         .font(.footnote)
                         .foregroundColor(Color.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .help(currentPath)
                     Button("Select...", action: { updateOutputDirectory() })
                 }
             }
@@ -475,10 +536,21 @@ struct OutputView: View {
         let openPanel = NSOpenPanel()
         openPanel.canChooseFiles = false
         openPanel.canChooseDirectories = true
+        openPanel.canCreateDirectories = true
+        openPanel.directoryURL = URL(fileURLWithPath: saveDirectory ?? SCContext.defaultSaveDirectory)
         openPanel.allowedContentTypes = []
         openPanel.allowsOtherFileTypes = false
         if openPanel.runModal() == NSApplication.ModalResponse.OK {
-            if let path = openPanel.urls.first?.path { saveDirectory = path }
+            if let path = openPanel.urls.first?.path {
+                guard fd.isWritableFile(atPath: path) else {
+                    _ = createAlert(level: .warning,
+                                    title: "Folder Not Writable",
+                                    message: "TinyRecorder cannot write recordings to the selected folder. Please choose another folder.",
+                                    button1: "OK").runModal()
+                    return
+                }
+                saveDirectory = path
+            }
         }
     }
 }
@@ -499,8 +571,10 @@ struct HotkeyView: View {
                 SItem(label: "Discard Recording") { KeyboardShortcuts.Recorder("", name: .discard) }
             }
             SGroupBox {
-                SItem(label: "Record System Audio") { KeyboardShortcuts.Recorder("", name: .startWithAudio) }
-                SDivider()
+                if #available(macOS 13, *) {
+                    SItem(label: "Record System Audio") { KeyboardShortcuts.Recorder("", name: .startWithAudio) }
+                    SDivider()
+                }
                 SItem(label: "Record Current Screen") { KeyboardShortcuts.Recorder("", name: .startWithScreen) }
                 SDivider()
                 SItem(label: "Record Topmost Window") { KeyboardShortcuts.Recorder("", name: .startWithWindow) }
