@@ -112,59 +112,6 @@ struct TinyRecorderApp: App {
                 CheckForUpdatesView(updater: updaterController.updater)
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
             }
-            RecordingCommands()
-        }
-    }
-}
-
-struct RecordingCommands: Commands {
-    @ObservedObject private var state = PopoverState.shared
-
-    private var isRecording: Bool { state.streamType != nil }
-    private var canPauseOrDiscard: Bool { state.streamType != nil && state.streamType != .idevice }
-    private var canToggleMicMute: Bool { canPauseOrDiscard && state.hasMic }
-
-    var body: some Commands {
-        CommandMenu("Recording") {
-            Button("Stop Recording") {
-                if SCContext.streamType != nil {
-                    stopActiveRecording()
-                } else {
-                    cancelActiveCountdown()
-                }
-            }
-            .keyboardShortcut(".", modifiers: .command)
-            .disabled(!isRecording && !state.isCountingDown)
-
-            Button(state.isPaused ? "Resume Recording" : "Pause Recording") {
-                if SCContext.stream != nil { SCContext.pauseRecording() }
-            }
-            .disabled(!canPauseOrDiscard)
-
-            Button(state.isMicMuted ? "Unmute Microphone" : "Mute Microphone") {
-                SCContext.toggleMicrophoneMute()
-            }
-            .disabled(!canToggleMicMute)
-
-            Button("Discard Recording") {
-                if SCContext.stream != nil { SCContext.discardRecording() }
-            }
-            .disabled(!canPauseOrDiscard)
-
-            Divider()
-
-            Button("Show Recording Controller") {
-                showRecordingController(pinned: true)
-            }
-            .disabled(!isRecording)
-
-            Button("Open Main Panel") {
-                Analytics.toolbarWillOpen(from: "menu")
-                let delegate = (NSApp.delegate as? AppDelegate) ?? AppDelegate.shared
-                _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .disabled(isRecording)
         }
     }
 }
@@ -180,8 +127,12 @@ extension Scene {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
     static let shared = AppDelegate()
+    private var recordingMainMenuItem: NSMenuItem?
+    private var recordingSubmenu: NSMenu?
+    private var recordingPauseMenuItem: NSMenuItem?
+    private var recordingMicMenuItem: NSMenuItem?
     var filter: SCContentFilter?
     var isCameraReady = false
     var isPresenterON = false
@@ -475,6 +426,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         closeAllWindow()
+        installRecordingMainMenu()
+        // SwiftUI may finish populating NSApp.mainMenu on the next runloop turn.
+        DispatchQueue.main.async { self.installRecordingMainMenu() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.installRecordingMainMenu() }
         DispatchQueue.global(qos: .utility).async { SCContext.recoverLeftoverMixFiles() }
         // After checkDuplicateInstance's retries, so an instance still quitting is done
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { Analytics.reportPreviousRun() }
@@ -633,6 +588,95 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
         NSApp.activate(ignoringOtherApps: true)
     }
     
+    func applicationDidBecomeActive(_ notification: Notification) {
+        refreshRecordingMenu()
+    }
+
+    /// Installs the top-level "Recording" menu directly into NSApp.mainMenu.
+    /// SwiftUI's CommandMenu on the Settings scene is not shown reliably when no SwiftUI
+    /// document or settings window is open, so AppKit manages this menu directly.
+    func installRecordingMainMenu() {
+        guard let mainMenu = NSApp.mainMenu else { return }
+        if let existing = recordingMainMenuItem {
+            if mainMenu.items.contains(existing) { return }
+            existing.submenu = nil
+        }
+        let submenu: NSMenu
+        if let existingSubmenu = recordingSubmenu {
+            submenu = existingSubmenu
+        } else {
+            let m = NSMenu(title: "Recording".local)
+            m.delegate = self
+
+            let stopItem = NSMenuItem(title: "Stop Recording".local, action: #selector(dockStopRecording), keyEquivalent: ".")
+            stopItem.keyEquivalentModifierMask = [.command]
+            stopItem.target = self
+            m.addItem(stopItem)
+
+            let pauseItem = NSMenuItem(title: "Pause Recording".local, action: #selector(dockPauseResumeRecording), keyEquivalent: "")
+            pauseItem.target = self
+            m.addItem(pauseItem)
+            recordingPauseMenuItem = pauseItem
+
+            let micItem = NSMenuItem(title: "Mute Microphone".local, action: #selector(dockToggleMicMute), keyEquivalent: "")
+            micItem.target = self
+            m.addItem(micItem)
+            recordingMicMenuItem = micItem
+
+            let discardItem = NSMenuItem(title: "Discard Recording".local, action: #selector(dockDiscardRecording), keyEquivalent: "")
+            discardItem.target = self
+            m.addItem(discardItem)
+
+            m.addItem(NSMenuItem.separator())
+
+            let controllerItem = NSMenuItem(title: "Show Recording Controller".local, action: #selector(dockShowRecordingController), keyEquivalent: "")
+            controllerItem.target = self
+            m.addItem(controllerItem)
+
+            let openItem = NSMenuItem(title: "Open Main Panel".local, action: #selector(menuOpenMainPanel), keyEquivalent: "")
+            openItem.target = self
+            m.addItem(openItem)
+
+            recordingSubmenu = m
+            submenu = m
+        }
+        let menuItem = NSMenuItem(title: "Recording".local, action: nil, keyEquivalent: "")
+        menuItem.submenu = submenu
+        // Place right after the File menu (0 = App, 1 = File, 2 = Recording) when available.
+        let insertIndex = min(2, mainMenu.items.count)
+        mainMenu.insertItem(menuItem, at: insertIndex)
+        recordingMainMenuItem = menuItem
+        submenu.update()
+    }
+
+    func refreshRecordingMenu() {
+        installRecordingMainMenu()
+        recordingSubmenu?.update()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === recordingSubmenu else { return }
+        recordingPauseMenuItem?.title = SCContext.isPaused ? "Resume Recording".local : "Pause Recording".local
+        recordingMicMenuItem?.title = SCContext.isMicMuted ? "Unmute Microphone".local : "Mute Microphone".local
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(dockStopRecording):
+            return SCContext.streamType != nil || countdownPanel.isVisible
+        case #selector(dockPauseResumeRecording), #selector(dockDiscardRecording):
+            return SCContext.streamType != nil && SCContext.streamType != .idevice
+        case #selector(dockToggleMicMute):
+            return SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.recMic
+        case #selector(dockShowRecordingController):
+            return SCContext.streamType != nil
+        case #selector(dockOpenMainPanel), #selector(menuOpenMainPanel):
+            return SCContext.streamType == nil
+        default:
+            return true
+        }
+    }
+
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         if SCContext.streamType != nil {
@@ -701,6 +745,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SCStreamDelegate, SCStreamOu
 
     @objc func dockOpenMainPanel() {
         Analytics.toolbarWillOpen(from: "reopen")
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func menuOpenMainPanel() {
+        Analytics.toolbarWillOpen(from: "menu")
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -1380,6 +1430,13 @@ let windowStartBarOriginKey = "windowStartBarOrigin"
 /// Title of the Start toolbar shown after clicking a window (Window Area / click to select)
 let windowStartBarTitle = "Window Start Bar"
 
+func refreshRecordingMainMenu() {
+    let work = {
+        (NSApp.delegate as? AppDelegate)?.refreshRecordingMenu()
+    }
+    if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+}
+
 /// Cancels an active countdown before recording starts (e.g. from the Recording menu or Dock).
 @discardableResult
 func cancelActiveCountdown(reason: String = "user") -> Bool {
@@ -1389,6 +1446,7 @@ func cancelActiveCountdown(reason: String = "user") -> Bool {
         $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local
     }) { w.close() }
     PopoverState.shared.isCountingDown = false
+    refreshRecordingMainMenu()
     return true
 }
 

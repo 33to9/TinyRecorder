@@ -348,6 +348,7 @@ struct CountdownView: View {
         }
         .onDisappear {
             PopoverState.shared.isCountingDown = countdownPanel.isVisible
+            refreshRecordingMainMenu()
         }
     }
 }
@@ -484,6 +485,7 @@ extension AppDelegate {
             countdownPanel.setFrame(frame, display: true)
             countdownPanel.makeKeyAndOrderFront(self)
             PopoverState.shared.isCountingDown = true
+            refreshRecordingMainMenu()
         }
     }
     

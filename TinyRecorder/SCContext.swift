@@ -46,11 +46,11 @@ class SCContext {
     static var recMic = false {
         didSet {
             let value = recMic
-            if Thread.isMainThread {
+            let update = {
                 PopoverState.shared.hasMic = value
-            } else {
-                DispatchQueue.main.async { PopoverState.shared.hasMic = value }
+                refreshRecordingMainMenu()
             }
+            if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
         }
     }
     static var recWinSound = false
@@ -102,6 +102,7 @@ class SCContext {
                 if value == nil {
                     PopoverState.shared.isControlPanelPinned = false
                 }
+                refreshRecordingMainMenu()
             }
             if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
         }
@@ -435,6 +436,7 @@ class SCContext {
             return isPaused
         }
         PopoverState.shared.isPaused = paused
+        refreshRecordingMainMenu()
         if paused {
             // 暂停时精确记下已录时长（界面计时器 0.5 秒刷新一次，不能用它最后一次的值）
             timePassed = Date.now.timeIntervalSince(startTime ?? Date.now)
@@ -452,6 +454,7 @@ class SCContext {
         }
         DispatchQueue.main.async {
             PopoverState.shared.isMicMuted = muted
+            refreshRecordingMainMenu()
         }
     }
 
