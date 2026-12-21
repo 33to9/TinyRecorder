@@ -140,23 +140,66 @@ jobs:
           fi
           # The command-line tool (Homebrew links it into the PATH) must stay executable.
           chmod +x "$APP_PATH/Contents/Resources/tinyrecorder"
-          # Sign nested Sparkle components inside-out with Hardened Runtime (never --deep),
-          # preserving any embedded helper entitlements, then sign the app with its entitlements.
+          # Sign nested Sparkle components inside-out (never --deep), preserving helper
+          # entitlements, then sign the app with its entitlements.
+          # IMPORTANT: Do NOT pass `--options runtime` (Hardened Runtime) with a self-signed
+          # or ad-hoc certificate. Hardened Runtime enables Library Validation, which requires
+          # embedded frameworks (Sparkle.framework) to share a real Apple Developer Team ID;
+          # a self-signed cert has TeamIdentifier=not set, so dyld aborts the app on launch
+          # before main() even runs.
           SPARKLE="$APP_PATH/Contents/Frameworks/Sparkle.framework"
           if [ -d "$SPARKLE" ]; then
-            for xpc in "$SPARKLE"/Versions/*/XPCServices/*.xpc; do
-              [ -e "$xpc" ] && codesign --force --options runtime --preserve-metadata=entitlements --sign "$SIGN_ID" "$xpc"
+            for ver in "$SPARKLE"/Versions/*; do
+              [ -L "$ver" ] && continue
+              for xpc in "$ver"/XPCServices/*.xpc; do
+                [ -e "$xpc" ] && codesign --force --preserve-metadata=entitlements --sign "$SIGN_ID" "$xpc"
+              done
+              for helper in "$ver"/Updater.app "$ver"/Autoupdate; do
+                [ -e "$helper" ] && codesign --force --preserve-metadata=entitlements --sign "$SIGN_ID" "$helper"
+              done
             done
-            for helper in "$SPARKLE"/Versions/*/Updater.app "$SPARKLE"/Versions/*/Autoupdate; do
-              [ -e "$helper" ] && codesign --force --options runtime --preserve-metadata=entitlements --sign "$SIGN_ID" "$helper"
-            done
-            codesign --force --options runtime --sign "$SIGN_ID" "$SPARKLE"
+            codesign --force --sign "$SIGN_ID" "$SPARKLE"
           fi
-          codesign --force --options runtime --sign "$SIGN_ID" \
+          codesign --force --sign "$SIGN_ID" \
             --entitlements TinyRecorder/TinyRecorder.entitlements "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          SIGN_INFO=$(codesign -dv --verbose=4 "$APP_PATH" 2>&1)
+          echo "$SIGN_INFO"
+          if echo "$SIGN_INFO" | grep -q 'flags=.*runtime'; then
+            if ! echo "$SIGN_INFO" | grep -qE '^TeamIdentifier=[A-Z0-9]{10}$'; then
+              echo "❌ Hardened Runtime must not be enabled without a real Apple Team ID (breaks Sparkle.framework loading)"
+              exit 1
+            fi
+          fi
           codesign -d --entitlements - "$APP_PATH"
           codesign -d -r- "$APP_PATH"
+
+          # Launch smoke test: actually execute the signed app on the macOS runner to catch
+          # dyld / Library Validation / startup crashes before packaging or releasing.
+          EXE="$APP_PATH/Contents/MacOS/TinyRecorder"
+          echo "Running launch smoke test on $EXE..."
+          "$EXE" -SUEnableAutomaticChecks NO -shareUsageData NO -firstRunSetupDone YES -showMenubar NO >"$RUNNER_TEMP/launch.log" 2>&1 &
+          APP_PID=$!
+          sleep 4
+          if ! kill -0 "$APP_PID" 2>/dev/null; then
+            EXIT_CODE=0
+            wait "$APP_PID" || EXIT_CODE=$?
+            echo "❌ TinyRecorder exited immediately on launch (exit=$EXIT_CODE)"
+            cat "$RUNNER_TEMP/launch.log" || true
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/TinyRecorder* 2>/dev/null | head -n 1); do
+              echo "=== Crash report: $f ==="
+              head -n 80 "$f" || true
+            done
+            exit 1
+          fi
+          echo "✓ Launch smoke test passed (PID=$APP_PID stayed running)"
+          kill -TERM "$APP_PID" 2>/dev/null || true
+          for _ in 1 2 3 4 5; do
+            kill -0 "$APP_PID" 2>/dev/null || break
+            sleep 1
+          done
+          kill -KILL "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
 
           # Zip
           ditto -c -k --keepParent "$APP_PATH" "TinyRecorder_v${VERSION}_macOS.zip"

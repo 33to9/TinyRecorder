@@ -18,7 +18,7 @@ final class SparkleUpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUse
     private var retryTimer: Timer?
 
     private static var isBusy: Bool {
-        SCContext.streamType != nil || countdownPanel.isVisible || SCContext.pendingMixes > 0
+        SCContext.streamType != nil || PopoverState.shared.isCountingDown || SCContext.pendingMixes > 0
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
