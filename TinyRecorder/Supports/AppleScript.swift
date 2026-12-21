@@ -10,6 +10,7 @@ import AppKit
 import SwiftUI
 import ScreenCaptureKit
 import AVFoundation
+import CoreText
 import UniformTypeIdentifiers
 
 // The classes below are referenced by name from Scriptable.sdef (<cocoa class="..."/>).
@@ -179,7 +180,7 @@ enum ScriptTargets {
         }
         guard w >= 16, h >= 16 else { return (nil, "The area must be at least 16 × 16 points.") }
         let size = display.frame.size
-        guard x >= 0, y >= 0, CGFloat(x + w) <= size.width, CGFloat(y + h) <= size.height else {
+        guard x >= 0, y >= 0, CGFloat(x) + CGFloat(w) <= size.width, CGFloat(y) + CGFloat(h) <= size.height else {
             return (nil, "The area doesn't fit on the display, which is \(Int(size.width)) × \(Int(size.height)) points.")
         }
         return (CGRect(x: x, y: y, width: w, height: h), nil)
@@ -791,13 +792,14 @@ class extractFramesCommand: NSScriptCommand {
         let sheet = args["sheet"] as? Bool ?? false
         let width = args["width"] as? Int
         if interval != nil && count != nil { return scriptFail("Give an interval or a number of frames, not both.") }
-        if let interval, interval <= 0 { return scriptFail("The interval must be more than 0 seconds.") }
+        if let interval, !(interval.isFinite && interval > 0) { return scriptFail("The interval must be more than 0 seconds.") }
         if let count, !(1...200).contains(count) { return scriptFail("The number of frames must be 1 to 200.") }
         if let width, width < 64 { return scriptFail("The width must be at least 64 pixels.") }
         var folder = (path as NSString).deletingPathExtension + " frames"
         if let out = args["output"] as? String, !out.isEmpty {
-            folder = URL(fileURLWithPath: (out as NSString).expandingTildeInPath).standardizedFileURL.path
-            guard folder.hasPrefix("/") else { return scriptFail("The output folder must be an absolute path: \(out)") }
+            let expanded = (out as NSString).expandingTildeInPath
+            guard expanded.hasPrefix("/") else { return scriptFail("The output folder must be an absolute path: \(out)") }
+            folder = URL(fileURLWithPath: expanded).standardizedFileURL.path
         }
         let json = args["json"] as? Bool ?? false
         suspendExecution()
@@ -818,6 +820,11 @@ class extractFramesCommand: NSScriptCommand {
         guard duration.isFinite, duration > 0 else { return (nil, "Couldn't read the length of this video.") }
         var times: [Double]
         if let interval {
+            let estimatedCount = ceil(duration / interval)
+            if !estimatedCount.isFinite || estimatedCount > 200 {
+                let shown = estimatedCount.isFinite && estimatedCount <= Double(Int.max) ? "\(Int(estimatedCount))" : "too many"
+                return (nil, "That would be \(shown) frames. Use a longer interval (200 frames at most).")
+            }
             times = Array(stride(from: 0, to: duration, by: interval))
             if times.count > 200 {
                 return (nil, "That would be \(times.count) frames. Use a longer interval (200 frames at most).")
@@ -882,20 +889,24 @@ class extractFramesCommand: NSScriptCommand {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .medium),
-            .foregroundColor: NSColor.white,
+        // Draw timestamps with CoreText directly into CGContext so this method stays
+        // completely thread-safe on the background worker queue (no AppKit drawing off main).
+        ctx.textMatrix = .identity
+        let font = CTFontCreateUIFontForLanguage(.system, 15, nil) ?? CTFontCreateWithName("Menlo" as CFString, 15, nil)
+        let attrs: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1),
         ]
         for (i, (t, image)) in images.enumerated() {
             let x = gap + (i % cols) * (tw + gap)
             let top = h - gap - (i / cols) * (th + label + gap) // CGContext's origin is bottom-left
             ctx.draw(image, in: CGRect(x: x, y: top - th, width: image.width, height: image.height))
-            NSAttributedString(string: timestamp(t), attributes: attributes)
-                .draw(at: NSPoint(x: x + 2, y: top - th - label + 5))
+            if let attrStr = CFAttributedStringCreate(kCFAllocatorDefault, timestamp(t) as CFString, attrs as CFDictionary) {
+                let line = CTLineCreateWithAttributedString(attrStr)
+                ctx.textPosition = CGPoint(x: CGFloat(x + 2), y: CGFloat(top - th - label + 6))
+                CTLineDraw(line, ctx)
+            }
         }
-        NSGraphicsContext.restoreGraphicsState()
         return ctx.makeImage()
     }
 }

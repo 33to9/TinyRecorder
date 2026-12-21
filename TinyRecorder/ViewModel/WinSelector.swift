@@ -52,6 +52,7 @@ struct WinSelector: View {
                         Spacer()
                         HoverButton(action: {
                             // 与工具栏按钮一致：录制所选窗口本身（mode 2 是录一块固定屏幕区域）
+                            viewModel.invalidate()
                             WindowHighlighter.shared.registerMouseMonitor()
                         }, label: {
                             ZStack {
@@ -309,10 +310,11 @@ struct WinSelector: View {
             }.padding(.top, -5)
         }
         .frame(width: 780, height:555)
-        .onDisappear { viewModel.stopAllStreams() }
+        .onDisappear { viewModel.invalidate() }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 HoverButton(action: {
+                    viewModel.invalidate()
                     WindowHighlighter.shared.registerMouseMonitor()
                 }, label: {
                     Image("window.select")
@@ -328,7 +330,7 @@ struct WinSelector: View {
         guard !windows.isEmpty, let targetDisplay = display ?? viewModel.windowThumbnails.keys.first else { return }
         // Before closing the picker, so its session ends as started rather than closed
         Analytics.recordingRequested(windows.count < 2 ? .window : .windows, picker: "window")
-        viewModel.stopAllStreams()
+        viewModel.invalidate()
         closeAllWindow()
         appDelegate.createCountdownPanel(screen: targetDisplay) {
             SCContext.autoStop = autoStop
@@ -348,11 +350,20 @@ class WindowSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
     /// Streams still waiting for their first frame, mapped to the window ID they capture.
     private var streamWindows = [ObjectIdentifier: CGWindowID]()
     private var setupGeneration = 0
+    private var isInvalidated = false
     
     override init() {
         super.init()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, !self.isInvalidated else { return }
             self.setupStreams()
+        }
+    }
+
+    deinit {
+        for stream in streams {
+            try? stream.removeStreamOutput(self, type: .screen)
+            stream.stopCapture()
         }
     }
     
@@ -386,18 +397,30 @@ class WindowSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
         streamWindows[key] = nil
         let nsImage = sampleBuffer.nsImage ?? NSImage.unknowScreen
         updateThumbnail(image: nsImage, for: windowID)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { stream.stopCapture() }
+        try? stream.removeStreamOutput(self, type: .screen)
+        stream.stopCapture()
+        streams.removeAll { ObjectIdentifier($0) == key }
+    }
+
+    /// Permanently tears down streams when the picker closes so a pending delayed setup cannot restart them.
+    func invalidate() {
+        isInvalidated = true
+        stopAllStreams()
     }
     
     /// Stops and forgets all thumbnail streams (main queue only).
     func stopAllStreams() {
         setupGeneration += 1
-        for stream in streams { stream.stopCapture() }
+        for stream in streams {
+            try? stream.removeStreamOutput(self, type: .screen)
+            stream.stopCapture()
+        }
         streams.removeAll()
         streamWindows.removeAll()
     }
 
     func setupStreams(filter: Bool = true, capture: Bool = true) {
+        guard !isInvalidated else { return }
         stopAllStreams()
         let generation = setupGeneration
         isReady = false

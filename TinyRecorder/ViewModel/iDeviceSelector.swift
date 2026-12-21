@@ -25,7 +25,7 @@ extension AppDelegate {
 struct iDevicePopoverView: View {
     var closePopover: () -> Void
     @State private var devices = SCContext.getiDevice()
-    @State private var hoverIndex = -1
+    @State private var hoveredDeviceID: String?
     @State private var mute = false
     @State private var preset = AVCaptureSession.Preset.high
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -53,9 +53,9 @@ struct iDevicePopoverView: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 1)
             } else {
-                ForEach(devices.indices, id: \.self) { index in
+                ForEach(devices, id: \.uniqueID) { device in
                     Button(action: {
-                        let device = devices[index], mute = mute, preset = preset
+                        let mute = mute, preset = preset
                         // Picking a device is the request; before the camera permission check
                         let id = Analytics.recordingRequested(.idevice, picker: "device")
                         closePopover()
@@ -63,9 +63,7 @@ struct iDevicePopoverView: View {
                             Analytics.recordingBlocked(reason: "cameraPermission", step: "permission", type: .idevice, id: id)
                         }) {
                             closeAllWindow()
-                            DispatchQueue.global().async {
-                                AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset)
-                            }
+                            AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset)
                         }
                     }, label: {
                         HStack {
@@ -78,7 +76,7 @@ struct iDevicePopoverView: View {
                                     .font(.system(size: 12))
                                     .offset(x: -0.5, y:  -0.5)
                             }.padding(.leading, 9)
-                            Text(devices[index].localizedName)
+                            Text(device.localizedName)
                                 .padding(.vertical, 8).padding(.trailing, 10)
                             Spacer()
                         }
@@ -86,11 +84,14 @@ struct iDevicePopoverView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 5)
                                 .foregroundStyle(.primary)
-                                .opacity(hoverIndex == index ? 0.2 : 0.0)
+                                .opacity(hoveredDeviceID == device.uniqueID ? 0.2 : 0.0)
                         )
-                        .onHover{ hovering in
-                            if hoverIndex != index { hoverIndex = index }
-                            if !hovering { hoverIndex = -1 }
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredDeviceID = device.uniqueID
+                            } else if hoveredDeviceID == device.uniqueID {
+                                hoveredDeviceID = nil
+                            }
                         }
                     }).buttonStyle(.plain)
                 }
@@ -134,6 +135,7 @@ struct iDevicePopoverView: View {
 struct ActivityIndicator: View {
     
     @State var currentDegrees = 0.0
+    @State private var timer: Timer?
     
     let colorGradient = LinearGradient(gradient: Gradient(colors: [
         .secondary, .secondary.opacity(0.75), .secondary.opacity(0.5), .secondary.opacity(0.2), .clear
@@ -146,11 +148,16 @@ struct ActivityIndicator: View {
             .frame(width: 18, height: 18)
             .rotationEffect(Angle(degrees: currentDegrees))
             .onAppear {
-                Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+                timer?.invalidate()
+                timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
                     withAnimation {
                         self.currentDegrees += 10
                     }
                 }
+            }
+            .onDisappear {
+                timer?.invalidate()
+                timer = nil
             }
     }
 }

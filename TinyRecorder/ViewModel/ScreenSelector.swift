@@ -204,13 +204,13 @@ struct ScreenSelector: View {
             }
             .padding(.top, -5)
         }.frame(width: 780, height:555)
-        .onDisappear { viewModel.stopAllStreams() }
+        .onDisappear { viewModel.invalidate() }
     }
     
     func startRecording() {
         // Before closing the picker, so its session ends as started rather than closed
         Analytics.recordingRequested(.screen, picker: "screen")
-        viewModel.stopAllStreams()
+        viewModel.invalidate()
         closeAllWindow()
         if let screen = selectedScreen {
             appDelegate.createCountdownPanel(screen: screen) {
@@ -232,11 +232,20 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
     private var streams = [SCStream]()
     private var streamScreens = [ObjectIdentifier: CGDirectDisplayID]()
     private var setupGeneration = 0
+    private var isInvalidated = false
     
     override init() {
         super.init()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, !self.isInvalidated else { return }
             self.setupStreams()
+        }
+    }
+
+    deinit {
+        for stream in streams {
+            try? stream.removeStreamOutput(self, type: .screen)
+            stream.stopCapture()
         }
     }
     
@@ -250,18 +259,30 @@ class ScreenSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
            let idx = screenThumbnails.firstIndex(where: { $0.screen.displayID == displayID }) {
             screenThumbnails[idx].image = nsImage
         }
+        try? stream.removeStreamOutput(self, type: .screen)
         stream.stopCapture()
+        streams.removeAll { ObjectIdentifier($0) == key }
+    }
+
+    /// Permanently tears down streams when the picker closes so a pending delayed setup cannot restart them.
+    func invalidate() {
+        isInvalidated = true
+        stopAllStreams()
     }
     
     /// Stops and forgets all thumbnail streams (main queue only).
     func stopAllStreams() {
         setupGeneration += 1
-        for stream in streams { stream.stopCapture() }
+        for stream in streams {
+            try? stream.removeStreamOutput(self, type: .screen)
+            stream.stopCapture()
+        }
         streams.removeAll()
         streamScreens.removeAll()
     }
 
     func setupStreams() {
+        guard !isInvalidated else { return }
         stopAllStreams()
         let generation = setupGeneration
         screenThumbnails.removeAll()

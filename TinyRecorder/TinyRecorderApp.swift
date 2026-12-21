@@ -128,17 +128,27 @@ extension Scene {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
-    static let shared = AppDelegate()
+    private static var _shared: AppDelegate?
+    static var shared: AppDelegate {
+        if let existing = _shared { return existing }
+        let fallback = AppDelegate()
+        _shared = fallback
+        return fallback
+    }
     private var recordingMainMenuItem: NSMenuItem?
     private var recordingSubmenu: NSMenu?
     private var recordingPauseMenuItem: NSMenuItem?
     private var recordingMicMenuItem: NSMenuItem?
+    private var singleInstanceStarted = false
     var filter: SCContentFilter?
-    var isCameraReady = false
-    var isPresenterON = false
     var isResizing = false
-    var presenterType = "OFF"
-    var frameQueue = FixedLengthArray<CMTime>(maxLength: 20)
+
+    override init() {
+        super.init()
+        if AppDelegate._shared == nil {
+            AppDelegate._shared = self
+        }
+    }
     
     @AppStorage("showOnDock")       var showOnDock: Bool = true
     @AppStorage("showMenubar")      var showMenubar: Bool = true
@@ -251,10 +261,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func applicationWillFinishLaunching(_ notification: Notification) {
-        scPerm = SCContext.updateAvailableContentSync() != nil
-        
-        checkDuplicateInstance()
-        
+        scPerm = CGPreflightScreenCaptureAccess()
+
         lazy var userDesktop = (NSSearchPathForDirectoriesInDomains(.desktopDirectory, .userDomainMask, true) as [String]).first!
         
         ud.register( // default defaults (used if not set)
@@ -306,6 +314,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
         statusBarItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusBarItem.button?.image = NSImage()
+        statusBarItem.isVisible = false
         installStatusBarEventLocationFix()
 
         mousePointer.title = "Mouse Pointer".local
@@ -355,7 +364,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         previewWindow.titleVisibility = .hidden
         previewWindow.isReleasedWhenClosed = false
         previewWindow.backgroundColor = .clear
-        
+    }
+
+    private func registerHotkeys() {
         KeyboardShortcuts.onKeyDown(for: .showPanel) {
             Analytics.toolbarWillOpen(from: "hotkey")
             _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
@@ -421,15 +432,25 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 AppDelegate.shared.prepRecord(type: "window", screens: SCContext.getSCDisplayWithMouse(), windows: [scWindow], applications: nil, fastStart: true)
             }
         }
-        updateStatusBar()
     }
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         closeAllWindow()
+        checkDuplicateInstance()
+    }
+
+    private func finishSingleInstanceLaunch() {
+        guard !singleInstanceStarted else { return }
+        singleInstanceStarted = true
+        registerHotkeys()
+        updateStatusBar()
         installRecordingMainMenu()
         // SwiftUI may finish populating NSApp.mainMenu on the next runloop turn.
         DispatchQueue.main.async { self.installRecordingMainMenu() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.installRecordingMainMenu() }
+        if scPerm {
+            SCContext.refreshAvailableContent { _ in }
+        }
         DispatchQueue.global(qos: .utility).async { SCContext.recoverLeftoverMixFiles() }
         // After checkDuplicateInstance's retries, so an instance still quitting is done
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { Analytics.reportPreviousRun() }
@@ -539,20 +560,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
-    /// Quits if another (still running) instance exists. A just-relaunched process may
-    /// briefly see the old instance that is still shutting down, so retry for a few seconds
-    /// before complaining.
-    func checkDuplicateInstance(retries: Int = 6) {
+    static func otherRunningInstances() -> [NSRunningApplication] {
         let bundleID = Bundle.main.bundleIdentifier ?? "com.33to9.TinyRecorder"
         let myPID = ProcessInfo.processInfo.processIdentifier
-        let others = NSWorkspace.shared.runningApplications.filter {
+        return NSWorkspace.shared.runningApplications.filter {
             $0.bundleIdentifier == bundleID && $0.processIdentifier != myPID && !$0.isTerminated
         }
-        if others.isEmpty { return }
+    }
+
+    /// Quits if another (still running) instance exists. A just-relaunched process may
+    /// briefly see the old instance that is still shutting down, so retry for a few seconds
+    /// before complaining. Defers single-instance setup (hotkeys, status bar, recovery) until
+    /// confirmed unique so a duplicate never corrupts live recordings or mix temp files.
+    func checkDuplicateInstance(retries: Int = 6) {
+        let others = AppDelegate.otherRunningInstances()
+        if others.isEmpty {
+            finishSingleInstanceLaunch()
+            return
+        }
         if retries > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.checkDuplicateInstance(retries: retries - 1) }
             return
         }
+        others.first?.activate(options: .activateIgnoringOtherApps)
         let button = createAlert(title: "TinyRecorder is Running".local, message: "Please do not run multiple instances!".local, button1: "Quit".local).runModal()
         if button == .alertFirstButtonReturn { NSApp.terminate(self) }
     }
@@ -589,6 +619,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func applicationDidBecomeActive(_ notification: Notification) {
+        guard singleInstanceStarted else { return }
         refreshRecordingMenu()
     }
 
@@ -1432,7 +1463,7 @@ let windowStartBarTitle = "Window Start Bar"
 
 func refreshRecordingMainMenu() {
     let work: () -> Void = {
-        (NSApp.delegate as? AppDelegate)?.refreshRecordingMenu()
+        AppDelegate.shared.refreshRecordingMenu()
     }
     if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
 }

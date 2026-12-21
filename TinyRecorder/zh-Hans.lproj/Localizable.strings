@@ -397,3 +397,4 @@
 "Show Recording Controller" = "显示录制控制条";
 "Toggle Mobile Device Window" = "显示/隐藏移动设备窗口";
 "Unmute Microphone" = "取消麦克风静音";
+"Unable to add the audio track to the recording." = "无法将音频轨道添加到录制中。";

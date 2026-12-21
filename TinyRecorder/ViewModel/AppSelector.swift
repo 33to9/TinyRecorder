@@ -12,11 +12,21 @@ import ScreenCaptureKit
 struct AppSelector: View {
     @StateObject var viewModel = AppSelectorViewModel()
     @State private var selected = [SCRunningApplication]()
-    @State private var display: SCDisplay!
     @State private var selectedTab = 0
     @State private var isPopoverShowing = false
     @State private var autoStop = 0
     var appDelegate = AppDelegate.shared
+
+    private var sortedApps: [(key: SCDisplay, value: [SCRunningApplication])] {
+        viewModel.allApps.sorted(by: { $0.key.displayID < $1.key.displayID })
+    }
+
+    private var selectedDisplay: SCDisplay? {
+        let all = sortedApps
+        guard !all.isEmpty else { return nil }
+        let idx = min(max(0, selectedTab), all.count - 1)
+        return all[idx].key
+    }
     
     var body: some View {
         ZStack {
@@ -27,7 +37,7 @@ struct AppSelector: View {
                     Text("Please select the App(s) to record")
                 }
                 TabView(selection: $selectedTab) {
-                    let allApps = viewModel.allApps.sorted(by: { $0.key.displayID < $1.key.displayID })
+                    let allApps = sortedApps
                     ForEach(allApps, id: \.key) { element in
                         let (screen, apps) = element
                         let index = allApps.firstIndex(where: { $0.key == screen }) ?? 0
@@ -49,7 +59,7 @@ struct AppSelector: View {
                                                 }, label: {
                                                     ZStack {
                                                         VStack {
-                                                            Image(nsImage: SCContext.getAppIcon(item)!)
+                                                            Image(nsImage: SCContext.getAppIcon(item) ?? NSImage.unknowScreen)
                                                             let appName = item.applicationName
                                                             let appID = item.bundleIdentifier
                                                             Text(appName != "" ? appName : appID)
@@ -87,7 +97,6 @@ struct AppSelector: View {
                         }
                         .tag(index)
                         .tabItem { Text(screen.nsScreen?.localizedName ?? ("Display ".local + "\(index)")) }
-                        .onAppear{ display = screen }
                     }
                 }
                 .frame(height: 445)
@@ -95,8 +104,8 @@ struct AppSelector: View {
                 .onChange(of: selectedTab) { _ in selected.removeAll() }
                 .onReceive(viewModel.$isReady) { isReady in
                     if isReady {
-                        let allApps = viewModel.allApps.sorted(by: { $0.key.displayID < $1.key.displayID })
-                        if let s = NSApp.windows.first(where: { $0.title == "App Selector".local })?.screen,
+                        let allApps = sortedApps
+                        if let s = NSApp.windows.first(where: { $0.title == "App Selector".local && $0.isVisible })?.screen,
                            let index = allApps.firstIndex(where: { $0.key.displayID == s.displayID }) {
                             selectedTab = index
                         }
@@ -162,12 +171,16 @@ struct AppSelector: View {
     }
     
     func startRecording() {
+        guard let targetDisplay = selectedDisplay else {
+            Analytics.startFailed(step: "content", type: .application, reason: "targetUnavailable")
+            return
+        }
         // Before closing the picker, so its session ends as started rather than closed
         Analytics.recordingRequested(.application, picker: "application")
         closeAllWindow()
-        appDelegate.createCountdownPanel(screen: display) {
+        appDelegate.createCountdownPanel(screen: targetDisplay) {
             SCContext.autoStop = autoStop
-            appDelegate.prepRecord(type: "application", screens: display, windows: nil, applications: selected)
+            appDelegate.prepRecord(type: "application", screens: targetDisplay, windows: nil, applications: selected)
         }
     }
 }
@@ -183,14 +196,18 @@ class AppSelectorViewModel: ObservableObject {
     func updateAppList() {
         SCContext.updateAvailableContent {
             guard let screens = SCContext.availableContent?.displays else { return }
+            var updated = [SCDisplay: [SCRunningApplication]]()
             for screen in screens {
                 var apps = [SCRunningApplication]()
                 let windows = SCContext.getWindows().filter({ NSIntersectsRect(screen.frame, $0.frame) })
-                for app in windows.map({ $0.owningApplication }) { if !apps.contains(app!) { apps.append(app!) }}
-                if ud.bool(forKey: "hideSelf") { apps = apps.filter({$0.bundleIdentifier != Bundle.main.bundleIdentifier}) }
-                DispatchQueue.main.async { self.allApps[screen] = apps }
+                for app in windows.compactMap({ $0.owningApplication }) { if !apps.contains(app) { apps.append(app) } }
+                if ud.bool(forKey: "hideSelf") { apps = apps.filter({ $0.bundleIdentifier != Bundle.main.bundleIdentifier }) }
+                updated[screen] = apps
             }
-            DispatchQueue.main.async { self.isReady = true }
+            DispatchQueue.main.async {
+                self.allApps = updated
+                self.isReady = true
+            }
         }
     }
     

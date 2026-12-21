@@ -371,3 +371,4 @@
 "Show Recording Controller" = "Mostrar control de grabación";
 "Toggle Mobile Device Window" = "Mostrar u ocultar ventana del dispositivo móvil";
 "Unmute Microphone" = "Activar micrófono";
+"Unable to add the audio track to the recording." = "No se puede añadir la pista de audio a la grabación.";

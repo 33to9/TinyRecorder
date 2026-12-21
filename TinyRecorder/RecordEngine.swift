@@ -29,9 +29,18 @@ extension AppDelegate {
         print("Recording aborted: \(reason)")
         SCContext.recOutputBase = nil
         SCContext.recQuiet = false
+        SCContext.discardRequested = false
+        SCContext.autoStop = 0
         Analytics.startFailed(step: step, type: SCContext.streamType, error: error, reason: analyticsReason)
         Analytics.recordingID = nil
-        SCContext.streamQueue.sync { SCContext.isStopping = true }
+        SCContext.streamQueue.sync {
+            SCContext.isStopping = true
+            SCContext.activeStream = nil
+            SCContext.isPresenterON = false
+            SCContext.isCameraReady = false
+            SCContext.presenterType = "OFF"
+        }
+        HiddenAppsWatcher.stop()
         SCContext.stopMicCapture()
         if let stream = SCContext.stream { stream.stopCapture() }
         SCContext.stream = nil
@@ -45,6 +54,7 @@ extension AppDelegate {
         DiskSpace.stopMonitoring()
         SleepPreventer.shared.allowSleep()
         DispatchQueue.main.async {
+            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
             SCContext.streamType = nil
             SCContext.startTime = nil
             SCContext.window = nil
@@ -90,7 +100,7 @@ extension AppDelegate {
         // file (#144, #94). The toggle is disabled in that case, this covers old settings.
         if recordHDR && !hevcHardwareEncoderAvailable { recordHDR = false }
         var isDirectory: ObjCBool = false
-        let outputPath = saveDirectory!
+        let outputPath = saveDirectory ?? SCContext.defaultSaveDirectory
         if fd.fileExists(atPath: outputPath, isDirectory: &isDirectory) {
             if !isDirectory.boolValue {
                 SCContext.streamType = nil
@@ -452,8 +462,14 @@ extension AppDelegate {
             recordingCamera(with: camera)
         }
         let stream = SCStream(filter: filter, configuration: conf, delegate: self)
+        let streamID = ObjectIdentifier(stream)
+        let stillActiveBeforeStart: Bool = SCContext.streamQueue.sync {
+            if SCContext.isStopping { return false }
+            SCContext.activeStream = streamID
+            return true
+        }
+        guard stillActiveBeforeStart else { return }
         SCContext.stream = stream
-        SCContext.streamQueue.sync { SCContext.activeStream = ObjectIdentifier(stream) }
         // 先申请防睡眠：失败中止 / 停止时都会无条件调用 allowSleep()，不会泄漏
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
         // Which part of the start-up failed, for the statistics
@@ -477,15 +493,21 @@ extension AppDelegate {
             try await stream.startCapture()
         } catch {
             print("capture failed: \(error)")
-            abortRecording(reason: error.localizedDescription, step: step, error: error)
+            let stillOwned = SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
+            if stillOwned {
+                abortRecording(reason: error.localizedDescription, step: step, error: error)
+            } else {
+                try? await stream.stopCapture()
+            }
             return
         }
-        // 启动期间用户可能已经停止了录制
-        if SCContext.streamQueue.sync(execute: { SCContext.isStopping }) {
+        // 启动期间用户可能已经停止或重启了录制
+        let stillOwnedAfterStart = SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
+        if !stillOwnedAfterStart {
             // stopRecording() 在 startCapture 完成前就执行了，那时停不掉这个 stream：在这里补停，
             // 否则它会一直采集（录制指示一直亮），回调还可能写进下一次录制
             try? await stream.stopCapture()
-            SleepPreventer.shared.allowSleep()
+            if SCContext.streamType == nil { SleepPreventer.shared.allowSleep() }
             return
         }
         if !audioOnly { registerGlobalMouseMonitor() }
@@ -549,6 +571,12 @@ extension AppDelegate {
                 throw error
             }
             //SCContext.audioFile2 = try! AVAudioFile(forWriting: SCContext.filePath2.url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        } else if audioFormat == .mp3 {
+            // Write the intermediate M4A to a unique temporary file so an existing sibling
+            // `<base>.m4a` is never overwritten or deleted after MP3 conversion.
+            SCContext.filePath = "\(path).mp3"
+            SCContext.filePath1 = fd.temporaryDirectory.appendingPathComponent("tinyrecorder-\(UUID().uuidString).m4a").path
+            SCContext.audioFile = try AVAudioFile(forWriting: SCContext.filePath1.url, settings: SCContext.updateAudioSettings(), commonFormat: .pcmFormatFloat32, interleaved: false)
         } else {
             SCContext.filePath = "\(path).\(fileEnding)"
             SCContext.filePath1 = SCContext.filePath
@@ -880,19 +908,21 @@ extension AppDelegate {
         // Only add the system audio track when system audio is captured; otherwise the file
         // got an empty audio track (#51)
         if #available(macOS 13, *), conf.capturesAudio {
-            let audioInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: SCContext.updateAudioSettings())
+            let audioInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: SCContext.updateAudioSettings(forVideo: true))
             audioInput.expectsMediaDataInRealTime = true
-            if writer.canAdd(audioInput) { writer.add(audioInput) }
+            guard writer.canAdd(audioInput) else { throw RecordingError("Unable to add the audio track to the recording.", code: "audioTrack") }
+            writer.add(audioInput)
             SCContext.awInput = audioInput
         }
 
         if SCContext.recMic {
             let sampleRate = SCContext.getSampleRate() ?? 48000
-            let settings = SCContext.updateAudioSettings(rate: sampleRate)
+            let settings = SCContext.updateAudioSettings(rate: sampleRate, forVideo: true)
             
             let micInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: settings)
             micInput.expectsMediaDataInRealTime = true
-            if writer.canAdd(micInput) { writer.add(micInput) }
+            guard writer.canAdd(micInput) else { throw RecordingError("Unable to add the microphone track to the recording.", code: "micTrack") }
+            writer.add(micInput)
             SCContext.micInput = micInput
         }
         guard writer.startWriting() else {
@@ -928,21 +958,32 @@ extension AppDelegate {
     }
     
     func outputVideoEffectDidStart(for stream: SCStream) {
+        let id = ObjectIdentifier(stream)
+        let delay = TimeInterval(poSafeDelay)
         DispatchQueue.main.async { camWindow.close() }
         print("[Presenter Overlay ON]")
-        isPresenterON = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(poSafeDelay)) {
-            self.isCameraReady = true
+        SCContext.streamQueue.async {
+            guard SCContext.activeStream == id else { return }
+            SCContext.isPresenterON = true
+            SCContext.isCameraReady = false
+            SCContext.streamQueue.asyncAfter(deadline: .now() + delay) {
+                guard SCContext.activeStream == id, SCContext.isPresenterON else { return }
+                SCContext.isCameraReady = true
+            }
         }
     }
     
     func outputVideoEffectDidStop(for stream: SCStream) {
+        let id = ObjectIdentifier(stream)
         print("[Presenter Overlay OFF]")
-        presenterType = "OFF"
-        isPresenterON = false
-        isCameraReady = false
+        SCContext.streamQueue.async {
+            guard SCContext.activeStream == id else { return }
+            SCContext.presenterType = "OFF"
+            SCContext.isPresenterON = false
+            SCContext.isCameraReady = false
+        }
         DispatchQueue.main.async {
-            if SCContext.stream != nil { camWindow.orderFront(self) }
+            if SCContext.stream != nil && !SCContext.recordCam.isEmpty { camWindow.orderFront(self) }
         }
     }
     
@@ -1014,10 +1055,8 @@ extension AppDelegate {
             SCContext.handleWriterFailure(writer.error)
             return
         }
+        let streamID = ObjectIdentifier(stream)
         var SampleBuffer = sampleBuffer
-        if !SCContext.consumeResume(SampleBuffer) { return }
-        // 暂停产生的时间偏移对所有写入同一写入器的轨道（视频、系统声音、麦克风）一致生效
-        let hasOffset = CMTimeCompare(SCContext.timeOffset, CMTime.zero) > 0
         switch outputType {
         case .screen:
             if (SCContext.screen == nil && SCContext.window == nil && SCContext.application == nil) || SCContext.streamType == .systemaudio { break }
@@ -1028,21 +1067,27 @@ extension AppDelegate {
                   status == .complete else { return }
             // 名单内 App 正在被排除：这段画面不写入，录像停在上一帧（见 HiddenAppsWatcher）
             if HiddenAppsWatcher.shouldDropFrame(SampleBuffer) { return }
+            if !SCContext.consumeResume(SampleBuffer) { return }
             
             guard let writer = SCContext.vW, writer.status == .writing, let videoInput = SCContext.vwInput else { return }
             if !SCContext.sessionStarted {
-                writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(SampleBuffer))
+                let startPTS = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
+                guard startPTS.isNumeric else { return }
+                writer.startSession(atSourceTime: startPTS)
+                SCContext.sessionStartTime = startPTS
                 SCContext.markSessionStarted()
             }
-            if hasOffset {
+            if CMTimeCompare(SCContext.timeOffset, CMTime.zero) > 0 {
                 guard let adjusted = SCContext.adjustTime(sample: SampleBuffer, by: SCContext.timeOffset) else { return }
                 SampleBuffer = adjusted
             }
-            var pts = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
+            let pts = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
+            guard pts.isNumeric else { return }
+            if let start = SCContext.sessionStartTime, CMTimeCompare(pts, start) < 0 { return }
+            if let prev = SCContext.lastVideoPTS, CMTimeCompare(pts, prev) <= 0 { print("Skip this frame"); return }
+            var end = pts
             let dur = CMSampleBufferGetDuration(SampleBuffer)
-            if (dur.value > 0) { pts = CMTimeAdd(pts, dur) }
-            if frameQueue.getArray().contains(where: { $0 >= pts }) { print("Skip this frame"); return } else { frameQueue.append(pts) }
-            SCContext.updateLastPTS(pts)
+            if dur.isNumeric && dur.value > 0 { end = CMTimeAdd(end, dur) }
             if videoInput.isReadyForMoreMediaData {
                 if #available(macOS 14.2, *) {
                     if let rect = attachments[.presenterOverlayContentRect] as? [String: Any],
@@ -1052,34 +1097,44 @@ extension AppDelegate {
                         let small = (x == 0.0)
                         let big = (!off && !small)
                         if off { type = "OFF" } else if small { type = "Small" } else if big { type = "Big" }
-                        if type != presenterType {
+                        if type != SCContext.presenterType {
                             print("Presenter Overlay set to \"\(type)\"!")
-                            isCameraReady = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + TimeInterval(poSafeDelay)) {
-                                self.isCameraReady = true
+                            SCContext.isCameraReady = false
+                            let delay = TimeInterval(poSafeDelay)
+                            SCContext.streamQueue.asyncAfter(deadline: .now() + delay) {
+                                guard SCContext.activeStream == streamID else { return }
+                                SCContext.isCameraReady = true
                             }
-                            presenterType = type
+                            SCContext.presenterType = type
                         }
                     }
                 }
-                if isPresenterON && !isCameraReady { break }
+                if SCContext.isPresenterON && !SCContext.isCameraReady { break }
                 if SCContext.firstFrame == nil { SCContext.firstFrame = SampleBuffer }
-                if !videoInput.append(SampleBuffer) { SCContext.handleWriterFailure(writer.error) }
+                if videoInput.append(SampleBuffer) {
+                    SCContext.lastVideoPTS = pts
+                    SCContext.updateLastPTS(end)
+                } else {
+                    SCContext.handleWriterFailure(writer.error)
+                }
             }
             break
         case .audio:
+            if !SCContext.consumeResume(SampleBuffer) { return }
+            let hasOffset = CMTimeCompare(SCContext.timeOffset, CMTime.zero) > 0
             var end = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
             let audioDur = CMSampleBufferGetDuration(SampleBuffer)
-            if audioDur.flags.contains(CMTimeFlags.valid) && audioDur.value > 0 { end = CMTimeAdd(end, audioDur) }
+            if audioDur.isNumeric && audioDur.value > 0 { end = CMTimeAdd(end, audioDur) }
             // lastPTS 记录的是扣除暂停偏移后的时间线
             if hasOffset { end = CMTimeSubtract(end, SCContext.timeOffset) }
             if SCContext.streamType == .systemaudio { // write directly to file if not video recording
-                hideMousePointer = true
                 if !SCContext.sessionStarted {
+                    let startPTS = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
                     // qma 模式下 vW 是麦克风写入器，以首个系统音频时间戳开始会话
                     if let writer = SCContext.vW {
-                        guard writer.status == .writing else { return }
-                        writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(SampleBuffer))
+                        guard writer.status == .writing, startPTS.isNumeric else { return }
+                        writer.startSession(atSourceTime: startPTS)
+                        SCContext.sessionStartTime = startPTS
                     }
                     SCContext.markSessionStarted()
                 }
@@ -1098,8 +1153,13 @@ extension AppDelegate {
                     guard let adjusted = SCContext.adjustTime(sample: SampleBuffer, by: SCContext.timeOffset) else { return }
                     SampleBuffer = adjusted
                 }
+                let audioPTS = CMSampleBufferGetPresentationTimeStamp(SampleBuffer)
+                guard audioPTS.isNumeric else { return }
+                if let start = SCContext.sessionStartTime, CMTimeCompare(audioPTS, start) < 0 { return }
+                if let prev = SCContext.lastAudioPTS, CMTimeCompare(audioPTS, prev) <= 0 { return }
                 if audioInput.isReadyForMoreMediaData {
                     if audioInput.append(SampleBuffer) {
+                        SCContext.lastAudioPTS = audioPTS
                         SCContext.updateLastPTS(end)
                     } else {
                         SCContext.handleWriterFailure(writer.error)
@@ -1221,9 +1281,21 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
 extension CMSampleBuffer {
     var asPCMBuffer: AVAudioPCMBuffer? {
         try? self.withAudioBufferList { audioBufferList, _ -> AVAudioPCMBuffer? in
-            guard let absd = self.formatDescription?.audioStreamBasicDescription else { return nil }
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: absd.mSampleRate, channels: absd.mChannelsPerFrame) else { return nil }
-            return AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: audioBufferList.unsafePointer)
+            guard var absd = self.formatDescription?.audioStreamBasicDescription,
+                  let format = AVAudioFormat(streamDescription: &absd) else { return nil }
+            let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(self))
+            guard frameCount > 0,
+                  let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else { return nil }
+            copy.frameLength = frameCount
+            let dstList = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+            guard audioBufferList.count == dstList.count else { return nil }
+            for i in 0..<audioBufferList.count {
+                guard let srcData = audioBufferList[i].mData, let dstData = dstList[i].mData else { return nil }
+                let byteCount = min(Int(audioBufferList[i].mDataByteSize), Int(dstList[i].mDataByteSize))
+                memcpy(dstData, srcData, byteCount)
+                dstList[i].mDataByteSize = UInt32(byteCount)
+            }
+            return copy
         }
     }
     

@@ -423,6 +423,7 @@ class AudioPlayerManager: ObservableObject {
     private var fileEncoder = "aac"
     private var packageURL: URL?
     private var seekTime: Double = 0
+    private let exportQueue = DispatchQueue(label: "com.33to9.TinyRecorder.qmaexport")
     /// Created on demand in showSavePanel(). Never create it in init(): this object is built by
     /// @StateObject during a SwiftUI view update, and NSSavePanel's init runs layout through its
     /// remote view bridge, which aborts in AttributeGraph on newer macOS (issue #6).
@@ -431,18 +432,29 @@ class AudioPlayerManager: ObservableObject {
     init() {
         setupAudioEngine()
     }
+
+    deinit {
+        timer?.invalidate()
+        engine.stop()
+    }
     
-    private func setupAudioEngine() {
+    private func setupAudioEngine(startEngine: Bool = true) {
         // 导出后会再次调用本方法，节点已挂载时不能重复 attach
         if playerNode1.engine == nil { engine.attach(playerNode1) }
         if playerNode2.engine == nil { engine.attach(playerNode2) }
         if mixerNode.engine == nil { engine.attach(mixerNode) }
         
-        let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: false)!
-        engine.connect(playerNode1, to: mixerNode, format: outputFormat)
-        engine.connect(playerNode2, to: mixerNode, format: outputFormat)
-        engine.connect(mixerNode, to: engine.mainMixerNode, format: outputFormat)
+        let mixerFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: false)!
+        // Connect each player node using its own file's processing format so microphones
+        // recorded at non-48 kHz rates (e.g. 44.1 kHz USB or 16 kHz Bluetooth) are resampled
+        // cleanly by AVAudioMixerNode instead of crashing or shifting pitch.
+        let format1 = audioFile1?.processingFormat ?? mixerFormat
+        let format2 = audioFile2?.processingFormat ?? mixerFormat
+        engine.connect(playerNode1, to: mixerNode, format: format1)
+        engine.connect(playerNode2, to: mixerNode, format: format2)
+        engine.connect(mixerNode, to: engine.mainMixerNode, format: mixerFormat)
         
+        guard startEngine else { return }
         do {
             try engine.start()
         } catch {
@@ -459,8 +471,12 @@ class AudioPlayerManager: ObservableObject {
             audioFile1 = try AVAudioFile(forReading: package.appendingPathComponent("sys.\(format)"))
             audioFile2 = try AVAudioFile(forReading: package.appendingPathComponent("mic.\(format)"))
             
-            audioLength = Double(audioFile1?.length ?? 0) / (audioFile1?.processingFormat.sampleRate ?? 48000.0)
+            let dur1 = Double(audioFile1?.length ?? 0) / (audioFile1?.processingFormat.sampleRate ?? 48000.0)
+            let dur2 = Double(audioFile2?.length ?? 0) / (audioFile2?.processingFormat.sampleRate ?? 48000.0)
+            audioLength = max(dur1, dur2)
             
+            engine.stop()
+            setupAudioEngine()
             updateSysVol()
             updateMicVol()
         } catch {
@@ -566,10 +582,13 @@ class AudioPlayerManager: ObservableObject {
     
     func reset() {
         stop()
-        playerNode1.reset()
-        playerNode2.reset()
-        audioFile1 = nil
-        audioFile2 = nil
+        exportQueue.sync {
+            playerNode1.reset()
+            playerNode2.reset()
+            engine.stop()
+            audioFile1 = nil
+            audioFile2 = nil
+        }
     }
     
     func export() {
@@ -581,87 +600,114 @@ class AudioPlayerManager: ObservableObject {
         }
     }
     
-    func saveFile(_ url: URL, saveAsMP3: Bool = false) {
-        var url = url
-        if url.pathExtension == "mp3" { url = url.deletingPathExtension() }
-        if url.pathExtension != self.fileFormat { url = url.appendingPathExtension(self.fileFormat) }
-        let lastComp = url.lastPathComponent
-        if self.exportMP3 { url = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent) }
+    func saveFile(_ url: URL, saveAsMP3: Bool = false, quiet: Bool = false, completion: ((URL?, Error?) -> Void)? = nil) {
+        let finalURL: URL
+        let renderURL: URL
+        if saveAsMP3 {
+            let base = url.pathExtension.lowercased() == "mp3" ? url.deletingPathExtension() : url
+            finalURL = base.appendingPathExtension("mp3")
+            renderURL = fd.temporaryDirectory.appendingPathComponent("tinyrecorder-qma-\(UUID().uuidString).\(self.fileFormat)")
+        } else {
+            finalURL = url.pathExtension.isEmpty ? url.appendingPathExtension(self.fileFormat) : url
+            renderURL = finalURL
+        }
+        let restoreRealtimeEngine = (completion == nil)
+        DispatchQueue.main.async { self.exporting = true }
         
-        Thread.detachNewThread {
-            DispatchQueue.main.async { self.exporting = true }
-            // 无论成功、失败还是提前返回，都要恢复 exporting 状态
-            defer { DispatchQueue.main.async { self.exporting = false } }
+        exportQueue.async {
             do {
                 guard let audioFile1 = self.audioFile1, let audioFile2 = self.audioFile2 else {
                     throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Audio files are not loaded."])
                 }
                 let audioSettings = SCContext.updateAudioSettings(format: self.fileEncoder)
-                let outputFormat = self.playerNode1.outputFormat(forBus: 0)
-                let outputFile = try AVAudioFile(forWriting: url, settings: audioSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
-                self.engine.stop()
-                try self.engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4096)
-                try self.engine.start()
-                
-                self.playerNode1.scheduleFile(audioFile1, at: nil, completionHandler: nil)
-                self.playerNode2.scheduleFile(audioFile2, at: nil, completionHandler: nil)
-                self.playerNode1.play()
-                self.playerNode2.play()
-                
-                let duration = audioFile1.length
-                guard let buffer = AVAudioPCMBuffer(pcmFormat: self.engine.manualRenderingFormat, frameCapacity: self.engine.manualRenderingMaximumFrameCount) else {
-                    throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create the render buffer."])
-                }
-                
-                while self.engine.manualRenderingSampleTime < duration {
-                    let framesToRender = min(UInt32(buffer.frameCapacity), UInt32(duration - self.engine.manualRenderingSampleTime))
-                    let status = try self.engine.renderOffline(framesToRender, to: buffer)
-                    if status == .success {
-                        try outputFile.write(from: buffer)
-                    } else {
-                        // 离线渲染无法继续：直接报错退出循环，避免死循环
-                        throw NSError(domain: "QmaExportError", code: status.rawValue, userInfo: [NSLocalizedDescriptionKey: "Offline rendering failed (status \(status.rawValue))."])
+                let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: false)!
+                let dur1 = Double(audioFile1.length) / audioFile1.processingFormat.sampleRate
+                let dur2 = Double(audioFile2.length) / audioFile2.processingFormat.sampleRate
+                let totalFrames = AVAudioFramePosition(ceil(max(dur1, dur2) * outputFormat.sampleRate))
+
+                // Inner scope ensures `outputFile` is deallocated and flushed to disk
+                // before optional MP3 conversion reads `renderURL`.
+                do {
+                    let outputFile = try AVAudioFile(forWriting: renderURL, settings: audioSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
+                    self.engine.stop()
+                    self.setupAudioEngine(startEngine: false)
+                    try self.engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4096)
+                    try self.engine.start()
+                    
+                    self.playerNode1.scheduleFile(audioFile1, at: nil, completionHandler: nil)
+                    self.playerNode2.scheduleFile(audioFile2, at: nil, completionHandler: nil)
+                    self.playerNode1.play()
+                    self.playerNode2.play()
+                    
+                    guard let buffer = AVAudioPCMBuffer(pcmFormat: self.engine.manualRenderingFormat, frameCapacity: self.engine.manualRenderingMaximumFrameCount) else {
+                        throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create the render buffer."])
                     }
-                }
-                
-                self.restoreEngineAfterExport()
-                
-                let title = "Recording Completed".local
-                var body = String(format: "File saved to: %@".local, url.path.removingPercentEncoding ?? url.path)
-                let id = "quickrecorder.completed.\(UUID().uuidString)"
-                
-                if saveAsMP3 {
-                    let oldURL = url
-                    let newURl = url.deletingLastPathComponent().appendingPathComponent(lastComp).deletingPathExtension().appendingPathExtension("mp3")
-                    body = String(format: "File saved to: %@".local, newURl.path.removingPercentEncoding ?? newURl.path)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                        Task {
-                            do {
-                                try await SCContext.m4a2mp3(inputUrl: oldURL, outputUrl: newURl)
-                                try? fd.removeItem(at: oldURL)
-                            } catch {
-                                SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
-                                return
-                            }
+                    
+                    while self.engine.manualRenderingSampleTime < totalFrames {
+                        let framesToRender = min(UInt32(buffer.frameCapacity), UInt32(totalFrames - self.engine.manualRenderingSampleTime))
+                        let status = try self.engine.renderOffline(framesToRender, to: buffer)
+                        if status == .success {
+                            try outputFile.write(from: buffer)
+                        } else {
+                            // 离线渲染无法继续：直接报错退出循环，避免死循环
+                            throw NSError(domain: "QmaExportError", code: status.rawValue, userInfo: [NSLocalizedDescriptionKey: "Offline rendering failed (status \(status.rawValue))."])
                         }
                     }
                 }
                 
-                SCContext.showNotification(title: title, body: body, id: id)
+                self.restoreEngineAfterExport(startRealtime: restoreRealtimeEngine)
+                
+                if saveAsMP3 {
+                    Task {
+                        defer {
+                            try? fd.removeItem(at: renderURL)
+                            DispatchQueue.main.async { self.exporting = false }
+                        }
+                        do {
+                            try await SCContext.m4a2mp3(inputUrl: renderURL, outputUrl: finalURL)
+                            if !quiet {
+                                SCContext.showNotification(
+                                    title: "Recording Completed".local,
+                                    body: String(format: "File saved to: %@".local, finalURL.path),
+                                    id: "quickrecorder.completed.\(UUID().uuidString)"
+                                )
+                            }
+                            DispatchQueue.main.async { completion?(finalURL, nil) }
+                        } catch {
+                            SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                            DispatchQueue.main.async { completion?(nil, error) }
+                        }
+                    }
+                } else {
+                    DispatchQueue.main.async { self.exporting = false }
+                    if !quiet {
+                        SCContext.showNotification(
+                            title: "Recording Completed".local,
+                            body: String(format: "File saved to: %@".local, finalURL.path),
+                            id: "quickrecorder.completed.\(UUID().uuidString)"
+                        )
+                    }
+                    DispatchQueue.main.async { completion?(finalURL, nil) }
+                }
             } catch {
-                self.restoreEngineAfterExport()
+                if saveAsMP3 { try? fd.removeItem(at: renderURL) }
+                self.restoreEngineAfterExport(startRealtime: restoreRealtimeEngine)
+                DispatchQueue.main.async { self.exporting = false }
                 SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                DispatchQueue.main.async { completion?(nil, error) }
             }
         }
     }
     
     /// 导出结束（成功或失败）后恢复为实时播放模式
-    private func restoreEngineAfterExport() {
+    private func restoreEngineAfterExport(startRealtime: Bool = true) {
         playerNode1.stop()
         playerNode2.stop()
         if engine.isInManualRenderingMode { engine.disableManualRenderingMode() }
         engine.stop()
-        setupAudioEngine()
+        if startRealtime {
+            setupAudioEngine(startEngine: true)
+        }
         DispatchQueue.main.async { self.isScheduled = false }
     }
     

@@ -397,3 +397,4 @@
 "Show Recording Controller" = "顯示錄製控制列";
 "Toggle Mobile Device Window" = "顯示/隱藏行動裝置視窗";
 "Unmute Microphone" = "取消麥克風靜音";
+"Unable to add the audio track to the recording." = "無法將音訊軌道加入錄製中。";

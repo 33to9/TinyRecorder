@@ -454,7 +454,7 @@ struct OutputView: View {
             }
             SGroupBox(label: "Save") {
                 SItem(label: "Output Folder") {
-                    Text(String(format: "Currently set to \"%@\"".local, saveDirectory!.lastPathComponent))
+                    Text(String(format: "Currently set to \"%@\"".local, (saveDirectory ?? SCContext.defaultSaveDirectory).lastPathComponent))
                         .font(.footnote)
                         .foregroundColor(Color.secondary)
                         .lineLimit(1)

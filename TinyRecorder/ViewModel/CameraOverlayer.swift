@@ -150,8 +150,8 @@ struct CameraPopoverView: View {
     var closePopover: () -> Void
     @State private var cameras = SCContext.getCameras()
     @State private var devices = SCContext.getiDevice()
-    @State private var hoverIndex = -1
-    @State private var hoverIndex2 = -1
+    @State private var hoveredCameraID: String?
+    @State private var hoveredDeviceID: String?
     @State private var disabled = false
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     var appDelegate = AppDelegate.shared
@@ -172,28 +172,28 @@ struct CameraPopoverView: View {
                         .padding(.vertical, 8).padding(.trailing, 10)
                 }.frame(maxWidth: .infinity)
             }
-            ForEach(cameras.indices, id: \.self) { index in
+            ForEach(cameras, id: \.uniqueID) { camera in
                 Button(action: {
                     closePopover()
-                    if SCContext.recordCam == cameras[index].localizedName {
+                    if SCContext.recordCam == camera.localizedName {
                         SCContext.recordCam = ""
                         appDelegate.closeCamera()
                         return
                     }
-                    SCContext.recordCam = cameras[index].localizedName
+                    SCContext.recordCam = camera.localizedName
                     appDelegate.closeCamera()
-                    appDelegate.recordingCamera(with: cameras[index])
+                    appDelegate.recordingCamera(with: camera)
                 }, label: {
                     HStack {
                         ZStack {
                             Circle().frame(width: 26)
-                                .foregroundStyle(SCContext.recordCam == cameras[index].localizedName ? .blue : .primary)
-                                .opacity(SCContext.recordCam == cameras[index].localizedName ? 1.0 : 0.2)
+                                .foregroundStyle(SCContext.recordCam == camera.localizedName ? .blue : .primary)
+                                .opacity(SCContext.recordCam == camera.localizedName ? 1.0 : 0.2)
                             Image(systemName: "video.fill")
-                                .foregroundStyle(SCContext.recordCam == cameras[index].localizedName ? .white : .primary)
+                                .foregroundStyle(SCContext.recordCam == camera.localizedName ? .white : .primary)
                                 .font(.system(size: 12))
                         }.padding(.leading, 9)
-                        Text(cameras[index].localizedName)
+                        Text(camera.localizedName)
                             .padding(.vertical, 8).padding(.trailing, 10)
                         Spacer()
                     }
@@ -201,40 +201,41 @@ struct CameraPopoverView: View {
                     .background(
                         RoundedRectangle(cornerRadius: 5)
                             .foregroundStyle(.primary)
-                            .opacity(hoverIndex == index ? 0.2 : 0.0)
+                            .opacity(hoveredCameraID == camera.uniqueID ? 0.2 : 0.0)
                     )
-                    .onHover{ hovering in
-                        if hoverIndex != index { hoverIndex = index }
-                        if !hovering { hoverIndex = -1 }
+                    .onHover { hovering in
+                        if hovering {
+                            hoveredCameraID = camera.uniqueID
+                        } else if hoveredCameraID == camera.uniqueID {
+                            hoveredCameraID = nil
+                        }
                     }
                 }).buttonStyle(.plain)
             }
             if SCContext.streamType != .window {
                 if !devices.isEmpty { Divider().padding(.vertical, 4) }
-                ForEach(devices.indices, id: \.self) { index in
+                ForEach(devices, id: \.uniqueID) { device in
                     Button(action: {
                         closePopover()
-                        if SCContext.recordDevice == devices[index].localizedName {
+                        if SCContext.recordDevice == device.localizedName {
                             SCContext.recordDevice = ""
                             AVOutputClass.shared.closePreview()
                             return
                         }
-                        SCContext.recordDevice = devices[index].localizedName
+                        SCContext.recordDevice = device.localizedName
                         AVOutputClass.shared.closePreview()
-                        DispatchQueue.global().async {
-                            AVOutputClass.shared.startRecording(with: devices[index], mute: true, didOutput: false)
-                        }
+                        AVOutputClass.shared.startRecording(with: device, mute: true, didOutput: false)
                     }, label: {
                         HStack {
                             ZStack {
                                 Circle().frame(width: 26)
-                                    .foregroundStyle(SCContext.recordDevice == devices[index].localizedName ? .blue : .primary)
-                                    .opacity(SCContext.recordDevice == devices[index].localizedName ? 1.0 : 0.2)
+                                    .foregroundStyle(SCContext.recordDevice == device.localizedName ? .blue : .primary)
+                                    .opacity(SCContext.recordDevice == device.localizedName ? 1.0 : 0.2)
                                 Image(systemName:"apple.logo")
-                                    .foregroundStyle(SCContext.recordDevice == devices[index].localizedName ? .white : .primary)
+                                    .foregroundStyle(SCContext.recordDevice == device.localizedName ? .white : .primary)
                                     .font(.system(size: 12))
                             }.padding(.leading, 9)
-                            Text(devices[index].localizedName)
+                            Text(device.localizedName)
                                 .padding(.vertical, 8).padding(.trailing, 10)
                             Spacer()
                         }
@@ -242,11 +243,14 @@ struct CameraPopoverView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 5)
                                 .foregroundStyle(.primary)
-                                .opacity(hoverIndex2 == index ? 0.2 : 0.0)
+                                .opacity(hoveredDeviceID == device.uniqueID ? 0.2 : 0.0)
                         )
-                        .onHover{ hovering in
-                            if hoverIndex2 != index { hoverIndex2 = index }
-                            if !hovering { hoverIndex2 = -1 }
+                        .onHover { hovering in
+                            if hovering {
+                                hoveredDeviceID = device.uniqueID
+                            } else if hoveredDeviceID == device.uniqueID {
+                                hoveredDeviceID = nil
+                            }
                         }
                     }).buttonStyle(.plain)
                 }
@@ -255,9 +259,11 @@ struct CameraPopoverView: View {
         // iPhones/iPads appear a moment after the first device list is opened (see
         // SCContext.allowScreenCaptureDevices), and can be plugged in or removed meanwhile
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            cameras = SCContext.getCameras()
             devices = SCContext.getiDevice()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            cameras = SCContext.getCameras()
             devices = SCContext.getiDevice()
         }
     }

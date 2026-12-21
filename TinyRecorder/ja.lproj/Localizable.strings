@@ -370,3 +370,4 @@
 "Show Recording Controller" = "録画コントローラを表示";
 "Toggle Mobile Device Window" = "モバイルデバイスウィンドウを表示／非表示";
 "Unmute Microphone" = "マイクのミュートを解除";
+"Unable to add the audio track to the recording." = "録画に音声トラックを追加できません。";

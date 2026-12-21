@@ -35,7 +35,15 @@ class SCContext {
     static var activeStream: ObjectIdentifier?
     static var isSkipFrame = false
     static var lastPTS: CMTime?
+    static var sessionStartTime: CMTime?
+    static var lastVideoPTS: CMTime?
+    static var lastAudioPTS: CMTime?
+    static var lastMicPTS: CMTime?
     static var timeOffset = CMTime.zero
+    /// Presenter Overlay state (read/written exclusively on `streamQueue`).
+    static var isPresenterON = false
+    static var isCameraReady = false
+    static var presenterType = "OFF"
     /// 串行队列：SCStream 回调与麦克风写入都在这里执行，避免与停止流程/彼此之间产生竞争
     static let streamQueue = DispatchQueue(label: "com.33to9.TinyRecorder.stream")
     // 以下录制状态只在 streamQueue 上读写（主线程通过 streamQueue.sync 修改）
@@ -188,10 +196,17 @@ class SCContext {
     /// Callbacks waiting for a recording's file, by recording ID
     /// (AppleScript "stop recording with waiting until saved"). Main thread only.
     private static var saveWaiters: [String: [(_ file: URL?, _ error: String?) -> Void]] = [:]
+    /// Recently completed outcomes so a waiter arriving just after `savingFinished` resolves immediately.
+    private static var recentSaveResults: [String: (file: URL?, error: String?)] = [:]
+    private static var recentSaveOrder: [String] = []
 
     /// Calls `done` once the recording with this ID is saved (with its file) or has failed
     /// (with an error message). Call on the main thread, before stopping the recording.
     static func whenSaved(recordingID: String, _ done: @escaping (_ file: URL?, _ error: String?) -> Void) {
+        if let cached = recentSaveResults[recordingID] {
+            DispatchQueue.main.async { done(cached.file, cached.error) }
+            return
+        }
         // Two scripts may stop the same recording; both get the answer.
         saveWaiters[recordingID, default: []].append(done)
     }
@@ -200,6 +215,12 @@ class SCContext {
     static func savingFinished(recordingID: String?, file: URL?, error: String?) {
         guard let id = recordingID else { return }
         DispatchQueue.main.async {
+            recentSaveResults[id] = (file, error)
+            recentSaveOrder.append(id)
+            if recentSaveOrder.count > 16 {
+                let evicted = recentSaveOrder.removeFirst()
+                recentSaveResults.removeValue(forKey: evicted)
+            }
             for done in saveWaiters.removeValue(forKey: id) ?? [] { done(file, error) }
         }
     }
@@ -285,6 +306,14 @@ class SCContext {
         return nil
     }
     
+    static var defaultSaveDirectory: String {
+        (NSSearchPathForDirectoriesInDomains(.desktopDirectory, .userDomainMask, true) as [String]).first ?? NSHomeDirectory()
+    }
+
+    static var resolvedSaveDirectory: String {
+        ud.string(forKey: "saveDirectory") ?? defaultSaveDirectory
+    }
+
     static func getFilePath(capture: Bool = false) -> String {
         if !capture, let base = recOutputBase {
             recOutputBase = nil
@@ -292,13 +321,15 @@ class SCContext {
         }
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
-        return ud.string(forKey: "saveDirectory")! + (capture ? "/Capturing at ".local : "/Recording at ".local) + dateFormatter.string(from: Date())
+        return resolvedSaveDirectory + (capture ? "/Capturing at ".local : "/Recording at ".local) + dateFormatter.string(from: Date())
     }
     
-    static func updateAudioSettings(format: String = ud.string(forKey: "audioFormat") ?? "", rate: Int = 48000) -> [String : Any] {
-        var audioSettings: [String : Any] = [AVSampleRateKey : rate, AVNumberOfChannelsKey : 2] // reset audioSettings
+    static func updateAudioSettings(format: String = ud.string(forKey: "audioFormat") ?? "", rate: Int = 48000, forVideo: Bool = false) -> [String : Any] {
+        var effectiveRate = rate
+        var audioSettings: [String : Any] = [AVSampleRateKey : effectiveRate, AVNumberOfChannelsKey : 2] // reset audioSettings
         var bitRate = ud.integer(forKey: "audioQuality") * 1000
-        if rate < 44100 { bitRate = min(64000, bitRate / 2) }
+        if effectiveRate < 44100 { bitRate = min(64000, bitRate / 2) }
+        let isMP4Video = forVideo && ud.string(forKey: "videoFormat") == VideoFormat.mp4.rawValue
         switch format {
         case AudioFormat.mp3.rawValue: fallthrough
         case AudioFormat.aac.rawValue:
@@ -308,10 +339,27 @@ class SCContext {
             audioSettings[AVFormatIDKey] = kAudioFormatAppleLossless
             audioSettings[AVEncoderBitDepthHintKey] = 16
         case AudioFormat.flac.rawValue:
-            audioSettings[AVFormatIDKey] = kAudioFormatFLAC
+            if isMP4Video {
+                // AVAssetWriter's MP4 container does not accept FLAC; fall back to AAC instead of crashing.
+                audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
+                audioSettings[AVEncoderBitRateKey] = bitRate
+            } else {
+                audioSettings[AVFormatIDKey] = kAudioFormatFLAC
+            }
         case AudioFormat.opus.rawValue:
-            audioSettings[AVFormatIDKey] = ud.string(forKey: "videoFormat") != VideoFormat.mp4.rawValue ? kAudioFormatOpus : kAudioFormatMPEG4AAC
-            audioSettings[AVEncoderBitRateKey] =  bitRate
+            if isMP4Video {
+                audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
+                audioSettings[AVEncoderBitRateKey] = bitRate
+            } else {
+                // Opus only supports 8/12/16/24/48 kHz; snap unsupported rates (e.g. 44.1 kHz) to 48 kHz.
+                let supportedOpusRates = [8000, 12000, 16000, 24000, 48000]
+                if !supportedOpusRates.contains(effectiveRate) {
+                    effectiveRate = 48000
+                    audioSettings[AVSampleRateKey] = effectiveRate
+                }
+                audioSettings[AVFormatIDKey] = kAudioFormatOpus
+                audioSettings[AVEncoderBitRateKey] = bitRate
+            }
         default:
             assertionFailure("unknown audio format while setting audio settings: ".local + (ud.string(forKey: "audioFormat") ?? "[no defaults]".local))
         }
@@ -469,9 +517,17 @@ class SCContext {
             isMicMuted = false
             activeStream = nil
             lastPTS = nil
+            sessionStartTime = nil
+            lastVideoPTS = nil
+            lastAudioPTS = nil
+            lastMicPTS = nil
             timeOffset = CMTime.zero
+            isPresenterON = false
+            isCameraReady = false
+            presenterType = "OFF"
             firstFrame = nil
         }
+        discardRequested = false
         vW = nil
         vwInput = nil
         awInput = nil
@@ -516,15 +572,20 @@ class SCContext {
             guard let adjusted = adjustTime(sample: sample, by: timeOffset) else { return }
             buffer = adjusted
         }
+        let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
+        guard pts.isNumeric else { return }
+        if let start = sessionStartTime, CMTimeCompare(pts, start) < 0 { return }
+        if let prev = lastMicPTS, CMTimeCompare(pts, prev) <= 0 { return }
         if isMicMuted {
             guard let silent = makeSilentSampleBuffer(matching: buffer) else { return }
             buffer = silent
         }
         if input.isReadyForMoreMediaData {
             if input.append(buffer) {
-                var end = CMSampleBufferGetPresentationTimeStamp(buffer)
+                lastMicPTS = pts
+                var end = pts
                 let dur = CMSampleBufferGetDuration(buffer)
-                if dur.value > 0 { end = CMTimeAdd(end, dur) }
+                if dur.isNumeric && dur.value > 0 { end = CMTimeAdd(end, dur) }
                 updateLastPTS(end)
             } else {
                 handleWriterFailure(writer.error)
@@ -537,14 +598,13 @@ class SCContext {
     /// 须在 streamQueue 上调用。
     static func consumeResume(_ sample: CMSampleBuffer) -> Bool {
         guard isResume else { return true }
+        let rawPTS = CMSampleBufferGetPresentationTimeStamp(sample)
+        guard rawPTS.isNumeric else { return false }
         isResume = false
-        guard let last = lastPTS else { return false }
-        if last.flags.contains(CMTimeFlags.valid) {
-            let pts = CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(sample), timeOffset)
-            let off = CMTimeSubtract(pts, last)
-            if CMTimeCompare(off, CMTime.zero) > 0 { timeOffset = CMTimeAdd(timeOffset, off) }
-        }
-        lastPTS?.flags = []
+        guard let last = lastPTS, last.isNumeric else { return false }
+        let pts = CMTimeSubtract(rawPTS, timeOffset)
+        let off = CMTimeSubtract(pts, last)
+        if CMTimeCompare(off, CMTime.zero) > 0 { timeOffset = CMTimeAdd(timeOffset, off) }
         return true
     }
     
@@ -683,19 +743,31 @@ class SCContext {
         }
     }
     
-    private static func mixFinished() {
-        pendingMixes = max(0, pendingMixes - 1)
-        if pendingMixes == 0, let done = onMixesFinished {
-            onMixesFinished = nil
-            done()
+    static func beginFinalization() {
+        let work: () -> Void = {
+            pendingMixes += 1
         }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    static func endFinalization() {
+        let work: () -> Void = {
+            pendingMixes = max(0, pendingMixes - 1)
+            if pendingMixes == 0, let done = onMixesFinished {
+                onMixesFinished = nil
+                done()
+            }
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
     /// A quit or crash while mixing leaves the temporary "X.mp4.mp4.mp4" (video with separate
     /// microphone and system audio tracks) in the save folder. Gives it its real name at launch.
     static func recoverLeftoverMixFiles() {
-        guard let dir = ud.string(forKey: "saveDirectory"),
-              let names = try? fd.contentsOfDirectory(atPath: dir) else { return }
+        // Never touch mix temp files while another TinyRecorder instance is running.
+        guard AppDelegate.otherRunningInstances().isEmpty else { return }
+        let dir = resolvedSaveDirectory
+        guard let names = try? fd.contentsOfDirectory(atPath: dir) else { return }
         for name in names {
             guard let ext = ["mp4", "mov"].first(where: { name.hasSuffix(".\($0).\($0).\($0)") }) else { continue }
             let url = URL(fileURLWithPath: dir).appendingPathComponent(name)
@@ -710,8 +782,7 @@ class SCContext {
     /// Stops the recording and moves what was recorded to the Trash instead of saving it (#64)
     static func discardRecording() {
         guard streamType != nil, streamType != .idevice else { return }
-        discardRequested = true
-        stopRecording()
+        stopRecording(reason: "discard", discard: true)
     }
 
     /// Called once a recording file is saved: reports it and optionally copies it to the
@@ -738,7 +809,7 @@ class SCContext {
 
     /// `reason` and `error` only go to the statistics (Recording.finished's stopReason, see
     /// Analytics.recordingFinished).
-    static func stopRecording(reason: String = "user", error stopError: Error? = nil) {
+    static func stopRecording(reason: String = "user", error stopError: Error? = nil, discard: Bool = false) {
         guard streamType != nil else { return }
         // 防重入；并在串行队列上置位，保证此后的回调都不会再写入
         let firstCall: Bool = streamQueue.sync { () -> Bool in
@@ -747,6 +818,8 @@ class SCContext {
             return true
         }
         guard firstCall else { return }
+        let shouldDiscard = discard || discardRequested
+        discardRequested = false
         
         DiskSpace.stopMonitoring()
         SleepPreventer.shared.allowSleep()
@@ -775,17 +848,16 @@ class SCContext {
             if reason == "system" || reason == "writeError" {
                 Analytics.startFailed(step: reason == "writeError" ? "encoding" : "capture", type: currentType, error: stopError)
             } else {
-                Analytics.recordingCancelled(step: "starting", reason: discardRequested ? "discard" : reason)
+                Analytics.recordingCancelled(step: "starting", reason: shouldDiscard ? "discard" : reason)
             }
         }
         // A script asked for no preview, trimmer or "completed" notification for this recording.
         let quiet = recQuiet
         recQuiet = false
-        if discardRequested {
+        if shouldDiscard {
             Analytics.recordingDiscarded(currentType)
             savingFinished(recordingID: recordingID, file: nil, error: "The recording was discarded.")
             Analytics.recordingID = nil
-            discardRequested = false
             if let writer = vW, writer.status == .writing { writer.cancelWriting() }
             audioFile = nil
             audioFile2 = nil
@@ -799,16 +871,31 @@ class SCContext {
             controlPanel.close()
             if isCameraRunning() {
                 if camWindow.isVisible { camWindow.close() }
+                if deviceWindow.isVisible { deviceWindow.close() }
+                if let preview = previewSession { preview.stopRunning() }
                 if let capture = captureSession { capture.stopRunning() }
             }
-            streamQueue.sync { isPaused = false; isResume = false; isMicMuted = false; lastPTS = nil }
+            streamQueue.sync {
+                isPaused = false
+                isResume = false
+                isMicMuted = false
+                activeStream = nil
+                lastPTS = nil
+                sessionStartTime = nil
+                lastVideoPTS = nil
+                lastAudioPTS = nil
+                lastMicPTS = nil
+                isPresenterON = false
+                isCameraReady = false
+                presenterType = "OFF"
+            }
             PopoverState.shared.isPaused = false
             PopoverState.shared.isMicMuted = false
             hideMousePointer = false
+            hideScreenMagnifier = false
             window = nil
             screen = nil
             startTime = nil
-            AppDelegate.shared.presenterType = "OFF"
             streamType = nil
             firstFrame = nil
             updateStatusBar()
@@ -825,7 +912,7 @@ class SCContext {
         if currentType != .systemaudio {
             if let writer = vW {
                 let previewImage: NSImage? = remuxVideo ? firstFrame?.nsImage : nil
-                if remuxVideo { pendingMixes += 1 }
+                if remuxVideo { beginFinalization() }
                 let dispatchGroup = DispatchGroup()
                 dispatchGroup.enter()
                 finishWriter(writer) { ok in
@@ -833,7 +920,7 @@ class SCContext {
                     if !ok {
                         print("Video writing failed with status: \(writer.status.rawValue), error: \(String(describing: writer.error))")
                         reportSaveFailure(writer.error, type: currentType, recordingID: recordingID)
-                        if remuxVideo { DispatchQueue.main.async { mixFinished() } }
+                        if remuxVideo { endFinalization() }
                     } else if remuxVideo {
                         if !hasSpaceToMix(videoPath: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
@@ -842,7 +929,7 @@ class SCContext {
                             let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, finalURL.path)
                             showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                             DispatchQueue.main.async {
-                                mixFinished()
+                                endFinalization()
                                 if quiet {
                                     // A script asked for no preview or trimmer.
                                 } else if ud.bool(forKey: "trimAfterRecord") {
@@ -872,7 +959,7 @@ class SCContext {
                                     showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                                 }
                                 DispatchQueue.main.async {
-                                    mixFinished()
+                                    endFinalization()
                                     if quiet {
                                         // A script asked for no preview or trimmer.
                                     } else if ud.bool(forKey: "trimAfterRecord") {
@@ -909,25 +996,32 @@ class SCContext {
             let path1: String = filePath1 ?? path
             if recMic {
                 if let writer = vW {
+                    beginFinalization()
                     finishWriter(writer) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
-                            finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet)
+                            finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet) {
+                                endFinalization()
+                            }
                         }
                     }
                 } else {
                     finalizeQmaRecording(path: path, micSaved: false, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet)
                 }
             } else if recAudioFormat == AudioFormat.mp3.rawValue {
+                beginFinalization()
                 Task {
-                    let outPutUrl = (String(path.dropLast(4)) + ".mp3").url
+                    defer {
+                        try? fd.removeItem(atPath: path1)
+                        endFinalization()
+                    }
+                    let outPutUrl = path.hasSuffix(".mp3") ? path.url : (String(path.dropLast(4)) + ".mp3").url
                     do {
                         try await m4a2mp3(inputUrl: path1.url, outputUrl: outPutUrl)
-                        try? fd.removeItem(atPath: path1)
                         recordingSaved(outPutUrl, type: currentType, recordingID: recordingID)
                         if !quiet && !ud.bool(forKey: "showPreview") {
                             let title = "Recording Completed".local
-                            let body = String(format: "File saved to: %@".local, outPutUrl.path.removingPercentEncoding ?? outPutUrl.path)
+                            let body = String(format: "File saved to: %@".local, outPutUrl.path)
                             let id = "quickrecorder.completed.\(UUID().uuidString)"
                             showNotification(title: title, body: body, id: id)
                         } else if !quiet {
@@ -956,15 +1050,23 @@ class SCContext {
             isPaused = false
             isResume = false
             isMicMuted = false
+            activeStream = nil
             lastPTS = nil
+            sessionStartTime = nil
+            lastVideoPTS = nil
+            lastAudioPTS = nil
+            lastMicPTS = nil
+            isPresenterON = false
+            isCameraReady = false
+            presenterType = "OFF"
         }
         PopoverState.shared.isPaused = false
         PopoverState.shared.isMicMuted = false
         hideMousePointer = false
+        hideScreenMagnifier = false
         window = nil
         screen = nil
         startTime = nil
-        AppDelegate.shared.presenterType = "OFF"
         updateStatusBar()
         
         if currentType != .systemaudio && !remuxVideo && videoSaved {
@@ -985,7 +1087,7 @@ class SCContext {
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
-    private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool) {
+    private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, onComplete: (() -> Void)? = nil) {
         guard micSaved else {
             Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: error,
                                       reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
@@ -993,12 +1095,11 @@ class SCContext {
             savingFinished(recordingID: recordingID, file: nil, error: err)
             let body = String(format: "File saved to: %@".local, path) + "\n" + err
             showNotification(title: "Failed to save file".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+            onComplete?()
             return
         }
         // The .qma package (system audio + microphone) is saved; mixing it into one file
         // below is an export of that package
-        Analytics.recordingSaved(.systemaudio, id: recordingID)
-        savingFinished(recordingID: recordingID, file: path.url, error: nil)
         if remux {
             let fileURL = path.url
             do {
@@ -1009,13 +1110,41 @@ class SCContext {
                 audioPlayerManager.micVol = document.info.micVol
                 let exportMP3 = document.info.exportMP3
                 let format = exportMP3 ? "mp3" : document.info.format
-                let saveURL = fileURL.deletingPathExtension().appendingPathExtension(format)
-                audioPlayerManager.saveFile(saveURL, saveAsMP3: exportMP3)
+                // Avoid silently overwriting a pre-existing sibling file when mixing from .qma
+                var saveURL = fileURL.deletingPathExtension().appendingPathExtension(format)
+                if fd.fileExists(atPath: saveURL.path) {
+                    let base = fileURL.deletingPathExtension().lastPathComponent
+                    var n = 2
+                    repeat {
+                        saveURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(base) (\(n)).\(format)")
+                        n += 1
+                    } while fd.fileExists(atPath: saveURL.path)
+                }
+                audioPlayerManager.saveFile(saveURL, saveAsMP3: exportMP3, quiet: quiet) { exportedURL, exportError in
+                    if let exportedURL {
+                        Analytics.recordingSaved(.systemaudio, id: recordingID)
+                        savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
+                        copyRecordingToClipboard(exportedURL)
+                    } else {
+                        // Fall back to keeping the .qma package if mixing failed
+                        Analytics.recordingSaved(.systemaudio, id: recordingID)
+                        savingFinished(recordingID: recordingID, file: fileURL, error: nil)
+                        if let exportError {
+                            print("Failed to mix .qma audio tracks: \(exportError.localizedDescription)")
+                        }
+                    }
+                    onComplete?()
+                }
             } catch {
+                Analytics.recordingSaved(.systemaudio, id: recordingID)
+                savingFinished(recordingID: recordingID, file: path.url, error: nil)
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                onComplete?()
             }
         } else {
+            Analytics.recordingSaved(.systemaudio, id: recordingID)
+            savingFinished(recordingID: recordingID, file: path.url, error: nil)
             copyRecordingToClipboard(path.url)
             if !quiet && !ud.bool(forKey: "showPreview") {
                 let title = "Recording Completed".local
@@ -1025,6 +1154,7 @@ class SCContext {
             } else if !quiet {
                 showPreview(path: path, image: NSImage(named: "qmaIcon"))
             }
+            onComplete?()
         }
     }
     

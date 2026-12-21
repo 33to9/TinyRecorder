@@ -518,6 +518,9 @@ extension AppDelegate {
             if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
             pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
+                // Release the NSHostingView on close so SwiftUI reliably fires .onDisappear
+                // and tears down thumbnail capture streams even with isReleasedWhenClosed = false.
+                DispatchQueue.main.async { window.contentView = nil }
             }
         }
     }

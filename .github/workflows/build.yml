@@ -8,10 +8,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.ref_type == 'tag' && 'release' || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
+    permissions:
+      contents: write
     # Build on ONE fixed runner: a matrix would upload two different builds under the
     # same asset names, and whichever finished last would silently become the release.
     # Intel image: the arm64 macos-15 pool kept dropping jobs ("not acquired by Runner ...
@@ -46,6 +52,10 @@ jobs:
           # New scheme: major*10000 + minor*100 + patch  (1.7.15 -> 10715, 1.8.0 -> 10800)
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             TAGV="${GITHUB_REF_NAME#v}"
+            if ! [[ "$TAGV" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "❌ Tag $GITHUB_REF_NAME must match vX.Y.Z (e.g. v1.8.38)"
+              exit 1
+            fi
             IFS=. read -r MA MI PA <<< "$TAGV"
             BUILDNUM=$(( 10#${MA:-0} * 10000 + 10#${MI:-0} * 100 + 10#${PA:-0} ))
             echo "TAGV=$TAGV" >> "$GITHUB_ENV"
@@ -119,17 +129,29 @@ jobs:
             fi
             [ -z "$SIGN_ID" ] && { echo "❌ MACOS_CERT_P12 set but no signing identity found"; exit 1; }
             echo "Signing with fixed certificate $SIGN_ID"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "❌ MACOS_CERT_P12 is required for tag releases (ad-hoc signing would reset users' TCC permissions)"
+            exit 1
           else
             echo "⚠️ MACOS_CERT_P12 not set — falling back to ad-hoc signing (permissions reset on every update)"
           fi
           # The command-line tool (Homebrew links it into the PATH) must stay executable.
           chmod +x "$APP_PATH/Contents/Resources/tinyrecorder"
-          # Nested code (Sparkle framework, XPC services) first, then the app with its entitlements.
-          # Previously the entitlements were dropped by the final re-sign.
-          codesign --force --deep --sign "$SIGN_ID" "$APP_PATH"
-          codesign --force --sign "$SIGN_ID" \
+          # Sign nested Sparkle components inside-out with Hardened Runtime (never --deep),
+          # preserving any embedded helper entitlements, then sign the app with its entitlements.
+          SPARKLE="$APP_PATH/Contents/Frameworks/Sparkle.framework"
+          if [ -d "$SPARKLE" ]; then
+            for xpc in "$SPARKLE"/Versions/*/XPCServices/*.xpc; do
+              [ -e "$xpc" ] && codesign --force --options runtime --preserve-metadata=entitlements --sign "$SIGN_ID" "$xpc"
+            done
+            for helper in "$SPARKLE"/Versions/*/Updater.app "$SPARKLE"/Versions/*/Autoupdate; do
+              [ -e "$helper" ] && codesign --force --options runtime --preserve-metadata=entitlements --sign "$SIGN_ID" "$helper"
+            done
+            codesign --force --options runtime --sign "$SIGN_ID" "$SPARKLE"
+          fi
+          codesign --force --options runtime --sign "$SIGN_ID" \
             --entitlements TinyRecorder/TinyRecorder.entitlements "$APP_PATH"
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH" || echo "⚠️ verify reported issues (expected for self-signed trust)"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign -d --entitlements - "$APP_PATH"
           codesign -d -r- "$APP_PATH"
 
@@ -217,6 +239,8 @@ jobs:
     # and commit an updated appcast.xml back to main.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -289,6 +313,8 @@ jobs:
     # so releases never fail because of the tap.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -303,7 +329,7 @@ jobs:
           if [ -z "$GH_TOKEN" ]; then echo "::warning title=Homebrew cask not updated::HOMEBREW_TAP_TOKEN is not set, so 33to9/homebrew-tap still points at the previous version. Add the secret or update Casks/tinyrecorder.rb by hand."; exit 0; fi
           TAG="${GITHUB_REF_NAME#v}"
           DMG="TinyRecorder_v${TAG}.dmg"
-          curl -fsSL -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
+          curl -fsSL --retry 5 --retry-delay 5 -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
           SHA=$(sha256sum "$DMG" | cut -d' ' -f1)
           sed -e "s/^  version \".*\"/  version \"${TAG}\"/" \
               -e "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" \

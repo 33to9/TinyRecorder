@@ -54,15 +54,17 @@ extension AppDelegate {
 
 class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let shared = AVOutputClass()
+    private let sessionQueue = DispatchQueue(label: "com.33to9.TinyRecorder.avoutput")
     var output: AVCaptureMovieFileOutput!
     var dataOutput: AVCaptureVideoDataOutput!
     /// The recording ID of each recording file (statistics). Its start and its result arrive
     /// in the fileOutput callbacks, possibly after the next recording started.
     private var fileIDs = [URL: String]()
     private let fileIDsLock = NSLock()
-    /// The iPhone/iPad recording in progress.
+    /// The iPhone/iPad recording in progress (accessed on sessionQueue).
     private var currentRecordingID: String?
-    //var captureSession: AVCaptureSession!
+    /// Tracks whether `SCContext.beginFinalization()` was called for an active recording stop.
+    private var hasPendingFinalization = false
 
     private func setRecordingID(_ id: String, for url: URL) {
         fileIDsLock.lock(); defer { fileIDsLock.unlock() }
@@ -82,118 +84,146 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     }
     
     public func startRecording(with device: AVCaptureDevice, mute: Bool = false, preset: AVCaptureSession.Preset = .high, didOutput: Bool = true) {
-        // didOutput: an iPhone/iPad recording; otherwise only a camera preview
-        let attemptID = didOutput ? Analytics.beginStart(.idevice) : nil
-        // 先停掉上一个会话（例如录制中把摄像头画中画从 FaceTime 摄像头换成 iPhone），
-        // 否则旧会话失去引用后仍在运行，摄像头指示灯会一直亮到退出 App
-        if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
-        if let old = SCContext.previewSession, old.isRunning { old.stopRunning() }
-        output = AVCaptureMovieFileOutput()
-        dataOutput = AVCaptureVideoDataOutput()
-        dataOutput.setSampleBufferDelegate(self, queue: .global())
-        SCContext.captureSession = AVCaptureSession()
-        SCContext.previewSession = AVCaptureSession()
-        SCContext.captureSession.sessionPreset = preset
-        SCContext.previewSession.sessionPreset = preset
-        
-        guard let input = try? AVCaptureDeviceInput(device: device),
-              let preview = try? AVCaptureDeviceInput(device: device),
-              SCContext.captureSession.canAddInput(input),
-              SCContext.previewSession.canAddInput(preview),
-              SCContext.captureSession.canAddOutput(output),
-              SCContext.previewSession.canAddOutput(dataOutput) else {
-            print("Failed to set up camera or device")
-            SCContext.requestCameraPermission()
-            if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
-            return
-        }
-        
-        SCContext.captureSession.addInput(input)
-        SCContext.captureSession.addOutput(output)
-        SCContext.previewSession.addInput(preview)
-        SCContext.previewSession.addOutput(dataOutput)
-        
-        if mute {
-            if let audioConnection = output.connection(with: .audio) {
-                SCContext.captureSession.removeConnection(audioConnection)
-                /*DispatchQueue.main.async {
-                    let alert = createAlert(title: "No Audio Connection",
-                                                               message: "Unable to get audio stream on this device, only screen content will be recorded!",
-                                                               button1: "OK")
-                    alert.runModal()
-                }*/
-            }
-        }
-        
-        if didOutput {
-            // AVCaptureMovieFileOutput raises an Objective-C exception (crash) for a codec it
-            // can't use; without a hardware HEVC encoder fall back to H.264. (The output's
-            // availableVideoCodecTypes is iOS-only, so check the encoder via VideoToolbox.)
-            let wantsH265 = ud.string(forKey: "encoder") == Encoder.h265.rawValue
-            let codec: AVVideoCodecType = wantsH265 && hevcHardwareEncoderAvailable ? .hevc : .h264
-            let videoSettings: [String: Any] = [ AVVideoCodecKey: codec ]
-            guard let connection = output.connection(with: .video) else {
-                if let attemptID { Analytics.startFailed(step: "output", type: .idevice, reason: "noVideoConnection", id: attemptID) }
+        sessionQueue.async {
+            if didOutput && (SCContext.streamType != nil || self.currentRecordingID != nil) {
                 return
             }
-            output.setOutputSettings(videoSettings, for: connection)
-            let fileEnding = ud.string(forKey: "videoFormat") ?? ""
-            SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
-            SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding)"
-            if let attemptID { setRecordingID(attemptID, for: SCContext.filePath.url) }
-            currentRecordingID = attemptID
-            SCContext.captureSession.startRunning()
-            output.startRecording(to: SCContext.filePath.url, recordingDelegate: self)
-            SCContext.streamType = StreamType.idevice
-            SCContext.startTime = Date.now
-            // Recording.started is sent once the file output reports that it started
-        }
-        
-        SCContext.previewSession.startRunning()
-        DispatchQueue.main.async {
-            closeAllWindow(except: "Area Overlayer".local)
-            updateStatusBar()
-            AppDelegate.shared.startDeviceOverlayer(size: NSSize(width: 300, height: 500))
+            // didOutput: an iPhone/iPad recording; otherwise only a camera preview
+            let attemptID = didOutput ? Analytics.beginStart(.idevice) : nil
+            // 先停掉上一个会话（例如录制中把摄像头画中画从 FaceTime 摄像头换成 iPhone），
+            // 否则旧会话失去引用后仍在运行，摄像头指示灯会一直亮到退出 App
+            if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
+            if let old = SCContext.previewSession, old.isRunning { old.stopRunning() }
+            self.output = AVCaptureMovieFileOutput()
+            self.dataOutput = AVCaptureVideoDataOutput()
+            self.dataOutput.setSampleBufferDelegate(self, queue: .global())
+            SCContext.captureSession = AVCaptureSession()
+            SCContext.previewSession = AVCaptureSession()
+            SCContext.captureSession.sessionPreset = preset
+            SCContext.previewSession.sessionPreset = preset
+            
+            guard let input = try? AVCaptureDeviceInput(device: device),
+                  let preview = try? AVCaptureDeviceInput(device: device),
+                  SCContext.captureSession.canAddInput(input),
+                  SCContext.previewSession.canAddInput(preview),
+                  SCContext.captureSession.canAddOutput(self.output),
+                  SCContext.previewSession.canAddOutput(self.dataOutput) else {
+                print("Failed to set up camera or device")
+                SCContext.requestCameraPermission()
+                if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
+                return
+            }
+            
+            SCContext.captureSession.addInput(input)
+            SCContext.captureSession.addOutput(self.output)
+            SCContext.previewSession.addInput(preview)
+            SCContext.previewSession.addOutput(self.dataOutput)
+            
+            if mute {
+                if let audioConnection = self.output.connection(with: .audio) {
+                    SCContext.captureSession.removeConnection(audioConnection)
+                }
+            }
+            
+            if didOutput {
+                // AVCaptureMovieFileOutput raises an Objective-C exception (crash) for a codec it
+                // can't use; without a hardware HEVC encoder fall back to H.264. (The output's
+                // availableVideoCodecTypes is iOS-only, so check the encoder via VideoToolbox.)
+                let wantsH265 = ud.string(forKey: "encoder") == Encoder.h265.rawValue
+                let codec: AVVideoCodecType = wantsH265 && hevcHardwareEncoderAvailable ? .hevc : .h264
+                let videoSettings: [String: Any] = [ AVVideoCodecKey: codec ]
+                guard let connection = self.output.connection(with: .video) else {
+                    if let attemptID { Analytics.startFailed(step: "output", type: .idevice, reason: "noVideoConnection", id: attemptID) }
+                    return
+                }
+                self.output.setOutputSettings(videoSettings, for: connection)
+                let fileEnding = ud.string(forKey: "videoFormat") ?? VideoFormat.mp4.rawValue
+                let saveDir = SCContext.resolvedSaveDirectory
+                if !fd.fileExists(atPath: saveDir) {
+                    try? fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
+                }
+                SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
+                SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding)"
+                if let attemptID { self.setRecordingID(attemptID, for: SCContext.filePath.url) }
+                self.currentRecordingID = attemptID
+                self.hasPendingFinalization = false
+                SCContext.captureSession.startRunning()
+                self.output.startRecording(to: SCContext.filePath.url, recordingDelegate: self)
+                SCContext.streamType = StreamType.idevice
+                SCContext.startTime = Date.now
+                // Recording.started is sent once the file output reports that it started
+            }
+            
+            SCContext.previewSession.startRunning()
+            DispatchQueue.main.async {
+                closeAllWindow(except: "Area Overlayer".local)
+                updateStatusBar()
+                AppDelegate.shared.startDeviceOverlayer(size: NSSize(width: 300, height: 500))
+            }
         }
     }
 
     /// `reason`: see Analytics.recordingFinished.
     public func stopRecording(reason: String = "user") {
-        let wasRunning = SCContext.captureSession?.isRunning == true
-        // Before stopping: the file's result can arrive on another thread right after.
-        if SCContext.streamType == .idevice, let id = currentRecordingID ?? Analytics.recordingID {
-            if Analytics.hasStarted(id) {
-                // A session no longer running ended by itself (device unplugged, capture error)
-                Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: wasRunning ? reason : "sessionEnded", id: id)
-            } else if wasRunning {
-                // Stopped before the file output reported that it started
-                Analytics.recordingCancelled(step: "starting", reason: reason, id: id)
+        // Reserve finalization synchronously on caller (main thread during applicationShouldTerminate)
+        // so macOS waits for AVCaptureMovieFileOutput to flush before terminating the process.
+        let startedFinalization = (SCContext.streamType == .idevice)
+        if startedFinalization { SCContext.beginFinalization() }
+        sessionQueue.async {
+            let wasRunning = SCContext.captureSession?.isRunning == true
+            let activeID = self.currentRecordingID ?? Analytics.recordingID
+            // Before stopping: the file's result can arrive on another thread right after.
+            if SCContext.streamType == .idevice, let id = activeID {
+                if Analytics.hasStarted(id) {
+                    // A session no longer running ended by itself (device unplugged, capture error)
+                    Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: wasRunning ? reason : "sessionEnded", id: id)
+                } else if wasRunning {
+                    // Stopped before the file output reported that it started
+                    Analytics.recordingCancelled(step: "starting", reason: reason, id: id)
+                }
+                // Not started and the session already ended: the file's result reports the failure
             }
-            // Not started and the session already ended: the file's result reports the failure
-        }
-        if let session = SCContext.captureSession, session.isRunning {
-            output?.stopRecording()
-            session.stopRunning()
-        }
-        // 设备被拔掉时会话已自行停止：仍要复位录制状态，否则界面一直停在“录制中”
-        SCContext.previewSession?.stopRunning()
-        guard SCContext.streamType == .idevice else { return }
-        currentRecordingID = nil
-        Analytics.recordingID = nil
-        SCContext.streamType = nil
-        SCContext.startTime = nil
-        DispatchQueue.main.async {
-            controlPanel.close()
-            deviceWindow.close()
-            updateStatusBar()
+            let waitingForFileCallback = wasRunning && (self.output?.isRecording == true)
+            if waitingForFileCallback && startedFinalization {
+                self.hasPendingFinalization = true
+            }
+            if let session = SCContext.captureSession, session.isRunning {
+                self.output?.stopRecording()
+                session.stopRunning()
+            }
+            // 设备被拔掉时会话已自行停止：仍要复位录制状态，否则界面一直停在“录制中”
+            SCContext.previewSession?.stopRunning()
+            let wasIdevice = (SCContext.streamType == .idevice)
+            self.currentRecordingID = nil
+            if wasIdevice {
+                Analytics.recordingID = nil
+                SCContext.streamType = nil
+                SCContext.startTime = nil
+                DispatchQueue.main.async {
+                    controlPanel.close()
+                    deviceWindow.close()
+                    updateStatusBar()
+                }
+            }
+            if !waitingForFileCallback {
+                // No didFinishRecordingTo callback is coming; release finalization and any
+                // waiting AppleScript/CLI `stop --wait` immediately so nothing hangs.
+                if let id = activeID {
+                    SCContext.savingFinished(recordingID: id, file: nil, error: "The recording had already ended.")
+                }
+                if startedFinalization { SCContext.endFinalization() }
+            }
         }
     }
     
     func closePreview() {
-        if SCContext.isCameraRunning() {
-            //SCContext.previewType = nil
-            if deviceWindow.isVisible { deviceWindow.close() }
-            if let preview = SCContext.previewSession { preview.stopRunning() }
+        sessionQueue.async {
+            if SCContext.isCameraRunning() {
+                if let preview = SCContext.previewSession { preview.stopRunning() }
+                DispatchQueue.main.async {
+                    if deviceWindow.isVisible { deviceWindow.close() }
+                }
+            }
         }
     }
 
@@ -234,6 +264,27 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             SCContext.showNotification(title: "Failed to save file".local,
                                        body: error?.localizedDescription ?? "Unknown Error".local,
                                        id: "quickrecorder.error.\(UUID().uuidString)")
+        }
+        // If the session ended on its own (e.g. USB cable unplugged), reset the UI/state so
+        // the menu bar timer doesn't stay stuck and CLI `stop` doesn't hang waiting on a dead ID.
+        sessionQueue.async {
+            if self.hasPendingFinalization {
+                self.hasPendingFinalization = false
+                SCContext.endFinalization()
+            }
+            if SCContext.streamType == .idevice && (id == nil || self.currentRecordingID == id) {
+                self.currentRecordingID = nil
+                Analytics.recordingID = nil
+                SCContext.captureSession?.stopRunning()
+                SCContext.previewSession?.stopRunning()
+                SCContext.streamType = nil
+                SCContext.startTime = nil
+                DispatchQueue.main.async {
+                    controlPanel.close()
+                    deviceWindow.close()
+                    updateStatusBar()
+                }
+            }
         }
     }
 }

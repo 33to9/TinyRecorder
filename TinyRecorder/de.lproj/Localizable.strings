@@ -370,3 +370,4 @@
 "Show Recording Controller" = "Aufnahmesteuerung anzeigen";
 "Toggle Mobile Device Window" = "Mobilgerät-Fenster ein-/ausblenden";
 "Unmute Microphone" = "Mikrofon aktivieren";
+"Unable to add the audio track to the recording." = "Die Audiospur konnte der Aufnahme nicht hinzugefügt werden.";
