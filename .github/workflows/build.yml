@@ -262,9 +262,9 @@ jobs:
             ### Install
             **Already installed?** Use **Check for Updates…** inside the app — no download, no Gatekeeper warning, permissions are kept.
 
-            **One-line install (no Gatekeeper warning)** — paste into Terminal:
+            **One-line install (no Gatekeeper warning, no GitHub account required)** — paste into Terminal:
             ```
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | bash
+            curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
             ```
 
             **Homebrew:** `brew install --cask 33to9/tap/tinyrecorder`
@@ -292,21 +292,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Generate and commit appcast.xml
+      - name: Generate appcast.xml and sync direct download mirror
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_API_TOKEN }}
         run: |
-          set -e
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME#v}"
           # Must match CFBundleVersion computed in the build job
           IFS=. read -r MA MI PA <<< "$TAG"
           CVERSION=$(( 10#${MA:-0} * 10000 + 10#${MI:-0} * 100 + 10#${PA:-0} ))
           REPO="$GITHUB_REPOSITORY"
+          DMG="TinyRecorder_v${TAG}.dmg"
+          ZIP="TinyRecorder_v${TAG}_macOS.zip"
+          DL_BASE="https://dl.tinyrecorder.app"
+          R2_BUCKET="tinyrecorder-releases"
 
           # Wait for the release assets (needs:build normally guarantees them)
           for i in $(seq 1 12); do
-            if gh release download "v${TAG}" --repo "$REPO" --pattern "TinyRecorder_v${TAG}.dmg" --clobber; then
+            if gh release download "v${TAG}" --repo "$REPO" --pattern "$DMG" --pattern "$ZIP" --clobber; then
               break
             fi
             if [ "$i" = "12" ]; then echo "release assets not found"; exit 1; fi
@@ -315,18 +321,24 @@ jobs:
 
           # Sign the dmg exactly as released (EdDSA / Sparkle 2)
           # "-" = read the key from $SPARKLE_PRIVATE_KEY (keeps it out of the process list)
-          SIG=$(python3 .github/scripts/sparkle_eddsa.py sign - "TinyRecorder_v${TAG}.dmg")
-          LENGTH=$(stat -c%s "TinyRecorder_v${TAG}.dmg")
+          SIG=$(python3 .github/scripts/sparkle_eddsa.py sign - "$DMG")
+          DMG_SIZE=$(stat -c%s "$DMG")
+          ZIP_SIZE=$(stat -c%s "$ZIP")
+          DMG_SHA=$(sha256sum "$DMG" | cut -d' ' -f1)
+          ZIP_SHA=$(sha256sum "$ZIP" | cut -d' ' -f1)
           DATE=$(date -R)
           RELURL="https://github.com/${REPO}/releases/tag/v${TAG}"
-          DMGURL="https://github.com/${REPO}/releases/download/v${TAG}/TinyRecorder_v${TAG}.dmg"
+          GH_DMGURL="https://github.com/${REPO}/releases/download/v${TAG}/${DMG}"
+          DIRECT_DMGURL="${DL_BASE}/${DMG}"
 
-          cat > appcast.xml <<EOF
+          write_appcast() {
+            local out="$1" feed_url="$2" dmg_url="$3"
+            cat > "$out" <<EOF
           <?xml version="1.0" standalone="yes"?>
           <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
               <channel>
                   <title>TinyRecorder Changelog</title>
-                  <link>https://raw.githubusercontent.com/${REPO}/main/appcast.xml</link>
+                  <link>${feed_url}</link>
                   <description>Most recent changes with links to updates.</description>
                   <language>en</language>
                   <item>
@@ -334,7 +346,7 @@ jobs:
                       <link>${RELURL}</link>
                       <sparkle:releaseNotesLink>${RELURL}</sparkle:releaseNotesLink>
                       <pubDate>${DATE}</pubDate>
-                      <enclosure url="${DMGURL}" length="${LENGTH}" type="application/octet-stream" sparkle:edSignature="${SIG}" />
+                      <enclosure url="${dmg_url}" length="${DMG_SIZE}" type="application/octet-stream" sparkle:edSignature="${SIG}" />
                       <sparkle:version>${CVERSION}</sparkle:version>
                       <sparkle:shortVersionString>${TAG}</sparkle:shortVersionString>
                       <sparkle:minimumSystemVersion>12.3</sparkle:minimumSystemVersion>
@@ -345,6 +357,55 @@ jobs:
               </channel>
           </rss>
           EOF
+          }
+
+          DMGURL="$GH_DMGURL"
+          if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && [ -n "${CLOUDFLARE_R2_API_TOKEN:-}" ]; then
+            cat > latest.json <<EOF
+          {
+            "tag_name": "v${TAG}",
+            "version": "${TAG}",
+            "dmg": {
+              "name": "${DMG}",
+              "url": "${DIRECT_DMGURL}",
+              "size": ${DMG_SIZE},
+              "sha256": "${DMG_SHA}"
+            },
+            "zip": {
+              "name": "${ZIP}",
+              "url": "${DL_BASE}/${ZIP}",
+              "size": ${ZIP_SIZE},
+              "sha256": "${ZIP_SHA}"
+            }
+          }
+          EOF
+            write_appcast appcast-direct.xml "${DL_BASE}/appcast.xml" "$DIRECT_DMGURL"
+
+            r2_put() {
+              local key="$1" file="$2" ctype="$3" cctrl="$4" cdisp="${5:-}"
+              local args=(-fsS --retry 3 --retry-delay 3 -X PUT
+                -H "Authorization: Bearer ${CLOUDFLARE_R2_API_TOKEN}"
+                -H "Content-Type: ${ctype}"
+                -H "Cache-Control: ${cctrl}")
+              [ -n "$cdisp" ] && args+=(-H "Content-Disposition: ${cdisp}")
+              args+=(--data-binary "@${file}" "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${key}")
+              curl "${args[@]}" >/dev/null
+              echo "Uploaded ${key} to ${R2_BUCKET}"
+            }
+
+            r2_put "$DMG" "$DMG" "application/x-apple-diskimage" "public, max-age=31536000, immutable" "attachment; filename=\"${DMG}\""
+            r2_put "$ZIP" "$ZIP" "application/zip" "public, max-age=31536000, immutable" "attachment; filename=\"${ZIP}\""
+            r2_put "releases/v${TAG}.json" "latest.json" "application/json; charset=utf-8" "public, max-age=31536000, immutable"
+            r2_put "latest.json" "latest.json" "application/json; charset=utf-8" "public, max-age=300"
+            r2_put "install.sh" "install.sh" "text/plain; charset=utf-8" "public, max-age=300"
+            r2_put "appcast.xml" "appcast-direct.xml" "application/xml; charset=utf-8" "public, max-age=300"
+            DMGURL="$DIRECT_DMGURL"
+          else
+            echo "::warning title=Direct download mirror not updated::CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_R2_API_TOKEN is not set, so dl.tinyrecorder.app was not updated for v${TAG}."
+          fi
+
+          # Always keep appcast.xml on GitHub main updated for older installed copies (<= 1.8.42).
+          write_appcast appcast.xml "https://raw.githubusercontent.com/${REPO}/main/appcast.xml" "$DMGURL"
 
           SHA=$(gh api "repos/${REPO}/contents/appcast.xml" --jq .sha)
           CONTENT=$(base64 -w0 appcast.xml)

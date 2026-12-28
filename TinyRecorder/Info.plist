@@ -45,7 +45,7 @@
 	<key>OSAScriptingDefinition</key>
 	<string>Scriptable.sdef</string>
 	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/33to9/TinyRecorder/main/appcast.xml</string>
+	<string>https://dl.tinyrecorder.app/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>zkMBeVVFgKj2vKdDwDVWle+jU/FO7TDYvn7hGfD8K4k=</string>
 	<key>UTExportedTypeDeclarations</key>

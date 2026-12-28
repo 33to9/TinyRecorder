@@ -1,18 +1,19 @@
 #!/bin/bash
 # TinyRecorder installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+#   curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 #
-# Downloads the latest release from GitHub, checks its SHA-256 and code signature,
-# and installs it to /Applications. Files downloaded with curl carry no quarantine
-# flag, so macOS doesn't block the first launch.
+# Downloads the latest release (from dl.tinyrecorder.app, falling back to GitHub),
+# checks its SHA-256 and code signature, and installs it to /Applications. Files
+# downloaded with curl carry no quarantine flag, so macOS doesn't block the first launch.
 #
 # Options (environment variables):
-#   TINYRECORDER_VERSION=1.7.19   install a specific version instead of the latest
+#   TINYRECORDER_VERSION=1.8.42   install a specific version instead of the latest
 #   TINYRECORDER_NO_OPEN=1        don't launch the app after installing
 set -euo pipefail
 
 REPO="33to9/TinyRecorder"
+DL_BASE="https://dl.tinyrecorder.app"
 APP_NAME="TinyRecorder.app"
 BUNDLE_ID="com.33to9.TinyRecorder"
 DEST_DIR="/Applications"
@@ -35,13 +36,21 @@ main() {
         fail "TinyRecorder requires macOS 12.3 or later (found ${os_ver})."
     fi
 
-    local api="https://api.github.com/repos/${REPO}/releases/latest"
-    [ -n "${TINYRECORDER_VERSION:-}" ] && api="https://api.github.com/repos/${REPO}/releases/tags/v${TINYRECORDER_VERSION#v}"
+    local primary_api="${DL_BASE}/latest.json"
+    local fallback_api="https://api.github.com/repos/${REPO}/releases/latest"
+    if [ -n "${TINYRECORDER_VERSION:-}" ]; then
+        local req_ver="${TINYRECORDER_VERSION#v}"
+        primary_api="${DL_BASE}/releases/v${req_ver}.json"
+        fallback_api="https://api.github.com/repos/${REPO}/releases/tags/v${req_ver}"
+    fi
 
     say "Looking up the release…"
-    local json
-    json=$(curl -fsSL -H "Accept: application/vnd.github+json" "$api") \
-        || fail "Could not reach GitHub (${api})."
+    local json=""
+    json=$(curl -fsSL --connect-timeout 10 --max-time 20 "$primary_api" 2>/dev/null || true)
+    if [ -z "$json" ]; then
+        json=$(curl -fsSL --connect-timeout 10 --max-time 20 -H "Accept: application/vnd.github+json" "$fallback_api") \
+            || fail "Could not fetch release metadata (${primary_api} or ${fallback_api})."
+    fi
 
     local parsed tag="" url="" digest=""
     parsed=$(printf '%s' "$json" | /usr/bin/osascript -l JavaScript -e '
@@ -49,11 +58,15 @@ main() {
         const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
         const text = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js;
         const rel = JSON.parse(text);
-        const asset = (rel.assets || []).find(a => /_macOS\.zip$/.test(a.name || ""));
-        const digest = asset && typeof asset.digest === "string" && asset.digest.startsWith("sha256:")
-            ? asset.digest.slice(7) : "";
-        [rel.tag_name || "", asset ? (asset.browser_download_url || "") : "", digest].join("\t");
-    ' 2>/dev/null) || fail "Could not parse GitHub release metadata."
+        if (rel.zip && rel.zip.url) {
+            [rel.tag_name || "", rel.zip.url || "", rel.zip.sha256 || ""].join("\t");
+        } else {
+            const asset = (rel.assets || []).find(a => /_macOS\.zip$/.test(a.name || ""));
+            const digest = asset && typeof asset.digest === "string" && asset.digest.startsWith("sha256:")
+                ? asset.digest.slice(7) : "";
+            [rel.tag_name || "", asset ? (asset.browser_download_url || "") : "", digest].join("\t");
+        }
+    ' 2>/dev/null) || fail "Could not parse release metadata."
     IFS=$'\t' read -r tag url digest <<< "$parsed"
     [ -n "$tag" ] && [ -n "$url" ] || fail "No macOS zip found in release ${tag:-?}."
     case "$digest" in
