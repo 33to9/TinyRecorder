@@ -1073,13 +1073,13 @@ class SCContext {
         if remux {
             let fileURL = path.url
             do {
-                let document = try qmaPackageHandle.load(from: fileURL)
+                let info = try qmaPackageHandle.loadInfo(from: fileURL)
                 let audioPlayerManager = AudioPlayerManager()
-                audioPlayerManager.loadAudioFiles(format: document.info.format, package: fileURL, encoder: document.info.encoder, saveMP3: document.info.exportMP3)
-                audioPlayerManager.sysVol = document.info.sysVol
-                audioPlayerManager.micVol = document.info.micVol
-                let exportMP3 = document.info.exportMP3
-                let format = exportMP3 ? "mp3" : document.info.format
+                audioPlayerManager.loadAudioFiles(format: info.format, package: fileURL, encoder: info.encoder, saveMP3: info.exportMP3)
+                audioPlayerManager.sysVol = info.sysVol
+                audioPlayerManager.micVol = info.micVol
+                let exportMP3 = info.exportMP3
+                let format = exportMP3 ? "mp3" : info.format
                 // Avoid silently overwriting a pre-existing sibling file when mixing from .qma
                 var saveURL = fileURL.deletingPathExtension().appendingPathExtension(format)
                 if fd.fileExists(atPath: saveURL.path) {

@@ -90,6 +90,7 @@
 "Failed to Record" = "No se pudo grabar";
 "Failed to mix audio tracks" = "No se pudieron mezclar las pistas de audio";
 "Failed to save file" = "No se pudo guardar el archivo";
+"Failed to open file" = "No se pudo abrir el archivo";
 "File saved to: %@" = "Archivo guardado en: %@";
 "Follow System" = "Según el sistema";
 "Format" = "Formato";

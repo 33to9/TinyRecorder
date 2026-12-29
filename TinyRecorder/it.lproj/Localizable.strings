@@ -106,6 +106,7 @@
 "Don't remind me again" = "Non ricordarmelo più";
 "OK" = "OK";
 "Failed to save file" = "Errore nel salvataggio del file";
+"Failed to open file" = "Errore nell'apertura del file";
 "Enable Acoustic Echo Cancellation" = "Cancellazione dell'eco acustico";
 
 // Added for TinyRecorder (translated from the zh-Hans keys)

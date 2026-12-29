@@ -89,6 +89,7 @@
 "Failed to Record" = "録画に失敗しました";
 "Failed to mix audio tracks" = "オーディオトラックをミックスできませんでした";
 "Failed to save file" = "ファイルを保存できませんでした";
+"Failed to open file" = "ファイルを開けませんでした";
 "File saved to: %@" = "ファイルの保存先：%@";
 "Follow System" = "システムに従う";
 "Format" = "フォーマット";

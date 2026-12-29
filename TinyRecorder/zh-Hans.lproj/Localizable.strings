@@ -115,6 +115,7 @@
 "Don't remind me again" = "不再提醒";
 "OK" = "好";
 "Failed to save file" = "保存文件时出错";
+"Failed to open file" = "打开文件时出错";
 "Enable Acoustic Echo Cancellation" = "消除麦克风回声";
 "TinyRecorder is Running" = "TinyRecorder 已在运行";
 "Please do not run multiple instances!" = "请勿重复运行多个 TinyRecorder 实例!";

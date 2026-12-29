@@ -8,15 +8,21 @@
 import Foundation
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct qmaPlayerView: View {
-    @Binding var document: qmaPackageHandle
-    @State var fileURL: URL
+    @State private var info: qmaPackageHandle.Info
+    let fileURL: URL
     @State private var overPlay: Bool = false
     @State private var overStop: Bool = false
     @State private var overSave: Bool = false
     @State private var overExport: Bool = false
     @StateObject private var audioPlayerManager = AudioPlayerManager()
+
+    init(info: qmaPackageHandle.Info, fileURL: URL) {
+        self._info = State(initialValue: info)
+        self.fileURL = fileURL
+    }
     
     var body: some View {
         ZStack(alignment: .top) {
@@ -149,9 +155,9 @@ struct qmaPlayerView: View {
             }.padding().padding(.top, -14)
         }
         .onAppear {
-            audioPlayerManager.loadAudioFiles(format: document.info.format, package: fileURL, encoder: document.info.encoder, saveMP3: document.info.exportMP3)
-                audioPlayerManager.sysVol = document.info.sysVol
-                audioPlayerManager.micVol = document.info.micVol
+            audioPlayerManager.loadAudioFiles(format: info.format, package: fileURL, encoder: info.encoder, saveMP3: info.exportMP3)
+            audioPlayerManager.sysVol = info.sysVol
+            audioPlayerManager.micVol = info.micVol
         }
         .background(WindowAccessor(onWindowOpen: { w in
             guard let w = w else { return }
@@ -166,17 +172,17 @@ struct qmaPlayerView: View {
     }
     
     func saveQMA() {
-        var save = 0
-        if document.info.sysVol != audioPlayerManager.sysVol {
-            document.info.sysVol = audioPlayerManager.sysVol
-            save += 1
-        }
-        if document.info.micVol != audioPlayerManager.micVol {
-            document.info.micVol = audioPlayerManager.micVol
-            save += 1
-        }
-        if save != 0 {
-            NSApp.sendAction(#selector(NSDocument.save(_:)), to: nil, from: nil)
+        guard info.sysVol != audioPlayerManager.sysVol || info.micVol != audioPlayerManager.micVol else { return }
+        info.sysVol = audioPlayerManager.sysVol
+        info.micVol = audioPlayerManager.micVol
+        do {
+            try qmaPackageHandle.saveInfo(info, to: fileURL)
+        } catch {
+            SCContext.showNotification(
+                title: "Failed to save file".local,
+                body: error.localizedDescription,
+                id: "quickrecorder.error.\(UUID().uuidString)"
+            )
         }
     }
 }
@@ -296,13 +302,7 @@ struct PlayerSlider: View {
     }
 }
 
-struct qmaPackageHandle: FileDocument {
-    static var readableContentTypes: [UTType] { [UTType.qma] }
-    
-    var info: Info
-    var sysAudio: Data
-    var micAudio: Data
-    
+struct qmaPackageHandle {
     struct Info: Codable {
         var format: String
         var encoder: String
@@ -310,82 +310,23 @@ struct qmaPackageHandle: FileDocument {
         var sysVol: Float
         var micVol: Float
     }
-    
-    init(info: Info = Info(format: "m4a", encoder: "aac", exportMP3: false, sysVol: 1.0, micVol: 1.0), sysAudio: Data = Data(), micAudio: Data = Data()) {
-        self.info = info
-        self.sysAudio = sysAudio
-        self.micAudio = micAudio
-    }
 
-    init(configuration: ReadConfiguration) throws {
-        guard let fileWrappers = configuration.file.fileWrappers else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        guard let infoFileWrapper = fileWrappers["info.json"],
-              let infoData = infoFileWrapper.regularFileContents,
-              let info = try? JSONDecoder().decode(Info.self, from: infoData) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        self.info = info
-        
-        guard let sysAudioFileWrapper = fileWrappers["sys.\(info.format)"],
-              let sysAudio = sysAudioFileWrapper.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        self.sysAudio = sysAudio
-        
-        guard let micAudioFileWrapper = fileWrappers["mic.\(info.format)"],
-              let micAudio = micAudioFileWrapper.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        
-        self.micAudio = micAudio
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let infoData = try JSONEncoder().encode(info)
-        let infoFileWrapper = FileWrapper(regularFileWithContents: infoData)
-        infoFileWrapper.preferredFilename = "info.json"
-        
-        let sysAudioFileWrapper = FileWrapper(regularFileWithContents: sysAudio)
-        sysAudioFileWrapper.preferredFilename = "sys.\(info.format)"
-        
-        let micAudioFileWrapper = FileWrapper(regularFileWithContents: micAudio)
-        micAudioFileWrapper.preferredFilename = "mic.\(info.format)"
-        
-        let fileWrapper = FileWrapper(directoryWithFileWrappers: [
-            "info.json": infoFileWrapper,
-            "sys.\(info.format)": sysAudioFileWrapper,
-            "mic.\(info.format)": micAudioFileWrapper
-        ])
-        
-        return fileWrapper
-    }
-}
-
-extension qmaPackageHandle {
-    static func load(from url: URL) throws -> qmaPackageHandle {
-        let fileWrapper = try FileWrapper(url: url, options: .immediate)
-        guard let infoFileWrapper = fileWrapper.fileWrappers?["info.json"],
-              let infoData = infoFileWrapper.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
+    static func loadInfo(from url: URL) throws -> Info {
+        let infoURL = url.appendingPathComponent("info.json")
+        let infoData = try Data(contentsOf: infoURL)
         let info = try JSONDecoder().decode(Info.self, from: infoData)
-
-        guard let sysAudioFileWrapper = fileWrapper.fileWrappers?["sys.\(info.format)"],
-              let sysAudio = sysAudioFileWrapper.regularFileContents else {
+        let sysURL = url.appendingPathComponent("sys.\(info.format)")
+        let micURL = url.appendingPathComponent("mic.\(info.format)")
+        guard fd.fileExists(atPath: sysURL.path), fd.fileExists(atPath: micURL.path) else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        return info
+    }
 
-        guard let micAudioFileWrapper = fileWrapper.fileWrappers?["mic.\(info.format)"],
-              let micAudio = micAudioFileWrapper.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-
-        return qmaPackageHandle(info: info, sysAudio: sysAudio, micAudio: micAudio)
+    static func saveInfo(_ info: Info, to url: URL) throws {
+        let infoURL = url.appendingPathComponent("info.json")
+        let data = try JSONEncoder().encode(info)
+        try data.write(to: infoURL, options: .atomic)
     }
 }
 

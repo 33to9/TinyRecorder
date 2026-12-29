@@ -89,6 +89,7 @@
 "Failed to Record" = "Aufnahme nicht möglich";
 "Failed to mix audio tracks" = "Audiospuren konnten nicht gemischt werden";
 "Failed to save file" = "Datei konnte nicht gesichert werden";
+"Failed to open file" = "Datei konnte nicht geöffnet werden";
 "File saved to: %@" = "Datei gesichert unter: %@";
 "Follow System" = "Systemsprache";
 "Format" = "Format";

@@ -14,8 +14,6 @@
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
-			<key>NSDocumentClass</key>
-			<string>NSObject</string>
 			<key>NSIsInformational</key>
 			<true/>
 		</dict>

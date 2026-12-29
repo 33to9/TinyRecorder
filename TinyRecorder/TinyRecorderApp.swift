@@ -70,23 +70,6 @@ struct TinyRecorderApp: App {
     }
     
     var body: some Scene {
-        DocumentGroup(newDocument: qmaPackageHandle()) { file in
-            //if SCContext.stream == nil {
-                if let fileURL = file.fileURL {
-                    qmaPlayerView(document: file.$document, fileURL: fileURL)
-                        .frame(minWidth: 400, minHeight: 100, maxHeight: 100)
-                        .focusable(false)
-                }
-            //}
-        }
-        .myWindowIsContentResizable()
-        .commands {
-            SidebarCommands()
-            CommandGroup(replacing: .saveItem) {}
-            CommandGroup(replacing: .newItem) {}
-            CommandGroup(replacing: .textEditing) {}
-        }
-        
         Settings {
             SettingsView()
                 .background(
@@ -120,17 +103,6 @@ struct TinyRecorderApp: App {
     }
 }
 
-extension Scene {
-    func myWindowIsContentResizable() -> some Scene {
-        if #available(macOS 13.0, *) {
-            return self.windowResizability(.contentSize)
-        }
-        else {
-            return self
-        }
-    }
-}
-
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
     private static var _shared: AppDelegate?
     static var shared: AppDelegate {
@@ -149,6 +121,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private let magnifierQueue = DispatchQueue(label: "com.33to9.TinyRecorder.magnifier", qos: .userInteractive)
     private var mainPanel: EscPanel?
     private var mainPanelCloseObserver: NSObjectProtocol?
+    private var qmaWindows: [URL: NSWindow] = [:]
+    private var qmaWindowCloseObservers: [URL: NSObjectProtocol] = [:]
     var filter: SCContentFilter?
     var isResizing = false
 
@@ -346,12 +320,85 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         Analytics.appWillTerminate()
     }
     
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            if url.pathExtension.lowercased() == "qma" {
+                openQmaPlayer(url: url)
+                continue
+            }
             if SCContext.trimingList.contains(url) { continue }
             createNewWindow(view: VideoTrimmerView(videoURL: url), title: url.lastPathComponent, random: true, only: false)
             closeMainWindow()
         }
+    }
+
+    func openQmaPlayer(url: URL) {
+        let targetURL = url.standardizedFileURL
+        if let existing = qmaWindows[targetURL], existing.isVisible {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let info: qmaPackageHandle.Info
+        do {
+            info = try qmaPackageHandle.loadInfo(from: targetURL)
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            _ = createAlert(
+                level: .warning,
+                title: "Failed to open file",
+                message: error.localizedDescription,
+                button1: "OK"
+            ).runModal()
+            return
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = targetURL.lastPathComponent
+        window.representedURL = targetURL
+        window.isMovableByWindowBackground = true
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.contentMinSize = NSSize(width: 400, height: 100)
+        window.contentMaxSize = NSSize(width: 1200, height: 100)
+        window.contentView = NSHostingView(
+            rootView: qmaPlayerView(info: info, fileURL: targetURL)
+                .frame(minWidth: 400, minHeight: 100, maxHeight: 100)
+                .focusable(false)
+        )
+        let offset = CGFloat(qmaWindows.count % 8) * 24
+        window.center()
+        if offset > 0 {
+            window.setFrameOrigin(NSPoint(x: window.frame.origin.x + offset, y: window.frame.origin.y - offset))
+        }
+        if let old = qmaWindowCloseObservers.removeValue(forKey: targetURL) {
+            NotificationCenter.default.removeObserver(old)
+        }
+        qmaWindows[targetURL] = window
+        qmaWindowCloseObservers[targetURL] = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self, weak window] _ in
+            if let obs = self?.qmaWindowCloseObservers.removeValue(forKey: targetURL) {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            if self?.qmaWindows[targetURL] === window {
+                self?.qmaWindows.removeValue(forKey: targetURL)
+            }
+            DispatchQueue.main.async { window?.contentView = nil }
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
     
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -797,8 +844,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         let menuItem = NSMenuItem(title: "Recording".local, action: nil, keyEquivalent: "")
         menuItem.submenu = submenu
-        // Place right after the File menu (0 = App, 1 = File, 2 = Recording) when available.
-        let insertIndex = min(2, mainMenu.items.count)
+        // Place right after the File menu (App, File, Recording) when present, otherwise right after the App menu.
+        let hasFileMenu = mainMenu.items.count > 1 && mainMenu.items[1].submenu?.items.contains(where: { $0.action == #selector(NSWindow.performClose(_:)) }) == true
+        let insertIndex = min(hasFileMenu ? 2 : 1, mainMenu.items.count)
         mainMenu.insertItem(menuItem, at: insertIndex)
         recordingMainMenuItem = menuItem
         submenu.update()
@@ -965,7 +1013,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return false
         }
         if SCContext.stream == nil && !countdownPanel.isVisible {
-            let w1 = NSApp.windows.filter({ !$0.title.contains("Item-0") && !$0.title.isEmpty && $0.isVisible })
+            let w1 = NSApp.windows.filter({ !($0 is NSOpenPanel) && !($0 is NSSavePanel) && !$0.title.contains("Item-0") && !$0.title.isEmpty && $0.isVisible })
             let w2 = w1.filter({ !$0.title.contains(".qma") })
             if (!w1.isEmpty && w2.isEmpty) || w1.isEmpty {
                 showMainPanel(opener: opener)

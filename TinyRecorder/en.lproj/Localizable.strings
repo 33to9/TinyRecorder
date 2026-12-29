@@ -91,6 +91,7 @@
 "Failed to Record" = "Failed to Record";
 "Failed to mix audio tracks" = "Failed to mix audio tracks";
 "Failed to save file" = "Failed to save file";
+"Failed to open file" = "Failed to open file";
 "File saved to: %@" = "File saved to: %@";
 "Follow System" = "Follow System";
 "Format" = "Format";
