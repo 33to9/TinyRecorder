@@ -380,3 +380,7 @@
 "Clear All" = "Clear All";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "Shortcuts are unset by default to avoid conflicts with other apps.";
 "Use Recommended Shortcuts" = "Use Recommended Shortcuts";
+"Audio files are not loaded." = "Audio files are not loaded.";
+"Unable to create the render buffer." = "Unable to create the render buffer.";
+"Offline rendering failed (status %d)." = "Offline rendering failed (status %d).";
+"This shortcut is already used by \"%@\"." = "This shortcut is already used by \"%@\".";

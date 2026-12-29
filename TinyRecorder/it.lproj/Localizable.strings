@@ -396,3 +396,7 @@
 "Clear All" = "Cancella tutto";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "Le scorciatoie non sono impostate per impostazione predefinita per evitare conflitti con altre app.";
 "Use Recommended Shortcuts" = "Usa scorciatoie consigliate";
+"Audio files are not loaded." = "I file audio non sono caricati.";
+"Unable to create the render buffer." = "Impossibile creare il buffer di rendering.";
+"Offline rendering failed (status %d)." = "Rendering offline non riuscito (stato %d).";
+"This shortcut is already used by \"%@\"." = "Questa scorciatoia è già usata da \"%@\".";

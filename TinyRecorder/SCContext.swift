@@ -169,14 +169,20 @@ class SCContext {
     }
 
     /// Reports the outcome of saving a recording to whoever waits for it. Any thread.
-    static func savingFinished(recordingID: String?, file: URL?, error: String?) {
+    /// Pass `onlyIfUnreported: true` for fallback errors so a late fallback never overwrites
+    /// an already-recorded save outcome for the same recording ID.
+    static func savingFinished(recordingID: String?, file: URL?, error: String?, onlyIfUnreported: Bool = false) {
         guard let id = recordingID else { return }
         DispatchQueue.main.async {
+            if onlyIfUnreported && recentSaveResults[id] != nil { return }
+            let isNew = (recentSaveResults[id] == nil)
             recentSaveResults[id] = (file, error)
-            recentSaveOrder.append(id)
-            if recentSaveOrder.count > 16 {
-                let evicted = recentSaveOrder.removeFirst()
-                recentSaveResults.removeValue(forKey: evicted)
+            if isNew {
+                recentSaveOrder.append(id)
+                if recentSaveOrder.count > 16 {
+                    let evicted = recentSaveOrder.removeFirst()
+                    recentSaveResults.removeValue(forKey: evicted)
+                }
             }
             for done in saveWaiters.removeValue(forKey: id) ?? [] { done(file, error) }
         }
@@ -405,12 +411,14 @@ class SCContext {
     }
     
     static func getRecordingSize() -> String {
+        guard let path = filePath, !path.isEmpty else { return "Unknown".local }
         do {
-            let fileAttr = try fd.attributesOfItem(atPath: filePath)
+            let fileAttr = try fd.attributesOfItem(atPath: path)
+            guard let size = fileAttr[FileAttributeKey.size] as? Int64 else { return "Unknown".local }
             let byteFormat = ByteCountFormatter()
             byteFormat.allowedUnits = [.useMB]
             byteFormat.countStyle = .file
-            return byteFormat.string(fromByteCount: fileAttr[FileAttributeKey.size] as! Int64)
+            return byteFormat.string(fromByteCount: size)
         } catch {
             print(String(format: "failed to fetch file for size indicator: %@".local, error.localizedDescription))
         }
@@ -473,6 +481,7 @@ class SCContext {
             isPaused = false
             isResume = false
             isMicMuted = false
+            saveFrame = false
             activeStream = nil
             lastPTS = nil
             sessionStartTime = nil
@@ -486,6 +495,9 @@ class SCContext {
             firstFrame = nil
         }
         discardRequested = false
+        filePath = nil
+        filePath1 = nil
+        filePath2 = nil
         vW = nil
         vwInput = nil
         awInput = nil
@@ -574,18 +586,21 @@ class SCContext {
     
     /// 停止麦克风采集（只清理实际启动过的组件，可重复调用，未启用麦克风时不触发 AVAudioEngine 初始化）
     static func stopMicCapture() {
-        AudioRecorder.shared.stop()
-        if let o = micConfigObserver { NotificationCenter.default.removeObserver(o); micConfigObserver = nil }
-        micTapFormat = nil
-        if micTapInstalled {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            micTapInstalled = false
-            if audioEngine.isRunning { audioEngine.stop() }
+        let tearDown = {
+            AudioRecorder.shared.stop()
+            if let o = micConfigObserver { NotificationCenter.default.removeObserver(o); micConfigObserver = nil }
+            micTapFormat = nil
+            if micTapInstalled {
+                audioEngine.inputNode.removeTap(onBus: 0)
+                micTapInstalled = false
+                if audioEngine.isRunning { audioEngine.stop() }
+            }
+            if aecStarted {
+                try? AECEngine.stopAudioUnit()
+                aecStarted = false
+            }
         }
-        if aecStarted {
-            try? AECEngine.stopAudioUnit()
-            aecStarted = false
-        }
+        if Thread.isMainThread { tearDown() } else { DispatchQueue.main.async(execute: tearDown) }
     }
     
     /// 在默认麦克风上安装采集 tap 并启动音频引擎。录制开始时调用一次；之后输入设备变化
@@ -821,8 +836,11 @@ class SCContext {
         let remuxQma = recMic && recRemuxAudio
         let hadMic = recMic
         let audioFmt = recAudioFormat
-        let previewImage: NSImage? = (currentType != .systemaudio) ? firstFrame?.nsImage : nil
         let trimAfter = ud.bool(forKey: "trimAfterRecord")
+        let quiet = recQuiet
+        recQuiet = false
+        let needsPreviewImage = !shouldDiscard && !quiet && currentType != .systemaudio && ud.bool(forKey: "showPreview") && !(remuxVideo && trimAfter)
+        let previewImage: NSImage? = needsPreviewImage ? firstFrame?.nsImage : nil
         // Saving finishes asynchronously, after the recording state is reset below
         let recordingID = Analytics.recordingID
         // Stopped while the capture was still starting: nothing was recorded. Cancelled by
@@ -835,9 +853,6 @@ class SCContext {
                 Analytics.recordingCancelled(step: "starting", reason: shouldDiscard ? "discard" : reason)
             }
         }
-        // A script asked for no preview, trimmer or "completed" notification for this recording.
-        let quiet = recQuiet
-        recQuiet = false
         if shouldDiscard {
             Analytics.recordingDiscarded(currentType)
             savingFinished(recordingID: recordingID, file: nil, error: "The recording was discarded.")
@@ -849,6 +864,9 @@ class SCContext {
         }
 
         // Release capture/writer references & reset UI immediately so stopRecording never blocks the main thread.
+        filePath = nil
+        filePath1 = nil
+        filePath2 = nil
         vW = nil
         vwInput = nil
         awInput = nil
@@ -860,6 +878,7 @@ class SCContext {
             isPaused = false
             isResume = false
             isMicMuted = false
+            saveFrame = false
             activeStream = nil
             sessionStarted = false
             lastPTS = nil
@@ -881,13 +900,13 @@ class SCContext {
         streamType = nil
         firstFrame = nil
         let closeOverlays = {
-            controlPanel.close()
-            if isCameraRunning() {
-                if camWindow.isVisible { camWindow.close() }
-                if deviceWindow.isVisible { deviceWindow.close() }
-                if let preview = previewSession { preview.stopRunning() }
-                if let capture = captureSession { capture.stopRunning() }
-            }
+            closeRecordingController()
+            if camWindow.isVisible { camWindow.close() }
+            camWindow.contentView = nil
+            if deviceWindow.isVisible { deviceWindow.close() }
+            deviceWindow.contentView = nil
+            if let preview = previewSession, preview.isRunning { preview.stopRunning() }
+            if let capture = captureSession, capture.isRunning { capture.stopRunning() }
         }
         if Thread.isMainThread { closeOverlays() } else { DispatchQueue.main.async(execute: closeOverlays) }
         updateStatusBar()
@@ -1120,7 +1139,8 @@ class SCContext {
             PreviewView.activeGeneration += 1
             let contentView = NSHostingView(rootView: PreviewView(frame: previewImage, filePath: path, generation: PreviewView.activeGeneration))
             previewWindow.contentView = contentView
-            previewWindow.setFrameOrigin(NSPoint(x: screen.frame.maxX - 280, y: screen.frame.minY + 20))
+            let vf = screen.visibleFrame
+            previewWindow.setFrameOrigin(NSPoint(x: vf.maxX - 280, y: vf.minY + 20))
             previewWindow.orderFront(self)
         }
     }
@@ -1141,10 +1161,9 @@ class SCContext {
     }
     
     static func trimVideo() {
-        if ud.bool(forKey: "trimAfterRecord") {
-            let fileURL = filePath.url
-            AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: fileURL), title: fileURL.lastPathComponent, only: false)
-        }
+        guard ud.bool(forKey: "trimAfterRecord"), let path = filePath, !path.isEmpty else { return }
+        let fileURL = path.url
+        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: fileURL), title: fileURL.lastPathComponent, only: false)
     }
     
     static func getCameras() -> [AVCaptureDevice] {

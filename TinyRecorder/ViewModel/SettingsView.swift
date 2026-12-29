@@ -81,42 +81,43 @@ struct SettingsView: View {
 struct SettingsWindowConfigurator: NSViewRepresentable {
     static let fixedSize = NSSize(width: 640, height: 560)
 
+    final class WindowWatcherView: NSView {
+        private var configuredWindow: NSWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let w = window, w !== configuredWindow else { return }
+            configuredWindow = w
+            DispatchQueue.main.async { SettingsWindowConfigurator.configure(w) }
+        }
+    }
+
     func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async { Self.configure(v.window) }
-        return v
+        WindowWatcherView()
     }
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { Self.configure(nsView.window) }
-    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 
     static func configure(_ window: NSWindow?) {
         guard let w = window else { return }
         w.styleMask.remove(.resizable)
         let vf = (w.screen ?? NSScreen.main)?.visibleFrame
-        // 异常 frame：尺寸与固定内容不符、大于屏幕或探出屏幕外 → 回到屏幕中央
-        // 注意比较的是内容区尺寸：w.frame 含标题栏，与 fixedSize 永远不等，
-        // 以前每次刷新都会重设尺寸和位置，与 SwiftUI 自身的窗口尺寸管理互相打架。
         let contentSize = w.contentRect(forFrameRect: w.frame).size
         if abs(contentSize.width - fixedSize.width) > 1 || abs(contentSize.height - fixedSize.height) > 1 {
             w.setContentSize(fixedSize)
             if let vf = vf {
-                w.setFrameOrigin(NSPoint(x: vf.midX - fixedSize.width / 2,
-                                         y: vf.midY - fixedSize.height / 2))
+                w.setFrameOrigin(NSPoint(x: vf.midX - w.frame.width / 2,
+                                         y: vf.midY - w.frame.height / 2))
             }
         } else if let vf = vf {
             let f = w.frame
             if f.maxX > vf.maxX || f.maxY > vf.maxY || f.minX < vf.minX || f.minY < vf.minY {
-                w.setFrameOrigin(NSPoint(x: vf.midX - fixedSize.width / 2,
-                                         y: vf.midY - fixedSize.height / 2))
+                w.setFrameOrigin(NSPoint(x: vf.midX - f.width / 2,
+                                         y: vf.midY - f.height / 2))
             }
         }
     }
 }
 
 struct GeneralView: View {
-    @AppStorage("countdown") private var countdown: Int = 0
-    @AppStorage("poSafeDelay") private var poSafeDelay: Int = 1
     @AppStorage("showOnDock") private var showOnDock: Bool = true
     @AppStorage("showMenubar") private var showMenubar: Bool = true
     @AppStorage(Analytics.enabledKey) private var shareUsageData: Bool = true
@@ -436,7 +437,6 @@ struct OutputView: View {
     @AppStorage("videoFormat")      private var videoFormat: VideoFormat = .mp4
     @AppStorage("audioFormat")      private var audioFormat: AudioFormat = .aac
     @AppStorage("audioQuality")     private var audioQuality: AudioQuality = .high
-    @AppStorage("pixelFormat")      private var pixelFormat: PixFormat = .delault
     @AppStorage("background")       private var background: BackgroundType = .wallpaper
     @AppStorage("remuxAudio")       private var remuxAudio: Bool = true
     @AppStorage("enableAEC")        private var enableAEC: Bool = false
@@ -568,10 +568,10 @@ struct HotkeyView: View {
     }
 
     private func applyRecommendedShortcuts() {
-        let recommended = KeyboardShortcuts.Name.recommendedForCurrentOS
-        let targetByName = Dictionary(uniqueKeysWithValues: recommended)
-        let targetShortcuts = Set(recommended.map(\.1))
-        // Clear any existing binding that would collide with a preset key before registering.
+        let applicable = KeyboardShortcuts.Name.recommendedForCurrentOS.filter { !$0.1.isTakenBySystem }
+        let targetByName = Dictionary(uniqueKeysWithValues: applicable)
+        let targetShortcuts = Set(applicable.map(\.1))
+        // Clear any existing binding that would collide with an applicable preset key before registering.
         for name in KeyboardShortcuts.Name.all {
             if let existing = KeyboardShortcuts.getShortcut(for: name),
                targetShortcuts.contains(existing),
@@ -579,7 +579,7 @@ struct HotkeyView: View {
                 KeyboardShortcuts.setShortcut(nil, for: name)
             }
         }
-        for (name, shortcut) in recommended where !shortcut.isTakenBySystem {
+        for (name, shortcut) in applicable {
             if KeyboardShortcuts.getShortcut(for: name) != shortcut {
                 KeyboardShortcuts.setShortcut(shortcut, for: name)
             }
@@ -595,8 +595,14 @@ struct HotkeyView: View {
     }
 
     private func recorder(for name: KeyboardShortcuts.Name) -> some View {
-        KeyboardShortcuts.Recorder("", name: name) { _ in
+        KeyboardShortcuts.Recorder(for: name) { _ in
             DispatchQueue.main.async { refreshShortcutState() }
+        }
+        .shortcutValidation { shortcut in
+            if let conflict = KeyboardShortcuts.Name.all.first(where: { $0 != name && KeyboardShortcuts.getShortcut(for: $0) == shortcut }) {
+                return .disallow(reason: String(format: "This shortcut is already used by \"%@\".".local, conflict.localizedTitle))
+            }
+            return .allow
         }
     }
 
@@ -608,6 +614,7 @@ struct HotkeyView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Button("Use Recommended Shortcuts") { applyRecommendedShortcuts() }
                             .disabled(matchesRecommended)
@@ -643,6 +650,7 @@ struct HotkeyView: View {
                     .font(.footnote)
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             SGroupBox {
                 SItem(label: "Save Current Frame") { recorder(for: .saveFrame) }
@@ -651,6 +659,12 @@ struct HotkeyView: View {
             }
         }
         .onAppear { refreshShortcutState() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshShortcutState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("KeyboardShortcuts_shortcutByNameDidChange"))) { _ in
+            refreshShortcutState()
+        }
     }
 }
 
@@ -663,6 +677,7 @@ struct BlocklistView: View {
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .foregroundColor(Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -727,6 +742,23 @@ extension KeyboardShortcuts.Name {
         .screenMagnifier,
     ]
 
+    var localizedTitle: String {
+        switch self {
+        case .showPanel: return "Open Main Panel".local
+        case .stop: return "Stop Recording".local
+        case .pauseResume: return "Pause / Resume".local
+        case .toggleMicMute: return "Toggle Microphone Mute".local
+        case .discard: return "Discard Recording".local
+        case .startWithAudio: return "Record System Audio".local
+        case .startWithScreen: return "Record Current Screen".local
+        case .startWithWindow: return "Record Topmost Window".local
+        case .startWithArea: return "Select Area to Record".local
+        case .saveFrame: return "Save Current Frame".local
+        case .screenMagnifier: return "Toggle Screen Magnifier".local
+        default: return rawValue
+        }
+    }
+
     /// Opt-in preset applied only when the user clicks "Use Recommended Shortcuts".
     /// Uses ⌃⌥⌘ combinations to avoid colliding with system and common app shortcuts,
     /// and intentionally leaves destructive "Discard Recording" unset.
@@ -747,18 +779,5 @@ extension KeyboardShortcuts.Name {
             (.startWithArea, .init(.four, modifiers: mods)),
         ])
         return preset
-    }
-}
-
-extension AppDelegate {
-    @available(macOS 13.0, *)
-    @objc func setLoginItem(_ sender: NSMenuItem) {
-        sender.state = sender.state == .on ? .off : .on
-        do {
-            if sender.state == .on { try SMAppService.mainApp.register() }
-            if sender.state == .off { try SMAppService.mainApp.unregister() }
-        }catch{
-            print("Failed to \(sender.state == .on ? "enable" : "disable") launch at login: \(error.localizedDescription)")
-        }
     }
 }

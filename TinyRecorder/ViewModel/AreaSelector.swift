@@ -72,7 +72,7 @@ struct resizeView: View {
                     .focused($focusedField, equals: .width)
                     .onChange(of: areaWidth) { newValue in
                         if !appDelegate.isResizing {
-                            areaWidth = min(max(newValue, 1), screen.width)
+                            areaWidth = min(max(newValue, 20), screen.width)
                             resize()
                         }
                     }
@@ -83,7 +83,7 @@ struct resizeView: View {
                     .focused($focusedField, equals: .height)
                     .onChange(of: areaHeight) { newValue in
                         if !appDelegate.isResizing {
-                            areaHeight = min(max(newValue, 1), screen.height)
+                            areaHeight = min(max(newValue, 20), screen.height)
                             resize()
                         }
                     }
@@ -124,7 +124,6 @@ struct AreaSelector: View {
     @State private var isPopoverShowing = false
     @State private var resizePopoverShowing = false
     @State private var autoStop = 0
-    @State private var nsWindow: NSWindow?
     
     var screen: SCDisplay!
     var generation: Int = 0
@@ -140,9 +139,7 @@ struct AreaSelector: View {
                 HStack(spacing: 6) {
                     Spacer()
                     Button(action: {
-                        nsWindow?.close()
-                        for w in NSApp.windows.filter({$0.title == "Area Selector".local }) { w.close() }
-                        appDelegate.stopAreaSelectorScreenMonitor()
+                        appDelegate.closeAreaSelection()
                         WindowHighlighter.shared.registerMouseMonitor(mode: 2)
                     }, label: {
                         VStack(spacing:0){
@@ -165,6 +162,7 @@ struct AreaSelector: View {
                         }
                     }).buttonStyle(.plain)
                     Button(action: {
+                        appDelegate.stopAreaSelectorScreenMonitor()
                         resizePopoverShowing = true
                     }, label: {
                         VStack{
@@ -199,6 +197,7 @@ struct AreaSelector: View {
                     OptionsView().padding(.horizontal, 10)
                     Spacer()
                     Button(action: {
+                        appDelegate.stopAreaSelectorScreenMonitor()
                         isPopoverShowing = true
                     }, label: {
                         Image(systemName: "timer")
@@ -239,13 +238,7 @@ struct AreaSelector: View {
                 }
             }.padding(.horizontal, 10)
             Button(action: {
-                /*for w in NSApp.windows.filter({ $0.title == "Area Selector".local || $0.title == "Start Recording".local}) { w.close() }
-                if let monitor = keyMonitor {
-                    NSEvent.removeMonitor(monitor)
-                    keyMonitor = nil
-                }
-                appDelegate.stopGlobalMouseMonitor()*/
-                nsWindow?.close()
+                appDelegate.closeAreaSelection()
             }, label: {
                 Image(systemName: "x.circle")
                     .font(.system(size: 12, weight: .bold))
@@ -258,7 +251,7 @@ struct AreaSelector: View {
         }
         .focusable(false)
         .frame(width: 790, height: 90)
-        .background(WindowAccessor(onWindowOpen: { w in nsWindow = w }, onWindowClose: {
+        .background(WindowAccessor(onWindowClose: {
             // The selector is being moved to another display or has already been replaced by a newer session.
             if isSwitchingAreaSelectorScreen || generation != areaSelectionGeneration { return }
             DispatchQueue.main.async {
@@ -273,7 +266,6 @@ struct AreaSelector: View {
         Analytics.recordingRequested(.screenarea, picker: "area")
         closeAllWindow()
         appDelegate.stopAreaSelectorScreenMonitor()
-        var window = NSWindow()
         guard let area = SCContext.screenArea, let nsScreen = screen.nsScreen else {
             Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
             return
@@ -281,7 +273,7 @@ struct AreaSelector: View {
         let frame = NSRect(x: Int(area.origin.x + nsScreen.frame.minX - 4),
                            y: Int(area.origin.y + nsScreen.frame.minY - 4),
                            width: Int(area.width + 8), height: Int(area.height + 8))
-        window = NSWindow(contentRect: frame, styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: frame, styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
         window.hasShadow = false
         window.level = .screenSaver
         window.ignoresMouseEvents = true
@@ -315,7 +307,6 @@ class ScreenshotOverlayView: NSView {
     var dragIng: Bool = false
     var activeHandle: ResizeHandle = .none
     var lastMouseLocation: NSPoint?
-    var maxFrame: NSRect?
     var size: NSSize
     var force: Bool
     var origin: NSPoint?
@@ -372,12 +363,10 @@ class ScreenshotOverlayView: NSView {
         }
         updateMaskLayer()
         updateSelectionLayer()
-        setupControlPoints()
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        maxFrame = dirtyRect
     }
 
      private func updateMaskLayer() {

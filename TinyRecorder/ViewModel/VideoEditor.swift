@@ -1,6 +1,7 @@
 import UniformTypeIdentifiers
 import UserNotifications
 import SwiftUI
+import Combine
 import AVKit
 
 class RecorderPlayerModel: NSObject, ObservableObject {
@@ -9,8 +10,9 @@ class RecorderPlayerModel: NSObject, ObservableObject {
     var fileUrl: URL?
     var playerItem: AVPlayerItem!
     weak var nsWindow: NSWindow?
-    private var timeJumpObserver: NSObjectProtocol?
     private var observedItem: AVPlayerItem?
+    private var trimmingCancellable: AnyCancellable?
+    private var didBeginTrimming = false
     
     override init() {
         self.playerView = AVPlayerView()
@@ -22,20 +24,19 @@ class RecorderPlayerModel: NSObject, ObservableObject {
         removeObservers()
     }
     
-    /// 移除 KVO 与通知观察者（可重复调用）
+    /// 移除 KVO 与 Combine 观察者（可重复调用）
     private func removeObservers() {
         if let item = observedItem {
             item.removeObserver(self, forKeyPath: #keyPath(AVPlayerItem.status))
             observedItem = nil
         }
-        if let token = timeJumpObserver {
-            NotificationCenter.default.removeObserver(token)
-            timeJumpObserver = nil
-        }
+        trimmingCancellable?.cancel()
+        trimmingCancellable = nil
     }
     
     func loadVideo(fromUrl: URL, completion: @escaping () -> Void) {
         removeObservers()
+        didBeginTrimming = false
         fileUrl = fromUrl
         asset = AVAsset(url: fromUrl)
         guard let asset = asset else { return }
@@ -46,12 +47,13 @@ class RecorderPlayerModel: NSObject, ObservableObject {
         playerItem.addObserver(self, forKeyPath: #keyPath(AVPlayerItem.status), options: [.new], context: nil)
         observedItem = playerItem
         
-        timeJumpObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemTimeJumped, object: playerItem, queue: .main) { [weak self] _ in
-            guard let self = self else { return }
-            if self.playerView.canBeginTrimming {
+        trimmingCancellable = playerView.publisher(for: \.canBeginTrimming)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] canTrim in
+                guard let self, canTrim, self.playerItem?.status == .readyToPlay else { return }
+                self.startTrimmingIfReady()
                 completion()
             }
-        }
     }
     
     override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
@@ -75,75 +77,84 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                 return
             }
             if self.playerView.canBeginTrimming {
-                self.playerView.beginTrimming { [weak self] result in
-                    guard let self = self else { return }
-                    if result == .okButton {
-                        guard let fileUrl = self.fileUrl, let asset = self.asset else {
-                            self.nsWindow?.close()
-                            return
-                        }
-                        let startTime = playerItem.reversePlaybackEndTime
-                        let endTime = playerItem.forwardPlaybackEndTime
-                        guard startTime.isValid, endTime.isValid else {
-                            self.nsWindow?.close()
-                            return
-                        }
-                        let timeRange = CMTimeRangeFromTimeToTime(start: startTime, end: endTime)
-                        let fileEnding = fileUrl.pathExtension.lowercased()
-                        let fileType: AVFileType
-                        switch fileEnding {
-                        case VideoFormat.mov.rawValue: fileType = .mov
-                        case VideoFormat.mp4.rawValue: fileType = .mp4
-                        default:
-                            SCContext.showNotification(title: "Failed to save file".local, body: "loaded unknown video format".local, id: "quickrecorder.error.\(UUID().uuidString)")
-                            self.nsWindow?.close()
-                            return
-                        }
-                        let dateFormatter = DateFormatter()
-                        dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
-                        let basePath = fileUrl.deletingPathExtension().path
-                        let stamp = dateFormatter.string(from: Date())
-                        var filePath = basePath + " (Cropped in ".local + "\(stamp))." + fileEnding
-                        if fd.fileExists(atPath: filePath) {
-                            var n = 2
-                            repeat {
-                                filePath = basePath + " (Cropped in ".local + "\(stamp) \(n))." + fileEnding
-                                n += 1
-                            } while fd.fileExists(atPath: filePath)
-                        }
-                        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
-                            SCContext.showNotification(title: "Failed to save file".local, body: "Unable to create export session.".local, id: "quickrecorder.error.\(UUID().uuidString)")
-                            self.nsWindow?.close()
-                            return
-                        }
-                        session.outputURL = filePath.url
-                        session.outputFileType = fileType
-                        session.timeRange = timeRange
-                        SCContext.beginFinalization()
-                        session.exportAsynchronously {
-                            defer { SCContext.endFinalization() }
-                            if session.status != .completed {
-                                let err = session.error?.localizedDescription ?? "Unknown Error".local
-                                print("Error: \(err)")
-                                SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
-                            } else {
-                                print("Trimmed video exported successfully.")
-                                let content = UNMutableNotificationContent()
-                                content.title = "Clip Saved".local
-                                content.body = String(format: "File saved to: %@".local, filePath)
-                                content.sound = UNNotificationSound.default
-                                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-                                let request = UNNotificationRequest(identifier: "quickrecorder.completed.\(UUID().uuidString)", content: content, trigger: trigger)
-                                UNUserNotificationCenter.current().add(request) { error in
-                                    if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
-                                }
-                            }
-                        }
-                        self.nsWindow?.close()
+                self.startTrimmingIfReady()
+            }
+        }
+    }
+
+    private func startTrimmingIfReady() {
+        guard !didBeginTrimming, let playerItem = self.playerItem, self.playerView.canBeginTrimming else { return }
+        didBeginTrimming = true
+        trimmingCancellable?.cancel()
+        trimmingCancellable = nil
+        self.playerView.beginTrimming { [weak self] result in
+            guard let self = self else { return }
+            if result == .okButton {
+                guard let fileUrl = self.fileUrl, let asset = self.asset else {
+                    self.nsWindow?.close()
+                    return
+                }
+                // Untouched trim handles stay kCMTimeInvalid (meaning 0 and duration respectively).
+                let startTime = playerItem.reversePlaybackEndTime.isNumeric ? playerItem.reversePlaybackEndTime : .zero
+                let endTime = playerItem.forwardPlaybackEndTime.isNumeric ? playerItem.forwardPlaybackEndTime : playerItem.duration
+                guard endTime.isNumeric, CMTimeCompare(endTime, startTime) > 0 else {
+                    self.nsWindow?.close()
+                    return
+                }
+                let timeRange = CMTimeRangeFromTimeToTime(start: startTime, end: endTime)
+                let fileEnding = fileUrl.pathExtension.lowercased()
+                let fileType: AVFileType
+                switch fileEnding {
+                case VideoFormat.mov.rawValue: fileType = .mov
+                case VideoFormat.mp4.rawValue: fileType = .mp4
+                default:
+                    SCContext.showNotification(title: "Failed to save file".local, body: "loaded unknown video format".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                    self.nsWindow?.close()
+                    return
+                }
+                let dateFormatter = DateFormatter()
+                dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
+                let basePath = fileUrl.deletingPathExtension().path
+                let stamp = dateFormatter.string(from: Date())
+                var filePath = basePath + " (Cropped in ".local + "\(stamp))." + fileEnding
+                if fd.fileExists(atPath: filePath) {
+                    var n = 2
+                    repeat {
+                        filePath = basePath + " (Cropped in ".local + "\(stamp) \(n))." + fileEnding
+                        n += 1
+                    } while fd.fileExists(atPath: filePath)
+                }
+                guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+                    SCContext.showNotification(title: "Failed to save file".local, body: "Unable to create export session.".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                    self.nsWindow?.close()
+                    return
+                }
+                session.outputURL = filePath.url
+                session.outputFileType = fileType
+                session.timeRange = timeRange
+                SCContext.beginFinalization()
+                session.exportAsynchronously {
+                    defer { SCContext.endFinalization() }
+                    if session.status != .completed {
+                        let err = session.error?.localizedDescription ?? "Unknown Error".local
+                        print("Error: \(err)")
+                        SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
                     } else {
-                        self.nsWindow?.close()
+                        print("Trimmed video exported successfully.")
+                        let content = UNMutableNotificationContent()
+                        content.title = "Clip Saved".local
+                        content.body = String(format: "File saved to: %@".local, filePath)
+                        content.sound = UNNotificationSound.default
+                        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+                        let request = UNNotificationRequest(identifier: "quickrecorder.completed.\(UUID().uuidString)", content: content, trigger: trigger)
+                        UNUserNotificationCenter.current().add(request) { error in
+                            if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
+                        }
                     }
                 }
+                self.nsWindow?.close()
+            } else {
+                self.nsWindow?.close()
             }
         }
     }

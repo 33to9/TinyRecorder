@@ -378,3 +378,7 @@
 "Clear All" = "すべてクリア";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "他のアプリとの競合を避けるため、ショートカットは初期状態では未設定になっています。";
 "Use Recommended Shortcuts" = "おすすめショートカットを適用";
+"Audio files are not loaded." = "オーディオファイルが読み込まれていません。";
+"Unable to create the render buffer." = "レンダーバッファを作成できませんでした。";
+"Offline rendering failed (status %d)." = "オフラインレンダリングに失敗しました（ステータス %d）。";
+"This shortcut is already used by \"%@\"." = "このショートカットは「%@」で既に使用されています。";

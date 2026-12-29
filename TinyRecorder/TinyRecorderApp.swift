@@ -101,8 +101,8 @@ struct TinyRecorderApp: App {
                                     guard let nsSplitView = findNSSplitVIew(view: w.contentView),
                                           let controller = nsSplitView.delegate as? NSSplitViewController else { return }
                                     controller.splitViewItems.first?.canCollapse = false
-                                    controller.splitViewItems.first?.minimumThickness = 140
-                                    controller.splitViewItems.first?.maximumThickness = 140
+                                    controller.splitViewItems.first?.minimumThickness = 180
+                                    controller.splitViewItems.first?.maximumThickness = 180
                                 }
                                 w.orderFront(nil)
                             }
@@ -145,7 +145,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var recordingMicMenuItem: NSMenuItem?
     private var singleInstanceStarted = false
     private var isMagnifierCaptureInFlight = false
+    private var pendingMagnifierEvent: NSEvent?
     private let magnifierQueue = DispatchQueue(label: "com.33to9.TinyRecorder.magnifier", qos: .userInteractive)
+    private var mainPanel: EscPanel?
+    private var mainPanelCloseObserver: NSObjectProtocol?
     var filter: SCContentFilter?
     var isResizing = false
 
@@ -209,80 +212,115 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func screenMagnifierReLocation(event: NSEvent) {
-        if !SCContext.isMagnifierEnabled || hideScreenMagnifier { screenMagnifier.orderOut(nil); return }
+        if !SCContext.isMagnifierEnabled || hideScreenMagnifier {
+            pendingMagnifierEvent = nil
+            screenMagnifier.orderOut(nil)
+            return
+        }
         let mouseLocation = event.locationInWindow
         var windowFrame = screenMagnifier.frame
         windowFrame.origin = NSPoint(x: mouseLocation.x - windowFrame.width / 2, y: mouseLocation.y - windowFrame.height / 2)
         screenMagnifier.setFrameOrigin(windowFrame.origin)
-        // Coalesce rapid pointer moves so only one screenshot capture runs at a time.
-        guard !isMagnifierCaptureInFlight else { return }
+        // Coalesce rapid pointer moves so only one screenshot capture runs at a time, while
+        // remembering the latest event so the final pointer position is never left stale.
+        if isMagnifierCaptureInFlight {
+            pendingMagnifierEvent = event
+            return
+        }
         // Capture only the small area around the cursor (Cocoa global coordinates),
         // which also works across multiple displays.
         let rect = NSRect(x: mouseLocation.x - 67, y: mouseLocation.y - 58, width: 134, height: 116)
         if #available(macOS 14.0, *) {
             guard let display = SCContext.getSCDisplayWithMouse(), let nsScreen = display.nsScreen else { return }
-            let localRect = CGRect(
+            let idealRect = CGRect(
                 x: rect.origin.x - nsScreen.frame.minX,
                 y: nsScreen.frame.maxY - rect.maxY,
                 width: rect.width,
                 height: rect.height
-            ).intersection(CGRect(origin: .zero, size: nsScreen.frame.size))
+            )
+            let localRect = idealRect.intersection(CGRect(origin: .zero, size: nsScreen.frame.size))
             guard !localRect.isNull, localRect.width >= 2, localRect.height >= 2 else { return }
-            let filter = SCContentFilter(display: display, excludingWindows: SCContext.getSelfWindows() ?? [])
+            let offset = CGSize(
+                width: (localRect.midX - idealRect.midX) * 3,
+                height: (localRect.midY - idealRect.midY) * 3
+            )
+            // Exclude the entire TinyRecorder app (including the magnifier window itself and
+            // cursor highlight) so SCScreenshotManager never captures a recursive hall-of-mirrors.
+            let excludedApps = SCContext.getSelf().map { [$0] } ?? []
+            let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
             let config = SCStreamConfiguration()
             config.sourceRect = localRect
             let scale = nsScreen.backingScaleFactor
             config.width = max(2, Int(localRect.width * scale))
             config.height = max(2, Int(localRect.height * scale))
             config.showsCursor = false
-            config.captureResolution = .nominal
+            config.captureResolution = .best
             isMagnifierCaptureInFlight = true
             SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { [weak self] cgImage, _ in
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.isMagnifierCaptureInFlight = false
-                    guard SCContext.isMagnifierEnabled && !hideScreenMagnifier, let cgImage else { return }
-                    let image = NSImage(cgImage: cgImage, size: localRect.size)
-                    let magnifierView = ScreenMagnifier(screenShot: image, event: event)
-                    if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
-                        host.rootView = magnifierView
-                    } else {
-                        screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                    if SCContext.isMagnifierEnabled && !hideScreenMagnifier, let cgImage {
+                        let image = NSImage(cgImage: cgImage, size: localRect.size)
+                        let magnifierView = ScreenMagnifier(screenShot: image, offset: offset)
+                        if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
+                            host.rootView = magnifierView
+                        } else {
+                            screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                        }
+                        screenMagnifier.orderFront(nil)
                     }
-                    screenMagnifier.orderFront(nil)
+                    if let next = self.pendingMagnifierEvent {
+                        self.pendingMagnifierEvent = nil
+                        self.screenMagnifierReLocation(event: next)
+                    }
                 }
             }
         } else {
+            let primaryHeight = NSScreen.screens.first?.frame.height
             isMagnifierCaptureInFlight = true
             magnifierQueue.async { [weak self] in
-                let croppedImage = NSImage.createScreenShot(cocoaRect: rect)
+                let croppedImage = NSImage.createScreenShot(cocoaRect: rect, primaryHeight: primaryHeight)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.isMagnifierCaptureInFlight = false
-                    guard SCContext.isMagnifierEnabled && !hideScreenMagnifier, let croppedImage else { return }
-                    let magnifierView = ScreenMagnifier(screenShot: croppedImage, event: event)
-                    if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
-                        host.rootView = magnifierView
-                    } else {
-                        screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                    if SCContext.isMagnifierEnabled && !hideScreenMagnifier, let croppedImage {
+                        let magnifierView = ScreenMagnifier(screenShot: croppedImage)
+                        if let host = screenMagnifier.contentView as? NSHostingView<ScreenMagnifier> {
+                            host.rootView = magnifierView
+                        } else {
+                            screenMagnifier.contentView = NSHostingView(rootView: magnifierView)
+                        }
+                        screenMagnifier.orderFront(nil)
                     }
-                    screenMagnifier.orderFront(nil)
+                    if let next = self.pendingMagnifierEvent {
+                        self.pendingMagnifierEvent = nil
+                        self.screenMagnifierReLocation(event: next)
+                    }
                 }
             }
         }
     }
     
     func registerGlobalMouseMonitor() {
-        if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .mouseMoved, .rightMouseUp, .rightMouseDown, .rightMouseDragged, .leftMouseUp,  .leftMouseDown, .leftMouseDragged, .otherMouseUp, .otherMouseDown, .otherMouseDragged]) { event in
-            self.mousePointerReLocation(event: event)
-            self.screenMagnifierReLocation(event: event)
+        let install = {
+            if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .mouseMoved, .rightMouseUp, .rightMouseDown, .rightMouseDragged, .leftMouseUp,  .leftMouseDown, .leftMouseDragged, .otherMouseUp, .otherMouseDown, .otherMouseDragged]) { event in
+                self.mousePointerReLocation(event: event)
+                self.screenMagnifierReLocation(event: event)
+            }
         }
+        if Thread.isMainThread { install() } else { DispatchQueue.main.async(execute: install) }
     }
         
     func stopGlobalMouseMonitor() {
-        mousePointer.orderOut(nil)
-        if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
+        let remove = {
+            self.pendingMagnifierEvent = nil
+            mousePointer.orderOut(nil)
+            screenMagnifier.orderOut(nil)
+            if let monitor = mouseMonitor { NSEvent.removeMonitor(monitor); mouseMonitor = nil }
+        }
+        if Thread.isMainThread { remove() } else { DispatchQueue.main.async(execute: remove) }
     }
     
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -432,7 +470,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
             if SCContext.streamType == nil { NSApp.activate(ignoringOtherApps: true) }
         }
-        KeyboardShortcuts.onKeyDown(for: .saveFrame) { if SCContext.stream != nil { SCContext.saveFrame = true }}
+        KeyboardShortcuts.onKeyDown(for: .saveFrame) {
+            if SCContext.stream != nil {
+                SCContext.streamQueue.async { SCContext.saveFrame = true }
+            }
+        }
         KeyboardShortcuts.onKeyDown(for: .screenMagnifier) { if SCContext.stream != nil { SCContext.isMagnifierEnabled.toggle() }}
         KeyboardShortcuts.onKeyDown(for: .stop) { self.dockStopRecording() }
         KeyboardShortcuts.onKeyDown(for: .discard) { if SCContext.stream != nil { SCContext.discardRecording() } }
@@ -868,38 +910,50 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func showMainPanel(opener: String) {
         guard SCContext.streamType == nil, SCContext.stream == nil, !countdownPanel.isVisible else { return }
-        if let existing = NSApp.windows.first(where: { $0 is EscPanel && $0.title == "TinyRecorder".local && $0.isVisible }) {
+        if let existing = mainPanel, existing.isVisible {
             existing.makeKeyAndOrderFront(self)
             return
         }
         let offset = (!showOnDock && !showMenubar) ? 127 : 0
         let width = isMacOS12 ? 800 : 928
-        let mainPanel = EscPanel(contentRect: NSRect(x: 0, y: 0, width: width + offset, height: 100), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        mainPanel.contentView = NSHostingView(rootView: ContentView())
+        let panel: EscPanel
+        if let existing = mainPanel {
+            panel = existing
+            panel.setContentSize(NSSize(width: width + offset, height: 100))
+        } else {
+            let created = EscPanel(contentRect: NSRect(x: 0, y: 0, width: width + offset, height: 100), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+            created.title = "TinyRecorder".local
+            created.isOpaque = false
+            created.level = .floating
+            created.isRestorable = false
+            created.backgroundColor = .clear
+            created.isReleasedWhenClosed = false
+            created.isMovableByWindowBackground = true
+            created.collectionBehavior = [.canJoinAllSpaces]
+            if let old = mainPanelCloseObserver { NotificationCenter.default.removeObserver(old) }
+            mainPanelCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: created, queue: .main) { [weak created] _ in
+                created?.contentView = nil
+            }
+            mainPanel = created
+            panel = created
+        }
+        panel.contentView = NSHostingView(rootView: ContentView())
         Analytics.toolbarOpened(from: opener)
-        mainPanel.title = "TinyRecorder".local
-        mainPanel.isOpaque = false
-        mainPanel.level = .floating
-        mainPanel.isRestorable = false
-        mainPanel.backgroundColor = .clear
-        mainPanel.isReleasedWhenClosed = false
-        mainPanel.isMovableByWindowBackground = true
-        mainPanel.collectionBehavior = [.canJoinAllSpaces]
-        mainPanel.center()
-        if let screen = mainPanel.screen {
-            let wX = (screen.frame.width - mainPanel.frame.width) / 2 + screen.frame.minX
-            let wY = (screen.frame.height - mainPanel.frame.height) / 2 + screen.frame.minY
-            mainPanel.setFrameOrigin(NSPoint(x: wX, y: wY))
+        panel.center()
+        if let screen = panel.screen {
+            let wX = (screen.frame.width - panel.frame.width) / 2 + screen.frame.minX
+            let wY = (screen.frame.height - panel.frame.height) / 2 + screen.frame.minY
+            panel.setFrameOrigin(NSPoint(x: wX, y: wY))
         }
         // Reopen where the user last dragged it (#159), if that spot is still on a screen
         if let saved = ud.string(forKey: mainPanelOriginKey) {
             let origin = NSPointFromString(saved)
-            let rect = NSRect(origin: origin, size: mainPanel.frame.size)
+            let rect = NSRect(origin: origin, size: panel.frame.size)
             if NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: rect.midX, y: rect.midY)) }) {
-                mainPanel.setFrameOrigin(origin)
+                panel.setFrameOrigin(origin)
             }
         }
-        mainPanel.makeKeyAndOrderFront(self)
+        panel.makeKeyAndOrderFront(self)
         if #unavailable(macOS 13) { NSApp.activate(ignoringOtherApps: true) }
         PopoverState.shared.isShowing = false
     }
@@ -1612,6 +1666,9 @@ func closeAllWindow(except: String = "") {
     for w in NSApp.windows where transientTitles.contains(w.title) {
         if !except.isEmpty && w.title.contains(except) { continue }
         w.close()
+        if w.title == "Area Selector".local || w.title == "Start Recording".local || w.title == windowStartBarTitle {
+            w.contentView = nil
+        }
     }
 }
 
@@ -1756,7 +1813,7 @@ extension NSImage {
     /// Captures the screen (all windows except our own).
     /// - Parameter cocoaRect: area to capture in Cocoa global coordinates (bottom-left origin
     ///   of the primary display). `nil` captures everything (`CGRect.infinite`).
-    static func createScreenShot(cocoaRect: NSRect? = nil) -> NSImage? {
+    static func createScreenShot(cocoaRect: NSRect? = nil, primaryHeight: CGFloat? = nil) -> NSImage? {
         let excludedAppBundleIDs = ["com.33to9.TinyRecorder"]
         var exclusionPIDs = [Int]()
         for app in NSWorkspace.shared.runningApplications {
@@ -1781,9 +1838,10 @@ extension NSImage {
         pointer.deallocate()
 
         var bounds = CGRect.infinite
-        if let r = cocoaRect, let primaryHeight = NSScreen.screens.first?.frame.height {
+        let resolvedPrimaryHeight = primaryHeight ?? (Thread.isMainThread ? NSScreen.screens.first?.frame.height : nil)
+        if let r = cocoaRect, let h = resolvedPrimaryHeight {
             // Cocoa (bottom-left origin) -> CG global (top-left origin of the primary display)
-            bounds = CGRect(x: r.origin.x, y: primaryHeight - r.origin.y - r.height, width: r.width, height: r.height)
+            bounds = CGRect(x: r.origin.x, y: h - r.origin.y - r.height, width: r.width, height: r.height)
         }
         guard let imageRef = CGImage(windowListFromArrayScreenBounds: bounds, windowArray: cWindowIDArray, imageOption: []) else {
             print("No image available")

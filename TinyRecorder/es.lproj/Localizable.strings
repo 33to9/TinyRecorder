@@ -379,3 +379,7 @@
 "Clear All" = "Borrar todo";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "Los atajos de teclado no están asignados de forma predeterminada para evitar conflictos con otras apps.";
 "Use Recommended Shortcuts" = "Usar atajos recomendados";
+"Audio files are not loaded." = "Los archivos de audio no están cargados.";
+"Unable to create the render buffer." = "No se pudo crear el búfer de renderizado.";
+"Offline rendering failed (status %d)." = "Error en el renderizado sin conexión (estado %d).";
+"This shortcut is already used by \"%@\"." = "Este atajo ya se usa para \"%@\".";

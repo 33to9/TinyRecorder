@@ -378,3 +378,7 @@
 "Clear All" = "Alle löschen";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "Tastenkurzbefehle sind standardmäßig nicht belegt, um Konflikte mit anderen Apps zu vermeiden.";
 "Use Recommended Shortcuts" = "Empfohlene Kurzbefehle verwenden";
+"Audio files are not loaded." = "Audiodateien sind nicht geladen.";
+"Unable to create the render buffer." = "Der Render-Puffer konnte nicht erstellt werden.";
+"Offline rendering failed (status %d)." = "Offline-Rendering fehlgeschlagen (Status %d).";
+"This shortcut is already used by \"%@\"." = "Dieser Kurzbefehl wird bereits für „%@“ verwendet.";

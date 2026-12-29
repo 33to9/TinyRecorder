@@ -20,7 +20,7 @@ struct ContentViewNew: View {
     @AppStorage("recordMic") private var recordMic: Bool = false
     @AppStorage("micDevice") private var micDevice: String = "default"
     @AppStorage("showOnDock") private var showOnDock: Bool = true
-    @AppStorage("showMenubar") private var showMenubar: Bool = false
+    @AppStorage("showMenubar") private var showMenubar: Bool = true
 
     var appDelegate = AppDelegate.shared
     
@@ -205,7 +205,10 @@ struct ContentViewNew: View {
                         SelectorView(title: "Mobile Device".local, symbol: "apps.ipad").cornerRadius(8)
                     }).buttonStyle(.plain)
                         .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom) {
-                            iDevicePopoverView(closePopover: { isPopoverShowing = false })
+                            iDevicePopoverView(closePopover: {
+                                isPopoverShowing = false
+                                PopoverState.shared.isShowing = false
+                            })
                         }
                     Divider().frame(height: 70)
                     Button(action: {

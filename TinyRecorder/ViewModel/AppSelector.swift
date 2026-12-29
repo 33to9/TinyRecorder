@@ -88,7 +88,7 @@ struct AppSelector: View {
                                     let index = allApps.firstIndex(where: { $0.key == screen }) ?? 0
                                     ScrollView(.vertical) {
                                         VStack(spacing: 8) {
-                                            ForEach(0..<apps.count/5 + 1, id: \.self) { rowIndex in
+                                            ForEach(0..<((apps.count + 4) / 5), id: \.self) { rowIndex in
                                                 HStack(spacing: 20) {
                                                     ForEach(0..<5, id: \.self) { columnIndex in
                                                         let index = 5 * rowIndex + columnIndex
@@ -156,6 +156,8 @@ struct AppSelector: View {
                         if let s = NSApp.windows.first(where: { $0.title == "App Selector".local && $0.isVisible })?.screen,
                            let index = allApps.firstIndex(where: { $0.key.displayID == s.displayID }) {
                             selectedTab = index
+                        } else if selectedTab >= allApps.count {
+                            selectedTab = 0
                         }
                     }
                 }

@@ -203,7 +203,10 @@ struct PreviewView: View {
         guard isCurrent else { return }
         withAnimation(.easeIn(duration: 0.2)) { opacity = 0.0 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if isCurrent { nsWindow?.close() }
+            if isCurrent {
+                nsWindow?.close()
+                nsWindow?.contentView = nil
+            }
         }
     }
     

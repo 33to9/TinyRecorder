@@ -9,7 +9,9 @@ import SwiftUI
 struct ScreenMagnifier: View {
     // Plain properties (not @State) so the hosting view's rootView can be updated in place.
     var screenShot: NSImage
-    var event: NSEvent
+    /// Offset (in points) applied when the capture rect is clipped by a display edge so the
+    /// pixel under the pointer stays centered inside the magnifier window.
+    var offset: CGSize = .zero
     
     var body: some View {
         ZStack {
@@ -27,38 +29,9 @@ struct ScreenMagnifier: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: screenShot.size.width * 3, height: screenShot.size.height * 3)
+                        .offset(offset)
                 )
-        }
-    }
-    
-    func getOpacity(_ event: NSEvent) -> Double {
-        switch event.type {
-        case .rightMouseDown, .rightMouseDragged, .leftMouseDown, .leftMouseDragged, .otherMouseDown, .otherMouseDragged:
-            return 0.8
-        default:
-            return 0.3
-        }
-    }
-    
-    func getColor(_ event: NSEvent) -> Color {
-        switch event.type {
-        case .rightMouseDown, .rightMouseDragged:
-            return .purple
-        case .leftMouseDown, .leftMouseDragged:
-            return .blue
-        case .otherMouseDown, .otherMouseDragged:
-            return .orange
-        default:
-            return .gray
-        }
-    }
-    
-    func getStrokeColor(_ event: NSEvent) -> Color {
-        switch event.type {
-        case .leftMouseUp, .rightMouseUp, .otherMouseUp, .mouseMoved:
-            return .black
-        default:
-            return .clear
+                .clipped()
         }
     }
 }

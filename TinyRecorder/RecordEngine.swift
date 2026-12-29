@@ -29,22 +29,25 @@ extension AppDelegate {
         print("Recording aborted: \(reason)")
         let quiet = SCContext.recQuiet
         let recordingID = Analytics.recordingID
+        let failedType = SCContext.streamType
+        let failedPath = SCContext.filePath
+        let failedPath1 = SCContext.filePath1
         SCContext.recOutputBase = nil
         SCContext.recQuiet = false
         SCContext.discardRequested = false
         SCContext.autoStop = 0
-        Analytics.startFailed(step: step, type: SCContext.streamType, error: error, reason: analyticsReason)
+        Analytics.startFailed(step: step, type: failedType, error: error, reason: analyticsReason)
         SCContext.savingFinished(recordingID: recordingID, file: nil, error: reason.local)
         Analytics.recordingID = nil
         SCContext.streamQueue.sync {
             SCContext.isStopping = true
             SCContext.activeStream = nil
+            SCContext.saveFrame = false
             SCContext.isPresenterON = false
             SCContext.isCameraReady = false
             SCContext.presenterType = "OFF"
         }
         HiddenAppsWatcher.stop()
-        SCContext.stopMicCapture()
         if let stream = SCContext.stream { stream.stopCapture() }
         SCContext.stream = nil
         if let writer = SCContext.vW, writer.status == .writing { writer.cancelWriting() }
@@ -54,9 +57,19 @@ extension AppDelegate {
         SCContext.micInput = nil
         SCContext.audioFile = nil
         SCContext.audioFile2 = nil
+        SCContext.filePath = nil
+        SCContext.filePath1 = nil
+        SCContext.filePath2 = nil
+        // Clean up any partial .qma package / 0-byte audio file created before startCapture failed.
+        if failedType == .systemaudio {
+            for p in [failedPath, failedPath1].compactMap({ $0 }) where !p.isEmpty && fd.fileExists(atPath: p) {
+                try? fd.removeItem(atPath: p)
+            }
+        }
         DiskSpace.stopMonitoring()
         SleepPreventer.shared.allowSleep()
         DispatchQueue.main.async {
+            SCContext.stopMicCapture()
             if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
             SCContext.streamType = nil
             SCContext.startTime = nil
@@ -106,55 +119,41 @@ extension AppDelegate {
         // HDR needs a 10-bit HEVC hardware encoder; without one the writer produces an empty
         // file (#144, #94). The toggle is disabled in that case, this covers old settings.
         if recordHDR && !hevcHardwareEncoderAvailable { recordHDR = false }
+        let failEarly = { (step: String, reason: String, error: Error?, message: String?) in
+            let quiet = SCContext.recQuiet
+            SCContext.streamType = nil
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            SCContext.autoStop = 0
+            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
+            Analytics.startFailed(step: step, type: requestedType, error: error, reason: reason)
+            if let message {
+                if quiet {
+                    SCContext.showNotification(title: "Failed to Record".local, body: message, id: "quickrecorder.error.\(UUID().uuidString)")
+                } else {
+                    _ = createAlert(title: "Failed to Record".local, message: message, button1: "OK").runModal()
+                }
+            }
+        }
         var isDirectory: ObjCBool = false
         let outputPath = saveDirectory ?? SCContext.defaultSaveDirectory
         if fd.fileExists(atPath: outputPath, isDirectory: &isDirectory) {
             if !isDirectory.boolValue {
-                let quiet = SCContext.recQuiet
-                SCContext.streamType = nil
-                SCContext.recOutputBase = nil
-                SCContext.recQuiet = false
-                SCContext.autoStop = 0
-                Analytics.startFailed(step: "output", type: requestedType, reason: "outputPathIsFile")
-                if quiet {
-                    SCContext.showNotification(title: "Failed to Record".local, body: "The output path is a file instead of a folder!".local, id: "quickrecorder.error.\(UUID().uuidString)")
-                } else {
-                    _ = createAlert(title: "Failed to Record".local, message: "The output path is a file instead of a folder!".local, button1: "OK").runModal()
-                }
+                failEarly("output", "outputPathIsFile", nil, "The output path is a file instead of a folder!".local)
                 return
             }
         } else {
             do {
                 try fd.createDirectory(atPath: outputPath, withIntermediateDirectories: true, attributes: nil)
             } catch {
-                let quiet = SCContext.recQuiet
-                SCContext.streamType = nil
-                SCContext.recOutputBase = nil
-                SCContext.recQuiet = false
-                SCContext.autoStop = 0
-                Analytics.startFailed(step: "output", type: requestedType, error: error, reason: "outputFolder")
-                if quiet {
-                    SCContext.showNotification(title: "Failed to Record".local, body: "Unable to create output folder!".local, id: "quickrecorder.error.\(UUID().uuidString)")
-                } else {
-                    _ = createAlert(title: "Failed to Record".local, message: "Unable to create output folder!".local, button1: "OK").runModal()
-                }
+                failEarly("output", "outputFolder", error, "Unable to create output folder!".local)
                 return
             }
         }
         let targetDir = SCContext.recOutputBase.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } ?? outputPath
         if let free = DiskSpace.availableBytes(at: targetDir), free < DiskSpace.startThreshold {
-            let quiet = SCContext.recQuiet
-            SCContext.streamType = nil
-            SCContext.recOutputBase = nil
-            SCContext.recQuiet = false
-            SCContext.autoStop = 0
-            Analytics.startFailed(step: "output", type: requestedType, reason: "lowDiskSpace")
             let msg = String(format: "Not enough free disk space! Only %@ left on the output volume.".local, DiskSpace.formatted(free))
-            if quiet {
-                SCContext.showNotification(title: "Failed to Record".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
-            } else {
-                _ = createAlert(title: "Failed to Record".local, message: msg, button1: "OK").runModal()
-            }
+            failEarly("output", "lowDiskSpace", nil, msg)
             return
         }
         
@@ -168,11 +167,7 @@ extension AppDelegate {
         if let screens = screens {
             SCContext.screen = content.displays.first(where: { $0.displayID == screens.displayID })
         } else {
-            SCContext.streamType = nil
-            SCContext.recOutputBase = nil
-            SCContext.recQuiet = false
-            SCContext.autoStop = 0
-            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            failEarly("content", "targetUnavailable", nil, nil)
             return
         }
         
@@ -180,11 +175,7 @@ extension AppDelegate {
             let windowIDs = Set(windows.map(\.windowID))
             SCContext.window = content.windows.filter({ windowIDs.contains($0.windowID) })
         } else if SCContext.streamType == .window || SCContext.streamType == .windows {
-            SCContext.streamType = nil
-            SCContext.recOutputBase = nil
-            SCContext.recQuiet = false
-            SCContext.autoStop = 0
-            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            failEarly("content", "targetUnavailable", nil, nil)
             return
         }
         
@@ -192,11 +183,7 @@ extension AppDelegate {
             let processIDs = Set(applications.map(\.processID))
             SCContext.application = content.applications.filter({ processIDs.contains($0.processID) })
         } else if SCContext.streamType == .application {
-            SCContext.streamType = nil
-            SCContext.recOutputBase = nil
-            SCContext.recQuiet = false
-            SCContext.autoStop = 0
-            Analytics.startFailed(step: "content", type: requestedType, reason: "targetUnavailable")
+            failEarly("content", "targetUnavailable", nil, nil)
             return
         }
         
@@ -501,6 +488,19 @@ extension AppDelegate {
         }
         let stream = SCStream(filter: filter, configuration: conf, delegate: self)
         let streamID = ObjectIdentifier(stream)
+        let isStillOwned = {
+            SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
+        }
+        let cleanupLostOwnership = { (createdWriter: AVAssetWriter?) async in
+            if let createdWriter, createdWriter.status == .writing { createdWriter.cancelWriting() }
+            try? await stream.stopCapture()
+            await MainActor.run {
+                if SCContext.streamType == nil {
+                    SCContext.stopMicCapture()
+                    SleepPreventer.shared.allowSleep()
+                }
+            }
+        }
         let stillActiveBeforeStart: Bool = SCContext.streamQueue.sync {
             if SCContext.isStopping { return false }
             SCContext.activeStream = streamID
@@ -512,57 +512,62 @@ extension AppDelegate {
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
         // Which part of the start-up failed, for the statistics
         var step = "capture"
+        var localWriter: AVAssetWriter?
         do {
             // 所有回调使用同一个串行队列，避免与停止流程竞争
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: SCContext.streamQueue)
             if #available(macOS 13, *) { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: SCContext.streamQueue) }
             if !audioOnly {
+                guard isStillOwned() else { await cleanupLostOwnership(nil); return }
                 step = "output"
                 try initVideo(conf: conf)
-            } else {
-                //SCContext.startTime = Date.now
+                localWriter = SCContext.vW
             }
             // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
             if SCContext.recMic {
+                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
                 step = "microphone"
                 if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined && !SCContext.recQuiet {
                     let granted = await AVCaptureDevice.requestAccess(for: .audio)
                     Analytics.microphonePermission(granted: granted, context: "recording")
                 }
-                try startMicRecording()
+                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+                try await MainActor.run { try self.startMicRecording() }
             }
+            guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
             step = "capture"
             try await stream.startCapture()
         } catch {
             print("capture failed: \(error)")
-            let stillOwned = SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
-            if stillOwned {
+            if isStillOwned() {
                 abortRecording(reason: error.localizedDescription, step: step, error: error)
             } else {
-                try? await stream.stopCapture()
+                await cleanupLostOwnership(localWriter)
             }
             return
         }
         // 启动期间用户可能已经停止或重启了录制
-        let stillOwnedAfterStart = SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
-        if !stillOwnedAfterStart {
+        guard isStillOwned() else {
             // stopRecording() 在 startCapture 完成前就执行了，那时停不掉这个 stream：在这里补停，
             // 否则它会一直采集（录制指示一直亮），回调还可能写进下一次录制
-            try? await stream.stopCapture()
-            if SCContext.streamType == nil { SleepPreventer.shared.allowSleep() }
+            await cleanupLostOwnership(localWriter)
             return
         }
-        if !audioOnly { registerGlobalMouseMonitor() }
+        let watchPath = SCContext.filePath
         HiddenAppsWatcher.start(stream: stream, filter: filter)
-        if let watchPath = SCContext.filePath {
-            DiskSpace.startMonitoring(watchPath) { free in
-                let msg = String(format: "The output disk is almost full, only %@ left.".local, DiskSpace.formatted(free))
-                SCContext.showNotification(title: "Recording Stopped".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
-                SCContext.stopRecording(reason: "lowDiskSpace")
-            }
-        }
         Analytics.recordingStarted(SCContext.streamType, id: attemptID)
-        DispatchQueue.main.async { updateStatusBar() }
+        DispatchQueue.main.async {
+            guard isStillOwned() else { return }
+            if !audioOnly { self.registerGlobalMouseMonitor() }
+            if let watchPath {
+                DiskSpace.startMonitoring(watchPath) { free in
+                    let msg = String(format: "The output disk is almost full, only %@ left.".local, DiskSpace.formatted(free))
+                    SCContext.showNotification(title: "Recording Stopped".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
+                    SCContext.stopRecording(reason: "lowDiskSpace")
+                }
+            }
+            updateStatusBar()
+        }
     }
 
     func prepareAudioRecording() throws {
@@ -728,15 +733,23 @@ final class HiddenAppsWatcher {
         holdLock.unlock()
     }
 
-    /// 录制停止时调用（主线程）
+    /// 录制停止时调用（任意线程安全：立即解除帧定格，主线程清理计时器与观察者）
     static func stop() {
         resetHold()
-        guard let watcher = shared else { return }
-        shared = nil
-        watcher.holdTimeout?.cancel()
-        watcher.appsObservation?.invalidate()
-        watcher.pollTimer?.invalidate()
-        watcher.windowTimer?.invalidate()
+        let tearDown = {
+            guard let watcher = shared else { return }
+            shared = nil
+            watcher.holdTimeout?.cancel()
+            watcher.holdTimeout = nil
+            watcher.appsObservation?.invalidate()
+            watcher.appsObservation = nil
+            watcher.pollTimer?.invalidate()
+            watcher.pollTimer = nil
+            watcher.windowTimer?.invalidate()
+            watcher.windowTimer = nil
+            watcher.stream = nil
+        }
+        if Thread.isMainThread { tearDown() } else { DispatchQueue.main.async(execute: tearDown) }
     }
 
     /// 要排除的 bundle ID：当前的排除名单，加上本次录制已经排除的（含「隐藏控制中心」）
@@ -1017,7 +1030,12 @@ extension AppDelegate {
     func outputVideoEffectDidStart(for stream: SCStream) {
         let id = ObjectIdentifier(stream)
         let delay = TimeInterval(poSafeDelay)
-        DispatchQueue.main.async { camWindow.close() }
+        DispatchQueue.main.async {
+            camWindow.close()
+            camWindow.contentView = nil
+            hideMousePointer = false
+            hideScreenMagnifier = false
+        }
         print("[Presenter Overlay ON]")
         SCContext.streamQueue.async {
             guard SCContext.activeStream == id else { return }
@@ -1050,41 +1068,6 @@ extension AppDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         // 运行在 streamQueue 上：只处理当前录制的 stream，忽略已放弃的旧 stream
         if SCContext.activeStream != ObjectIdentifier(stream) { return }
-        if SCContext.saveFrame, let imageBuffer = sampleBuffer.imageBuffer {
-            SCContext.saveFrame = false
-            let isHDR = recordHDR
-            let url = "\(SCContext.getFilePath(capture: true)).png".url
-            let baseCI = CIImage(cvPixelBuffer: imageBuffer)
-            if !isHDR {
-                // Render CGImage immediately so SCStream's IOSurface buffer is returned right away,
-                // then encode PNG and write to disk off streamQueue to avoid dropping live frames.
-                if let cgImage = Self.frameSaveCIContext.createCGImage(baseCI, from: baseCI.extent) {
-                    Self.frameSaveQueue.async {
-                        if let error = ScriptTargets.writeImage(cgImage, to: url.path) {
-                            print("Error saving frame: \(error)")
-                        }
-                    }
-                }
-            } else {
-                let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
-                // Image exposure needs to be increased by one stop to match the original
-                let adjusted = baseCI.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
-                if let cgImage = Self.frameSaveCIContext.createCGImage(adjusted, from: adjusted.extent, format: .RGBA16, colorSpace: colorSpace) {
-                    Self.frameSaveQueue.async {
-                        let outCI = CIImage(cgImage: cgImage)
-                        do {
-                            if #available(macOS 14.0, *) {
-                                try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGB10, colorSpace: colorSpace)
-                            } else {
-                                try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGBA8, colorSpace: colorSpace)
-                            }
-                        } catch {
-                            print("Error saving HDR frame: \(error)")
-                        }
-                    }
-                }
-            }
-        }
         // 本回调运行在 SCContext.streamQueue（串行）上
         if SCContext.isStopping { return }
         // 纯音频录制时的屏幕帧没有用处，也不能参与暂停偏移计算
@@ -1108,6 +1091,41 @@ extension AppDelegate {
                   status == .complete else { return }
             // 名单内 App 正在被排除：这段画面不写入，录像停在上一帧（见 HiddenAppsWatcher）
             if HiddenAppsWatcher.shouldDropFrame(SampleBuffer) { return }
+            if SCContext.saveFrame, let imageBuffer = SampleBuffer.imageBuffer {
+                SCContext.saveFrame = false
+                let isHDR = recordHDR
+                let url = "\(SCContext.getFilePath(capture: true)).png".url
+                let baseCI = CIImage(cvPixelBuffer: imageBuffer)
+                if !isHDR {
+                    // Render CGImage immediately so SCStream's IOSurface buffer is returned right away,
+                    // then encode PNG and write to disk off streamQueue to avoid dropping live frames.
+                    if let cgImage = Self.frameSaveCIContext.createCGImage(baseCI, from: baseCI.extent) {
+                        Self.frameSaveQueue.async {
+                            if let error = ScriptTargets.writeImage(cgImage, to: url.path) {
+                                print("Error saving frame: \(error)")
+                            }
+                        }
+                    }
+                } else {
+                    let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
+                    // Image exposure needs to be increased by one stop to match the original
+                    let adjusted = baseCI.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
+                    if let cgImage = Self.frameSaveCIContext.createCGImage(adjusted, from: adjusted.extent, format: .RGBA16, colorSpace: colorSpace) {
+                        Self.frameSaveQueue.async {
+                            let outCI = CIImage(cgImage: cgImage)
+                            do {
+                                if #available(macOS 14.0, *) {
+                                    try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGB10, colorSpace: colorSpace)
+                                } else {
+                                    try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGBA8, colorSpace: colorSpace)
+                                }
+                            } catch {
+                                print("Error saving HDR frame: \(error)")
+                            }
+                        }
+                    }
+                }
+            }
             if !SCContext.consumeResume(SampleBuffer) { return }
             
             guard let writer = SCContext.vW, writer.status == .writing, let videoInput = SCContext.vwInput else { return }

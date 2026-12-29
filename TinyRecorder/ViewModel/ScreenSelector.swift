@@ -74,7 +74,7 @@ struct ScreenSelector: View {
                             let count = viewModel.screenThumbnails.count
                             ScrollView(.vertical) {
                                 VStack(spacing: 14){
-                                    ForEach(0..<viewModel.screenThumbnails.count/2 + 1, id: \.self) { rowIndex in
+                                    ForEach(0..<((count + 1) / 2), id: \.self) { rowIndex in
                                         HStack(spacing: 30) {
                                             ForEach(0..<2, id: \.self) { columnIndex in
                                                 let index = 2 * rowIndex + columnIndex

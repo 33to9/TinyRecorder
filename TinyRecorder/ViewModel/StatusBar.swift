@@ -262,14 +262,14 @@ struct StatusBarItem: View {
                         if visible {
                             statusBarOccludedSince = nil
                             if !popoverState.isControlPanelPinned {
-                                NSApp.windows.first(where: { $0.title == "Recording Controller".local })?.close()
+                                closeRecordingController()
                             }
                             return
                         }
                         // The user can turn the on-screen controller off completely (#250)
                         if !ud.bool(forKey: "showFloatingController") {
                             if !popoverState.isControlPanelPinned && controlPanel.isVisible {
-                                controlPanel.close()
+                                closeRecordingController()
                             }
                             return
                         }
@@ -367,6 +367,13 @@ struct StatusBarItem: View {
             hideScreenMagnifier = hovering
         }
     }
+}
+
+/// Closes the floating Recording Controller and drops its SwiftUI hosting view so its
+/// 0.5s updateTimer subscription does not keep firing while hidden.
+func closeRecordingController() {
+    if controlPanel.isVisible { controlPanel.close() }
+    controlPanel.contentView = nil
 }
 
 /// Shows (or brings to front) the floating Recording Controller window.

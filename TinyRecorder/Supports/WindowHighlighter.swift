@@ -25,12 +25,15 @@ struct HighlightMask: View {
         color
             .opacity(0.2)
             .cornerRadius(10)
-            .help("\(app) - \(title)")
+            .help(title.isEmpty ? app : "\(app) - \(title)")
             .onPressGesture {
                 guard !isResolving else { return }
                 isResolving = true
+                let gen = WindowHighlighter.shared.selectionGeneration
                 WindowHighlighter.shared.resolveSCWindow(withID: UInt32(windowID)) { w in
                     isResolving = false
+                    guard gen == WindowHighlighter.shared.selectionGeneration,
+                          WindowHighlighter.shared.targetWindowID == windowID else { return }
                     if let w, let d = SCContext.getSCDisplayWithMouse() {
                         WindowHighlighter.shared.stopMouseMonitor()
                         Analytics.pickerTargetSelected(WindowHighlighter.shared.pickerKind)
@@ -54,7 +57,7 @@ struct WindowStartBar: View {
     @State private var isPopoverShowing = false
     @State private var autoStop = 0
 
-    static let size = NSSize(width: 720, height: 90)
+    static let size = NSSize(width: 760, height: 90)
 
     var body: some View {
         ZStack {
@@ -116,7 +119,7 @@ struct WindowStartBar: View {
                     }
                 }).buttonStyle(.plain)
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 16)
         }
         .focusable(false)
         .frame(width: WindowStartBar.size.width, height: WindowStartBar.size.height)
@@ -129,7 +132,6 @@ struct WindowStartBar: View {
         closeAllWindow()
         switch mode {
         case 2:
-            var dashWindow = NSWindow()
             guard let nsScreen = display.nsScreen else {
                 Analytics.startFailed(step: "content", type: .screenarea, reason: "targetUnavailable")
                 return
@@ -147,7 +149,7 @@ struct WindowStartBar: View {
             let frame = NSRect(x: Int(area.origin.x - 3),
                                y: Int(area.origin.y - 3),
                                width: Int(area.width + 6), height: Int(area.height + 6))
-            dashWindow = NSWindow(contentRect: frame, styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
+            let dashWindow = NSWindow(contentRect: frame, styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
             dashWindow.hasShadow = false
             dashWindow.level = .screenSaver
             dashWindow.ignoresMouseEvents = true
@@ -175,6 +177,7 @@ class WindowHighlighter {
     var mouseMonitorL: Any?
     var keyMonitorL: Any?
     var targetWindowID: Int?
+    var selectionGeneration: Int = 0
     var mask: EscPanel?
     /// The Start toolbar for the clicked window (see showStartBar)
     var startBar: EscPanel?
@@ -185,6 +188,7 @@ class WindowHighlighter {
     
     func registerMouseMonitor(mode: Int = 1) {
         stopMouseMonitor()
+        selectionGeneration += 1
         closeAllWindow()
         targetWindowID = nil
         mask?.close()
@@ -255,6 +259,7 @@ class WindowHighlighter {
     }
         
     func stopMouseMonitor() {
+        selectionGeneration += 1
         targetWindowID = nil
         let closeCovers = {
             for w in NSApp.windows.filter({ $0.title == "Screen Cover" }) { w.close() }

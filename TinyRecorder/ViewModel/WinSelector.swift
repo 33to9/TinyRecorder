@@ -128,7 +128,7 @@ struct WinSelector: View {
                                     let index = allApps.firstIndex(where: { $0.key.displayID == screen.displayID }) ?? 0
                                     ScrollView(.vertical) {
                                         VStack(spacing: 0) {
-                                            ForEach(0..<thumbnails.count/4 + 1, id: \.self) { rowIndex in
+                                            ForEach(0..<((thumbnails.count + 3) / 4), id: \.self) { rowIndex in
                                                 HStack(spacing: 16.5) {
                                                     ForEach(0..<4, id: \.self) { columnIndex in
                                                         let index = 4 * rowIndex + columnIndex

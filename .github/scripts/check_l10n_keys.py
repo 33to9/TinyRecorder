@@ -247,6 +247,8 @@ def main():
             if d2: problems.append("%s InfoPlist duplicates: %s" % (l, d2))
         else:
             problems.append("%s has no InfoPlist.strings" % l)
+        if not os.path.exists(lp(l, "Credits.rtf")):
+            problems.append("%s has no Credits.rtf" % l)
     A, interp = scan_code(root)
     B = set().union(*(set(loc[l]) for l in LANGS))
     C = set().union(*(set(v) for v in info.values()))

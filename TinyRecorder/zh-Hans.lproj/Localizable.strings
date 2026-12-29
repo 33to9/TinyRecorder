@@ -405,3 +405,7 @@
 "Clear All" = "清除全部";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "快捷键默认留空，以避免与其他应用冲突。";
 "Use Recommended Shortcuts" = "使用推荐快捷键";
+"Audio files are not loaded." = "音频文件尚未加载。";
+"Unable to create the render buffer." = "无法创建渲染缓冲区。";
+"Offline rendering failed (status %d)." = "离线渲染失败（状态 %d）。";
+"This shortcut is already used by \"%@\"." = "此快捷键已被「%@」使用。";

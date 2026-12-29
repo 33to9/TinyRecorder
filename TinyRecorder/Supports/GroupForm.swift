@@ -126,11 +126,16 @@ struct SInfoButton: View {
         .onChange(of: isPresented) {_ in}
         .sheet(isPresented: $isPresented) {
             VStack(alignment: .trailing) {
-                GroupBox { Text(tips).padding() }
+                GroupBox {
+                    Text(tips)
+                        .frame(width: 360, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding()
+                }
                 Button(action: {
                     isPresented = false
                 }, label: {
-                    Text("OK").frame(width: 30)
+                    Text("OK").frame(minWidth: 50)
                 }).keyboardShortcut(.defaultAction)
             }.padding()
         }

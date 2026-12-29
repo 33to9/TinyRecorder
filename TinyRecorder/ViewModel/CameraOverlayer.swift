@@ -104,6 +104,8 @@ struct SwiftCameraView: View {
                         .rotation3DEffect(.degrees(isFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0))
                     Button(action: {
                         if type == .idevice {
+                            hideMousePointer = false
+                            hideScreenMagnifier = false
                             if SCContext.streamType == .idevice {
                                 for w in NSApp.windows.filter({ $0.title == "iDevice Overlayer".local }) { w.close() }
                             } else {
@@ -166,6 +168,10 @@ struct SwiftCameraView: View {
             hideMousePointer = false
             hideScreenMagnifier = false
         }
+        .background(WindowAccessor(onWindowClose: {
+            hideMousePointer = false
+            hideScreenMagnifier = false
+        }))
     }
 }
 
@@ -205,6 +211,10 @@ struct CameraPopoverView: View {
                         return
                     }
                     SCContext.withCameraAccess {
+                        if !SCContext.recordDevice.isEmpty {
+                            SCContext.recordDevice = ""
+                            AVOutputClass.shared.closePreview()
+                        }
                         SCContext.recordCam = camera.localizedName
                         appDelegate.closeCamera()
                         appDelegate.recordingCamera(with: camera)
@@ -249,6 +259,10 @@ struct CameraPopoverView: View {
                             return
                         }
                         SCContext.withCameraAccess {
+                            if !SCContext.recordCam.isEmpty {
+                                SCContext.recordCam = ""
+                                appDelegate.closeCamera()
+                            }
                             SCContext.recordDevice = device.localizedName
                             AVOutputClass.shared.closePreview()
                             AVOutputClass.shared.startRecording(with: device, mute: true, didOutput: false)
@@ -284,6 +298,13 @@ struct CameraPopoverView: View {
                 }
             }
         }.padding(5)
+        .onAppear {
+            // Mirror iDevicePopoverView's delayed re-poll after enabling screen-capture devices
+            // for the first time so an already-plugged iPhone appears on first open.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                devices = SCContext.getiDevice()
+            }
+        }
         // iPhones/iPads appear a moment after the first device list is opened (see
         // SCContext.allowScreenCaptureDevices), and can be plugged in or removed meanwhile
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in

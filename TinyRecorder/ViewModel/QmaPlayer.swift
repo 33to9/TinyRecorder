@@ -423,6 +423,13 @@ class AudioPlayerManager: ObservableObject {
     private var fileEncoder = "aac"
     private var packageURL: URL?
     private var seekTime: Double = 0
+    private var playbackGeneration = 0
+    private let cancelLock = NSLock()
+    private var _exportCancelled = false
+    private var exportCancelled: Bool {
+        get { cancelLock.lock(); defer { cancelLock.unlock() }; return _exportCancelled }
+        set { cancelLock.lock(); defer { cancelLock.unlock() }; _exportCancelled = newValue }
+    }
     private let exportQueue = DispatchQueue(label: "com.33to9.TinyRecorder.qmaexport")
     /// Created on demand in showSavePanel(). Never create it in init(): this object is built by
     /// @StateObject during a SwiftUI view update, and NSSavePanel's init runs layout through its
@@ -471,8 +478,10 @@ class AudioPlayerManager: ObservableObject {
             audioFile1 = try AVAudioFile(forReading: package.appendingPathComponent("sys.\(format)"))
             audioFile2 = try AVAudioFile(forReading: package.appendingPathComponent("mic.\(format)"))
             
-            let dur1 = Double(audioFile1?.length ?? 0) / (audioFile1?.processingFormat.sampleRate ?? 48000.0)
-            let dur2 = Double(audioFile2?.length ?? 0) / (audioFile2?.processingFormat.sampleRate ?? 48000.0)
+            let rate1 = audioFile1?.processingFormat.sampleRate ?? 0
+            let rate2 = audioFile2?.processingFormat.sampleRate ?? 0
+            let dur1 = rate1 > 0 ? Double(audioFile1?.length ?? 0) / rate1 : 0
+            let dur2 = rate2 > 0 ? Double(audioFile2?.length ?? 0) / rate2 : 0
             audioLength = max(dur1, dur2)
             
             engine.stop()
@@ -484,8 +493,21 @@ class AudioPlayerManager: ObservableObject {
         }
     }
     
+    @discardableResult
+    private func ensureEngineRunning() -> Bool {
+        if engine.isRunning { return true }
+        do {
+            try engine.start()
+            return engine.isRunning
+        } catch {
+            print("Audio engine start error: \(error)")
+            return false
+        }
+    }
+
     func play() {
         guard let audioFile1 = audioFile1, let audioFile2 = audioFile2 else { return }
+        guard ensureEngineRunning() else { return }
         if !isScheduled {
             // 只有在停止/播放结束后才重新调度整段文件；暂停后继续播放直接 play()
             playerNode1.scheduleFile(audioFile1, at: nil, completionHandler: nil)
@@ -493,7 +515,7 @@ class AudioPlayerManager: ObservableObject {
             lastStartTime = 0
             isScheduled = true
         }
-        if !engine.isRunning { try? engine.start() }
+        playbackGeneration += 1
         playerNode1.play()
         playerNode2.play()
         stopProgressTimer()
@@ -509,6 +531,7 @@ class AudioPlayerManager: ObservableObject {
     }
     
     func stop() {
+        playbackGeneration += 1
         playerNode1.stop()
         playerNode2.stop()
         stopProgressTimer()
@@ -529,41 +552,54 @@ class AudioPlayerManager: ObservableObject {
         isScheduled = false
         
         // 两个文件的采样率/长度可能不同，分别计算
-        let startFrame1 = AVAudioFramePosition(seekTime * audioFile1.processingFormat.sampleRate)
-        let startFrame2 = AVAudioFramePosition(seekTime * audioFile2.processingFormat.sampleRate)
+        let rate1 = audioFile1.processingFormat.sampleRate
+        let rate2 = audioFile2.processingFormat.sampleRate
+        let startFrame1 = rate1 > 0 ? AVAudioFramePosition(seekTime * rate1) : audioFile1.length
+        let startFrame2 = rate2 > 0 ? AVAudioFramePosition(seekTime * rate2) : audioFile2.length
         let remaining1 = audioFile1.length - startFrame1
         let remaining2 = audioFile2.length - startFrame2
         let maxCount = AVAudioFramePosition(AVAudioFrameCount.max)
         
-        if remaining1 > 0 {
+        if remaining1 > 0 || remaining2 > 0 {
             lastStartTime = seekTime
-            playerNode1.scheduleSegment(audioFile1, startingFrame: startFrame1, frameCount: AVAudioFrameCount(min(remaining1, maxCount)), at: nil, completionHandler: nil)
+            if remaining1 > 0 {
+                playerNode1.scheduleSegment(audioFile1, startingFrame: startFrame1, frameCount: AVAudioFrameCount(min(remaining1, maxCount)), at: nil, completionHandler: nil)
+            }
             if remaining2 > 0 {
                 playerNode2.scheduleSegment(audioFile2, startingFrame: startFrame2, frameCount: AVAudioFrameCount(min(remaining2, maxCount)), at: nil, completionHandler: nil)
             }
             isScheduled = true
-            progress = audioLength > 0 ? seekTime / audioLength : 0
+            progress = audioLength > 0 ? min(1.0, seekTime / audioLength) : 0
             if isPlaying || shouldPlay {
-                playerNode1.play()
-                playerNode2.play()
+                guard ensureEngineRunning() else {
+                    isPlaying = false
+                    return
+                }
+                playbackGeneration += 1
+                if remaining1 > 0 { playerNode1.play() }
+                if remaining2 > 0 { playerNode2.play() }
                 startProgressTimer()
                 isPlaying = true
             }
         } else {
             stop()
         }
-        
-        
     }
     
     private func startProgressTimer() {
+        let gen = playbackGeneration
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            if let lastRenderTime = self.playerNode1.lastRenderTime, let playerTime = self.playerNode1.playerTime(forNodeTime: lastRenderTime) {
+            guard let self = self, self.playbackGeneration == gen else { return }
+            let activeNode: AVAudioPlayerNode = self.playerNode1.isPlaying ? self.playerNode1 : self.playerNode2
+            if let lastRenderTime = activeNode.lastRenderTime,
+               let playerTime = activeNode.playerTime(forNodeTime: lastRenderTime),
+               playerTime.sampleRate > 0 {
                 let currentTime = self.lastStartTime + Double(playerTime.sampleTime) / playerTime.sampleRate
-                self.progress = self.audioLength > 0 ? currentTime / self.audioLength : 0
-                if currentTime > self.audioLength {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.progress = self.audioLength > 0 ? min(1.0, max(0.0, currentTime / self.audioLength)) : 0
+                if currentTime >= self.audioLength {
+                    self.stopProgressTimer()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                        guard let self, self.playbackGeneration == gen else { return }
                         self.stop()
                     }
                 }
@@ -581,13 +617,15 @@ class AudioPlayerManager: ObservableObject {
     }
     
     func reset() {
+        exportCancelled = true
         stop()
-        exportQueue.sync {
-            playerNode1.reset()
-            playerNode2.reset()
-            engine.stop()
-            audioFile1 = nil
-            audioFile2 = nil
+        exportQueue.async { [weak self] in
+            guard let self else { return }
+            self.playerNode1.reset()
+            self.playerNode2.reset()
+            self.engine.stop()
+            self.audioFile1 = nil
+            self.audioFile2 = nil
         }
     }
     
@@ -612,17 +650,20 @@ class AudioPlayerManager: ObservableObject {
             renderURL = finalURL
         }
         let restoreRealtimeEngine = (completion == nil)
+        exportCancelled = false
         DispatchQueue.main.async { self.exporting = true }
         
         exportQueue.async {
             do {
                 guard let audioFile1 = self.audioFile1, let audioFile2 = self.audioFile2 else {
-                    throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Audio files are not loaded."])
+                    throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Audio files are not loaded.".local])
                 }
                 let audioSettings = SCContext.updateAudioSettings(format: self.fileEncoder)
                 let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 2, interleaved: false)!
-                let dur1 = Double(audioFile1.length) / audioFile1.processingFormat.sampleRate
-                let dur2 = Double(audioFile2.length) / audioFile2.processingFormat.sampleRate
+                let rate1 = audioFile1.processingFormat.sampleRate
+                let rate2 = audioFile2.processingFormat.sampleRate
+                let dur1 = rate1 > 0 ? Double(audioFile1.length) / rate1 : 0
+                let dur2 = rate2 > 0 ? Double(audioFile2.length) / rate2 : 0
                 let totalFrames = AVAudioFramePosition(ceil(max(dur1, dur2) * outputFormat.sampleRate))
 
                 // Inner scope ensures `outputFile` is deallocated and flushed to disk
@@ -640,17 +681,21 @@ class AudioPlayerManager: ObservableObject {
                     self.playerNode2.play()
                     
                     guard let buffer = AVAudioPCMBuffer(pcmFormat: self.engine.manualRenderingFormat, frameCapacity: self.engine.manualRenderingMaximumFrameCount) else {
-                        throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create the render buffer."])
+                        throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unable to create the render buffer.".local])
                     }
                     
                     while self.engine.manualRenderingSampleTime < totalFrames {
+                        if self.exportCancelled {
+                            throw CancellationError()
+                        }
                         let framesToRender = min(UInt32(buffer.frameCapacity), UInt32(totalFrames - self.engine.manualRenderingSampleTime))
                         let status = try self.engine.renderOffline(framesToRender, to: buffer)
                         if status == .success {
                             try outputFile.write(from: buffer)
                         } else {
                             // 离线渲染无法继续：直接报错退出循环，避免死循环
-                            throw NSError(domain: "QmaExportError", code: status.rawValue, userInfo: [NSLocalizedDescriptionKey: "Offline rendering failed (status \(status.rawValue))."])
+                            let msg = String(format: "Offline rendering failed (status %d).".local, Int32(status.rawValue))
+                            throw NSError(domain: "QmaExportError", code: status.rawValue, userInfo: [NSLocalizedDescriptionKey: msg])
                         }
                     }
                 }
@@ -688,6 +733,13 @@ class AudioPlayerManager: ObservableObject {
                         )
                     }
                     DispatchQueue.main.async { completion?(finalURL, nil) }
+                }
+            } catch is CancellationError {
+                try? fd.removeItem(at: renderURL)
+                self.restoreEngineAfterExport(startRealtime: false)
+                DispatchQueue.main.async {
+                    self.exporting = false
+                    completion?(nil, nil)
                 }
             } catch {
                 if saveAsMP3 { try? fd.removeItem(at: renderURL) }
@@ -736,7 +788,8 @@ class AudioPlayerManager: ObservableObject {
         
         panel.accessoryView = accessoryView
         
-        panel.begin { response in
+        panel.begin { [weak self] response in
+            self?.panel = nil
             if response == .OK {
                 let exportAsMP3 = (checkBox.state == .on)
                 completion(panel.url, exportAsMP3)
@@ -747,10 +800,13 @@ class AudioPlayerManager: ObservableObject {
     }
     
     @objc private func checkBoxToggled(_ sender: NSButton) {
-        panel?.close()
-        panel = nil
-        exportMP3.toggle()
-        export()
+        exportMP3 = (sender.state == .on)
+        guard let panel else { return }
+        let ext = exportMP3 ? "mp3" : fileFormat
+        let base = (panel.nameFieldStringValue as NSString).deletingPathExtension
+        if !base.isEmpty {
+            panel.nameFieldStringValue = "\(base).\(ext)"
+        }
     }
 }
 

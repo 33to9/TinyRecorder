@@ -18,7 +18,7 @@ struct ContentView: View {
     @AppStorage("recordMic") private var recordMic: Bool = false
     @AppStorage("micDevice") private var micDevice: String = "default"
     @AppStorage("showOnDock") private var showOnDock: Bool = true
-    @AppStorage("showMenubar") private var showMenubar: Bool = false
+    @AppStorage("showMenubar") private var showMenubar: Bool = true
 
     var appDelegate = AppDelegate.shared
     
@@ -218,7 +218,10 @@ struct ContentView: View {
                     })
                     .buttonStyle(.plain)
                     .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom) {
-                        iDevicePopoverView(closePopover: { isPopoverShowing = false })
+                        iDevicePopoverView(closePopover: {
+                            isPopoverShowing = false
+                            if fromStatusBar { PopoverState.shared.isShowing = false }
+                        })
                     }
                     Divider().frame(height: 70)
                     Button(action: {
@@ -444,7 +447,10 @@ extension AppDelegate {
     func closeAreaSelection() {
         // Left without starting (after Start the session has already ended)
         Analytics.pickerClosed("area")
-        for w in NSApp.windows.filter({ $0.isVisible && ($0.title == "Area Selector".local || $0.title == "Start Recording".local) }) { w.close() }
+        for w in NSApp.windows.filter({ $0.title == "Area Selector".local || $0.title == "Start Recording".local }) {
+            if w.isVisible { w.close() }
+            w.contentView = nil
+        }
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
@@ -458,7 +464,9 @@ extension AppDelegate {
         let screenshotWindow = ScreenshotWindow(contentRect: screen.frame, backing: .buffered, defer: false, size: size, force: noPanel, origin: origin)
         screenshotWindow.title = "Area Selector".local
         screenshotWindow.orderFrontRegardless()
-        screenshotWindow.makeKey()
+        if !noPanel {
+            screenshotWindow.makeKey()
+        }
         if !noPanel {
             var wX = (screen.frame.width - 790) / 2 + screen.frame.minX
             var wY = screen.visibleFrame.minY + 80

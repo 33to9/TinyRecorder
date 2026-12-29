@@ -405,3 +405,7 @@
 "Clear All" = "清除全部";
 "Shortcuts are unset by default to avoid conflicts with other apps." = "快速鍵預設留空，以避免與其他應用程式衝突。";
 "Use Recommended Shortcuts" = "使用推薦快速鍵";
+"Audio files are not loaded." = "音訊檔案尚未載入。";
+"Unable to create the render buffer." = "無法建立算繪緩衝區。";
+"Offline rendering failed (status %d)." = "離線算繪失敗（狀態 %d）。";
+"This shortcut is already used by \"%@\"." = "此快速鍵已被「%@」使用。";
