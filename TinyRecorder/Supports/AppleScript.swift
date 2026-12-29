@@ -93,7 +93,7 @@ extension NSScriptCommand {
                     self.resume(error: "Already recording!".local)
                     return
                 }
-                let error = start()
+                let error = self.scriptCountdownError ?? start()
                 // Nothing will start, so don't let this command's source tag the next recording.
                 if error != nil {
                     // The arguments don't fit (no such window, invalid output path…)
@@ -106,8 +106,14 @@ extension NSScriptCommand {
         return nil
     }
 
+    /// Validates the optional "countdown" argument (0...99 seconds).
+    var scriptCountdownError: String? {
+        guard let c = scriptArgs["countdown"] as? Int else { return nil }
+        return (0...99).contains(c) ? nil : "Invalid countdown! Allowed values: 0 to 99 seconds"
+    }
+
     /// "countdown" argument: seconds to count down before recording, instead of the setting.
-    var scriptCountdown: Int? { (scriptArgs["countdown"] as? Int).map { max(0, $0) } }
+    var scriptCountdown: Int? { (scriptArgs["countdown"] as? Int).map { min(99, max(0, $0)) } }
 
     /// "showing preview false": no preview, trimmer or "completed" notification after saving,
     /// so nothing covers the screen for the script's next screenshot or recording.
@@ -437,6 +443,9 @@ class stopRecordingCommand: NSScriptCommand {
             // Stopping during the countdown cancels the recording before it starts.
             return cancelPendingCountdown() ? nil : scriptFail("Not recording.")
         }
+        if SCContext.streamType != .idevice && SCContext.stream == nil {
+            return scriptFail("The recording is still starting. Try again in a moment.")
+        }
         guard scriptArgs["wait"] as? Bool == true else {
             DispatchQueue.main.async { stopActiveRecording(reason: "script") }
             return nil
@@ -730,7 +739,26 @@ class takeScreenshotCommand: NSScriptCommand {
                 config.height = Int(size.height * CGFloat(filter.pointPixelScale))
                 config.showsCursor = false
                 config.captureResolution = .best
-                let path = output ?? "\(SCContext.getFilePath(capture: true)).png"
+                let path: String
+                if let output {
+                    path = output
+                } else {
+                    let dir = SCContext.resolvedSaveDirectory
+                    do {
+                        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                    } catch {
+                        self.resume(error: "Couldn't create the save folder \(dir): \(error.localizedDescription)")
+                        return
+                    }
+                    let base = SCContext.getFilePath(capture: true)
+                    var candidate = "\(base).png"
+                    var suffix = 2
+                    while FileManager.default.fileExists(atPath: candidate) {
+                        candidate = "\(base) (\(suffix)).png"
+                        suffix += 1
+                    }
+                    path = candidate
+                }
                 SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, error in
                     DispatchQueue.main.async {
                         guard let image else {

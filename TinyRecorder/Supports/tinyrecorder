@@ -139,6 +139,7 @@ run_script() {
     return 0
   fi
   msg=$(cat "$errfile"); rm -f "$errfile"
+  if [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
   case $msg in
     *"(-1743)"*) die "not allowed to control TinyRecorder. Allow your terminal in System Settings › Privacy & Security › Automation." ;;
     *"Can't get application id"*|*"Can’t get application id"*|*"(-600)"*|*"(-10814)"*|*"(-2700)"*) die "macOS can't find TinyRecorder. Install it from tinyrecorder.app." ;;
@@ -173,8 +174,9 @@ end run'
 }
 
 current_state() {
-  local line
-  line=$(read_status) || exit 1
+  local line rc=0
+  line=$(read_status) || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
   printf '%s' "$line" | cut -f1
 }
 
@@ -241,19 +243,48 @@ simple_command() { # simple_command <applescript command>
 # Waits until the recording has started. $1 = timeout in seconds; $2 = 1 if the user is
 # choosing what to record (the app stays idle meanwhile), 0 if it should start by itself.
 wait_for_start() {
-  local limit=$(( $1 * 2 )) i=0 state
+  local limit=$(( $1 * 2 )) i=0 state rc
   while [ $i -lt $limit ]; do
     [ "${TR_INTERRUPTED:-0}" = 0 ] || return 130
-    state=$(current_state) || exit 1
+    rc=0
+    state=$(current_state) || rc=$?
+    if [ "$rc" -eq 130 ] || [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
+    [ "$rc" -eq 0 ] || exit "$rc"
     case $state in
       recording|paused) return 0 ;;
       not-running) die "TinyRecorder is not running" ;;
       idle) [ "$2" = 0 ] && [ $i -ge 4 ] && die "the recording didn't start (it was cancelled, or the window or display went away)" ;;
     esac
-    sleep 0.5
+    sleep 0.5 || true
     i=$((i + 1))
   done
   die "the recording didn't start within $1 seconds"
+}
+
+# Cleans up after Ctrl-C / SIGTERM during wait_for_start: if a countdown or recording is
+# active (or finishing startup), stop it so we don't leave a recording running in the background.
+stop_after_interrupt() {
+  trap - INT TERM
+  TR_INTERRUPTED=0
+  local state="" tries=0
+  while [ $tries -lt 10 ]; do
+    state=$(current_state) || break
+    case $state in
+      countdown|recording|paused)
+        stop_and_save
+        return 0 ;;
+      starting)
+        sleep 0.3
+        tries=$((tries + 1)) ;;
+      *)
+        return 130 ;;
+    esac
+  done
+  if [ "$state" = starting ]; then
+    stop_and_save
+    return 0
+  fi
+  return 130
 }
 
 # Collects AppleScript parameters whose values travel in argv (never pasted into the script):
@@ -265,7 +296,7 @@ add_param() {
 
 # Absolute path for a path given on the command line (TinyRecorder doesn't know our directory).
 abs_path() {
-  case $1 in /*|~*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
+  case $1 in /*|"~"|~/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
 }
 
 check_number() { # check_number OPTION VALUE
@@ -314,7 +345,11 @@ cmd_record() {
   fi
   [ -z "$id" ] || check_number --id "$id"
   [ -z "$display" ] || check_number --display "$display"
-  [ -z "$countdown" ] || check_number --countdown "$countdown"
+  if [ -n "$countdown" ]; then
+    check_number --countdown "$countdown"
+    countdown=$((10#$countdown))
+    [ "$countdown" -le 99 ] || usage_error "--countdown must be between 0 and 99 seconds"
+  fi
   [ "$what" = window ] || [ -z "$app$id" ] || usage_error "--app and --id only go with record window"
   [ "$what" = area ] || [ -z "$display" ] || usage_error "--display only goes with record area; use 'record screen NUMBER' for a whole display"
   [ "$what" = audio ] || [ -z "$mic" ] || usage_error "--mic / --no-mic only go with record audio; use 'config --mic on' for video"
@@ -384,36 +419,35 @@ end run" ${A[@]+"${A[@]}"} >/dev/null || exit 1
   # Install Ctrl-C / TERM trap before waiting for start so interrupting during countdown
   # or startup cleanly cancels/stops the recording instead of leaving it running.
   TR_INTERRUPTED=0
-  if [ -n "$duration" ]; then
-    trap 'TR_INTERRUPTED=1' INT TERM
-  fi
+  trap 'TR_INTERRUPTED=1' INT TERM
 
-  if [ $interactive = 1 ]; then wait_for_start 600 1; else wait_for_start 120 0; fi
-  local wait_rc=$?
+  local wait_rc=0
+  if [ $interactive = 1 ]; then wait_for_start 600 1 || wait_rc=$?; else wait_for_start 120 0 || wait_rc=$?; fi
   if [ $wait_rc = 130 ] || [ "$TR_INTERRUPTED" = 1 ]; then
-    trap - INT TERM
-    stop_and_save
-    return 0
+    stop_after_interrupt
+    return $?
   fi
 
   if [ -z "$duration" ]; then
+    trap - INT TERM
     if [ $JSON = 1 ]; then echo '{"state":"recording"}'; else echo "Recording. Run 'tinyrecorder stop' to finish." >&2; fi
     return 0
   fi
   # Record for the given time; Ctrl-C ends early and still saves. Also detect early external stop.
   local s=0 cur_state=""
   while [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; do
-    sleep 1
+    sleep 1 || true
     s=$((s + 1))
     if [ $((s % 2)) -eq 0 ] && [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; then
       cur_state=$(current_state) || break
       case $cur_state in
         recording|paused) ;;
-        *) trap - INT TERM; die "recording stopped before the ${duration}s duration finished (state: $cur_state)" ;;
+        *) trap - INT TERM; TR_INTERRUPTED=0; die "recording stopped before the ${duration}s duration finished (state: $cur_state)" ;;
       esac
     fi
   done
   trap - INT TERM
+  TR_INTERRUPTED=0
   stop_and_save
 }
 
@@ -700,7 +734,8 @@ cmd_frames() {
   if [ -n "$every" ]; then
     case $every in ''|*[!0-9.]*|.|.*|*.*.*) usage_error "--every must be a number of seconds, e.g. 2 or 0.5" ;; esac
     # Milliseconds as a whole number: "0.5" as real would depend on the decimal separator.
-    ms=$(LC_ALL=C awk -v s="$every" 'BEGIN { v = s * 1000 + 0.5; if (v > 2147483647) { print "overflow"; exit } printf "%d", v }')
+    # AppleScript's integer type is 30-bit signed (max 536,870,911 ms ≈ 6.2 days).
+    ms=$(LC_ALL=C awk -v s="$every" 'BEGIN { v = s * 1000 + 0.5; if (v > 536870911) { print "overflow"; exit } printf "%d", v }')
     [ "$ms" != "overflow" ] || usage_error "--every is too large"
     [ "$ms" -gt 0 ] || usage_error "--every must be more than 0"
     A+=("$ms"); P="$P interval (((item ${#A[@]} of argv) as integer) / 1000)"
@@ -731,10 +766,18 @@ cmd_version() {
   if [ $JSON = 1 ]; then printf '{"version":%s}\n' "$(json_str "$version")"; else echo "$version"; fi
 }
 
-# --json can go anywhere.
+# --json can go anywhere before --.
 ARGS=()
+end_global=0
 for a in "$@"; do
-  if [ "$a" = --json ]; then JSON=1; else ARGS+=("$a"); fi
+  if [ $end_global = 0 ] && [ "$a" = -- ]; then
+    end_global=1
+    ARGS+=("$a")
+  elif [ $end_global = 0 ] && [ "$a" = --json ]; then
+    JSON=1
+  else
+    ARGS+=("$a")
+  fi
 done
 set -- ${ARGS[@]+"${ARGS[@]}"}
 

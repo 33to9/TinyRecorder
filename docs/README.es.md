@@ -51,10 +51,10 @@ macOS trata el dispositivo como una cámara externa, por lo que se necesita el p
 Abre Terminal, pega esto y pulsa Intro:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 ```
 
-El script descarga la última versión desde GitHub, comprueba su SHA-256, la instala en Aplicaciones y la abre. Los archivos descargados con curl no llevan el atributo de cuarentena, así que macOS no bloquea el primer inicio. El script es breve: si quieres, puedes [leerlo](../install.sh) antes.
+El script descarga la última versión directamente (sin cuenta de GitHub; si falla, recurre automáticamente a GitHub), comprueba su SHA-256 y firma de código, la instala en Aplicaciones y la abre. Los archivos descargados con curl no llevan el atributo de cuarentena, así que macOS no bloquea el primer inicio. El script es breve: si quieres, puedes [leerlo](../install.sh) antes.
 
 ### Opción 2: Homebrew
 
@@ -66,7 +66,7 @@ Si añadiste el tap por separado con `brew tap 33to9/tap`, Homebrew 7 y posterio
 
 ### Opción 3: DMG
 
-Descarga el último `TinyRecorder_vX.Y.Z.dmg` desde [Versiones](https://github.com/33to9/TinyRecorder/releases/latest), ábrelo y arrastra TinyRecorder a tu carpeta Aplicaciones.
+Descarga el último `TinyRecorder_vX.Y.Z.dmg` directamente desde [tinyrecorder.app](https://www.tinyrecorder.app/es/download) (sin cuenta de GitHub) o desde [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest), ábrelo y arrastra TinyRecorder a tu carpeta Aplicaciones.
 
 La app no está notarizada por Apple, así que macOS bloquea el primer inicio una vez:
 - **macOS 15 y posterior**: haz doble clic en la app (aparecerá un aviso), abre **Ajustes del Sistema → Privacidad y seguridad**, desplázate hacia abajo y haz clic en **Abrir igualmente**

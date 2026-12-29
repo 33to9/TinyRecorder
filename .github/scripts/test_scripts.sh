@@ -49,6 +49,188 @@ else
   fail "install.sh mandatory SHA-256 verification missing"
 fi
 
+# Mocked execution tests for install.sh (metadata parsing, fallback, validation, checksum)
+INST_SHIM="$TMP_DIR/inst-bin"
+mkdir -p "$INST_SHIM"
+cat > "$INST_SHIM/uname" <<'SHIM'
+#!/bin/sh
+echo Darwin
+SHIM
+cat > "$INST_SHIM/sw_vers" <<'SHIM'
+#!/bin/sh
+echo "15.2"
+SHIM
+# Portable SHA-256 shim matching macOS `shasum -a 256 <file>`
+cat > "$INST_SHIM/shasum" <<'SHIM'
+#!/bin/sh
+python3 -I - "$3" <<'PY'
+import hashlib, sys
+h = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+print(f"{h}  {sys.argv[1]}")
+PY
+SHIM
+# Mock JXA JSON parser using the same logic as install.sh's osascript -l JavaScript snippet
+cat > "$INST_SHIM/osascript" <<'SHIM'
+#!/bin/sh
+if [ "${1:-}" = "-l" ] && [ "${2:-}" = "JavaScript" ]; then
+  python3 -I -c '
+import json, re, sys
+raw = sys.stdin.read()
+rel = json.loads(raw)
+if not isinstance(rel, dict):
+    sys.exit(1)
+tag = rel.get("tag_name") if isinstance(rel.get("tag_name"), str) else ""
+url, digest = "", ""
+z = rel.get("zip")
+if isinstance(z, dict) and isinstance(z.get("url"), str):
+    url = z["url"]
+    digest = z.get("sha256") if isinstance(z.get("sha256"), str) else ""
+else:
+    assets = rel.get("assets")
+    if isinstance(assets, list):
+        for a in assets:
+            if isinstance(a, dict) and isinstance(a.get("name"), str) and re.search(r"_macOS\.zip$", a["name"]):
+                url = a.get("browser_download_url") if isinstance(a.get("browser_download_url"), str) else ""
+                d = a.get("digest")
+                digest = d[7:] if isinstance(d, str) and d.startswith("sha256:") else ""
+                break
+print("\n".join([tag, url, digest]))
+'
+  exit $?
+fi
+exit 0
+SHIM
+# Mock ditto to stop right after checksum succeeds so we never touch /Applications
+cat > "$INST_SHIM/ditto" <<'SHIM'
+#!/bin/sh
+echo "MOCK_DITTO_REACHED"
+exit 42
+SHIM
+cat > "$INST_SHIM/curl" <<'SHIM'
+#!/bin/bash
+out=""
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -H|--proto|--connect-timeout|--max-time|--retry|--retry-delay) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+echo "$url" >> "$MOCK_CURL_LOG"
+case "${MOCK_INSTALL_CASE:-}" in
+  html_primary)
+    case "$url" in
+      https://dl.tinyrecorder.app/latest.json)
+        echo "<html><body>502 Bad Gateway</body></html>"
+        exit 0 ;;
+      https://api.github.com/repos/33to9/TinyRecorder/releases/latest)
+        printf '{"tag_name":"v1.8.43","assets":[{"name":"TinyRecorder_v1.8.43_macOS.zip","browser_download_url":"https://github.com/33to9/TinyRecorder/releases/download/v1.8.43/TinyRecorder_v1.8.43_macOS.zip","digest":"sha256:%s"}]}' "$MOCK_GOOD_SHA_UPPER"
+        exit 0 ;;
+      https://github.com/*_macOS.zip)
+        cp "$MOCK_GOOD_ZIP" "$out"
+        exit 0 ;;
+    esac ;;
+  zip_fallback)
+    case "$url" in
+      https://dl.tinyrecorder.app/latest.json)
+        printf '{"tag_name":"v1.8.43","zip":{"url":"https://dl.tinyrecorder.app/TinyRecorder_v1.8.43_macOS.zip","sha256":"%s"}}' "$MOCK_GOOD_SHA"
+        exit 0 ;;
+      https://dl.tinyrecorder.app/*_macOS.zip)
+        exit 22 ;;
+      https://github.com/*_macOS.zip)
+        cp "$MOCK_GOOD_ZIP" "$out"
+        exit 0 ;;
+    esac ;;
+  bad_checksum)
+    case "$url" in
+      https://dl.tinyrecorder.app/latest.json)
+        printf '{"tag_name":"v1.8.43","zip":{"url":"https://dl.tinyrecorder.app/TinyRecorder_v1.8.43_macOS.zip","sha256":"%s"}}' "$MOCK_GOOD_SHA"
+        exit 0 ;;
+      *_macOS.zip)
+        printf 'corrupted-payload' > "$out"
+        exit 0 ;;
+    esac ;;
+  missing_sha)
+    case "$url" in
+      https://dl.tinyrecorder.app/latest.json)
+        printf '{"tag_name":"v1.8.43","zip":{"url":"https://dl.tinyrecorder.app/TinyRecorder_v1.8.43_macOS.zip","sha256":""}}'
+        exit 0 ;;
+      https://api.github.com/*)
+        printf '{"tag_name":"v1.8.43","assets":[{"name":"TinyRecorder_v1.8.43_macOS.zip","browser_download_url":"https://github.com/33to9/TinyRecorder/releases/download/v1.8.43/TinyRecorder_v1.8.43_macOS.zip"}]}'
+        exit 0 ;;
+    esac ;;
+esac
+exit 1
+SHIM
+chmod +x "$INST_SHIM"/*
+
+MOCK_GOOD_ZIP="$TMP_DIR/good.zip"
+printf 'valid-zip-fixture' > "$MOCK_GOOD_ZIP"
+MOCK_GOOD_SHA=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$MOCK_GOOD_ZIP")
+MOCK_GOOD_SHA_UPPER=$(printf '%s' "$MOCK_GOOD_SHA" | tr 'a-f' 'A-F')
+
+run_installer() {
+  local case_name="$1"; shift
+  MOCK_CURL_LOG="$TMP_DIR/curl-${case_name}.log"
+  : > "$MOCK_CURL_LOG"
+  PATH="$INST_SHIM:$PATH" TR_OSASCRIPT="$INST_SHIM/osascript" \
+    MOCK_INSTALL_CASE="$case_name" MOCK_CURL_LOG="$MOCK_CURL_LOG" \
+    MOCK_GOOD_ZIP="$MOCK_GOOD_ZIP" MOCK_GOOD_SHA="$MOCK_GOOD_SHA" MOCK_GOOD_SHA_UPPER="$MOCK_GOOD_SHA_UPPER" \
+    "$@" bash "$INSTALLER"
+}
+
+rc=0; out=$(run_installer bad_ver env TINYRECORDER_VERSION="../etc" 2>&1) || rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'Invalid TINYRECORDER_VERSION'; then
+  pass "install.sh rejects invalid TINYRECORDER_VERSION"
+else
+  fail "install.sh invalid TINYRECORDER_VERSION gave rc=$rc out=$out"
+fi
+
+rc=0; out=$(run_installer html_primary env 2>&1) || rc=$?
+if printf '%s' "$out" | grep -q 'Checksum OK.' && printf '%s' "$out" | grep -q 'MOCK_DITTO_REACHED' && grep -q 'api.github.com' "$TMP_DIR/curl-html_primary.log"; then
+  pass "install.sh falls back to GitHub on malformed HTML primary + uppercase digest"
+else
+  fail "install.sh html_primary fallback failed (rc=$rc out=$out)"
+fi
+
+rc=0; out=$(run_installer zip_fallback env 2>&1) || rc=$?
+if printf '%s' "$out" | grep -q 'falling back to GitHub' && printf '%s' "$out" | grep -q 'Checksum OK.' && printf '%s' "$out" | grep -q 'MOCK_DITTO_REACHED'; then
+  pass "install.sh falls back to GitHub ZIP when direct download fails"
+else
+  fail "install.sh zip_fallback failed (rc=$rc out=$out)"
+fi
+
+rc=0; out=$(run_installer bad_checksum env 2>&1) || rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'Checksum mismatch'; then
+  pass "install.sh rejects mismatched SHA-256"
+else
+  fail "install.sh bad_checksum gave rc=$rc out=$out"
+fi
+
+rc=0; out=$(run_installer missing_sha env 2>&1) || rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q 'missing a valid SHA-256 digest'; then
+  pass "install.sh rejects missing SHA-256 across both sources"
+else
+  fail "install.sh missing_sha gave rc=$rc out=$out"
+fi
+
+# On macOS (real CI runner), also exercise install.sh with the real /usr/bin/osascript JXA parser
+if [ "$(uname -s)" = "Darwin" ] && [ -x /usr/bin/osascript ]; then
+  MOCK_CURL_LOG="$TMP_DIR/curl-real-jxa.log"
+  : > "$MOCK_CURL_LOG"
+  rc=0
+  out=$(PATH="$INST_SHIM:$PATH" MOCK_INSTALL_CASE="html_primary" MOCK_CURL_LOG="$MOCK_CURL_LOG" \
+    MOCK_GOOD_ZIP="$MOCK_GOOD_ZIP" MOCK_GOOD_SHA="$MOCK_GOOD_SHA" MOCK_GOOD_SHA_UPPER="$MOCK_GOOD_SHA_UPPER" \
+    bash "$INSTALLER" 2>&1) || rc=$?
+  if printf '%s' "$out" | grep -q 'Checksum OK.' && printf '%s' "$out" | grep -q 'MOCK_DITTO_REACHED'; then
+    pass "install.sh real macOS JXA parser + HTML fallback"
+  else
+    fail "install.sh real macOS JXA parser failed (rc=$rc out=$out)"
+  fi
+fi
+
 echo "== 3. Bash 3.2 json_str escaping =="
 if bash -c '
   if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then shopt -s compat32; fi
@@ -186,8 +368,23 @@ else
   fail "cli frames flags-before-FILE failed"
 fi
 
-rc=0; run_cli frames "$DUMMY_MP4" --every 9999999 >/dev/null 2>&1 || rc=$?
-if [ "$rc" -eq 2 ]; then pass "cli frames --every overflow rejected"; else fail "cli frames --every overflow exited $rc"; fi
+rc=0; run_cli frames "$DUMMY_MP4" --every 600000 >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then pass "cli frames --every AppleScript int overflow rejected"; else fail "cli frames --every overflow exited $rc"; fi
+
+rc=0; run_cli record screen 1 --countdown 100 --no-wait >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then pass "cli record --countdown > 99 rejected"; else fail "cli record --countdown 100 exited $rc"; fi
+
+if run_cli record window --no-wait -- --json >/dev/null 2>&1 && grep -q 'ARGS: --json' "$MOCK_LOG"; then
+  pass "cli preserves literal --json after --"
+else
+  fail "cli stripped --json after --"
+fi
+
+if run_cli screenshot --output "~literal.png" >/dev/null 2>&1 && grep -q "ARGS: $PWD/~literal.png" "$MOCK_LOG"; then
+  pass "cli abs_path treats ~literal.png as relative"
+else
+  fail "cli abs_path mishandled ~literal.png"
+fi
 
 doc_json=$(MOCK_DOCTOR_FAIL=1 run_cli doctor --json || true)
 if python3 -I - "$doc_json" <<'PY'

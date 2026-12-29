@@ -51,10 +51,10 @@ macOS はデバイスを外部カメラとして認識するため、（画面�
 「ターミナル」を開き、次のコマンドをペーストして return キーを押します：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 ```
 
-このスクリプトは GitHub から最新リリースをダウンロードし、SHA-256 を確認したうえで「アプリケーション」フォルダにインストールして起動します。curl でダウンロードしたファイルには検疫属性が付かないため、初回起動時に macOS にブロックされません。スクリプトは短いので、先に[内容を確認](../install.sh)することもできます。
+このスクリプトは最新リリースを直接ダウンロードし（GitHub アカウント不要、接続できない場合は自動で GitHub にフォールバックします）、SHA-256 とコード署名を確認したうえで「アプリケーション」フォルダにインストールして起動します。curl でダウンロードしたファイルには検疫属性が付かないため、初回起動時に macOS にブロックされません。スクリプトは短いので、先に[内容を確認](../install.sh)することもできます。
 
 ### 方法 2：Homebrew
 
@@ -66,7 +66,7 @@ brew install --cask 33to9/tap/tinyrecorder
 
 ### 方法 3：DMG
 
-[リリースページ](https://github.com/33to9/TinyRecorder/releases/latest)から最新の `TinyRecorder_vX.Y.Z.dmg` をダウンロードして開き、TinyRecorder を「アプリケーション」フォルダにドラッグします。
+[公式サイトから直接ダウンロード](https://www.tinyrecorder.app/ja/download)（GitHub アカウント不要）または [GitHub リリースページ](https://github.com/33to9/TinyRecorder/releases/latest)から最新の `TinyRecorder_vX.Y.Z.dmg` をダウンロードして開き、TinyRecorder を「アプリケーション」フォルダにドラッグします。
 
 このアプリは Apple の公証を受けていないため、初回起動時に一度だけ macOS にブロックされます：
 - **macOS 15 以降**：アプリをダブルクリックし（警告が表示されます）、**「システム設定」→「プライバシーとセキュリティ」** を開いて下にスクロールし、**「このまま開く」** をクリックします

@@ -310,12 +310,13 @@ jobs:
           DL_BASE="https://dl.tinyrecorder.app"
           R2_BUCKET="tinyrecorder-releases"
 
-          # Wait for the release assets (needs:build normally guarantees them)
+          # Wait for both release assets (needs:build normally guarantees them)
           for i in $(seq 1 12); do
-            if gh release download "v${TAG}" --repo "$REPO" --pattern "$DMG" --pattern "$ZIP" --clobber; then
+            gh release download "v${TAG}" --repo "$REPO" --pattern "$DMG" --pattern "$ZIP" --clobber || true
+            if [ -f "$DMG" ] && [ -f "$ZIP" ]; then
               break
             fi
-            if [ "$i" = "12" ]; then echo "release assets not found"; exit 1; fi
+            if [ "$i" = "12" ]; then echo "release assets not found ($DMG / $ZIP)"; exit 1; fi
             sleep 10
           done
 
@@ -360,6 +361,7 @@ jobs:
           }
 
           DMGURL="$GH_DMGURL"
+          R2_OK=1
           if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && [ -n "${CLOUDFLARE_R2_API_TOKEN:-}" ]; then
             cat > latest.json <<EOF
           {
@@ -383,23 +385,37 @@ jobs:
 
             r2_put() {
               local key="$1" file="$2" ctype="$3" cctrl="$4" cdisp="${5:-}"
-              local args=(-fsS --retry 3 --retry-delay 3 -X PUT
+              local resp_file http_code
+              resp_file=$(mktemp)
+              local args=(-sS --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 3 -X PUT
                 -H "Authorization: Bearer ${CLOUDFLARE_R2_API_TOKEN}"
                 -H "Content-Type: ${ctype}"
                 -H "Cache-Control: ${cctrl}")
               [ -n "$cdisp" ] && args+=(-H "Content-Disposition: ${cdisp}")
-              args+=(--data-binary "@${file}" "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${key}")
-              curl "${args[@]}" >/dev/null
+              args+=(--data-binary "@${file}" -o "$resp_file" -w "%{http_code}"
+                "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${key}")
+              http_code=$(curl "${args[@]}" || echo "000")
+              if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ] || ! grep -q '"success":true' "$resp_file"; then
+                echo "::error title=Direct download mirror upload failed (${key})::HTTP ${http_code}: $(head -c 500 "$resp_file")"
+                rm -f "$resp_file"
+                return 1
+              fi
+              rm -f "$resp_file"
               echo "Uploaded ${key} to ${R2_BUCKET}"
             }
 
-            r2_put "$DMG" "$DMG" "application/x-apple-diskimage" "public, max-age=31536000, immutable" "attachment; filename=\"${DMG}\""
-            r2_put "$ZIP" "$ZIP" "application/zip" "public, max-age=31536000, immutable" "attachment; filename=\"${ZIP}\""
-            r2_put "releases/v${TAG}.json" "latest.json" "application/json; charset=utf-8" "public, max-age=31536000, immutable"
-            r2_put "latest.json" "latest.json" "application/json; charset=utf-8" "public, max-age=300"
-            r2_put "install.sh" "install.sh" "text/plain; charset=utf-8" "public, max-age=300"
-            r2_put "appcast.xml" "appcast-direct.xml" "application/xml; charset=utf-8" "public, max-age=300"
-            DMGURL="$DIRECT_DMGURL"
+            # Upload immutable binaries, versioned metadata and install.sh BEFORE flipping latest.json and appcast.xml.
+            if r2_put "$DMG" "$DMG" "application/x-apple-diskimage" "public, max-age=31536000, immutable" "attachment; filename=\"${DMG}\"" \
+              && r2_put "$ZIP" "$ZIP" "application/zip" "public, max-age=31536000, immutable" "attachment; filename=\"${ZIP}\"" \
+              && r2_put "releases/v${TAG}.json" "latest.json" "application/json; charset=utf-8" "public, max-age=31536000, immutable" \
+              && r2_put "install.sh" "install.sh" "text/plain; charset=utf-8" "public, max-age=300" \
+              && r2_put "latest.json" "latest.json" "application/json; charset=utf-8" "public, max-age=300" \
+              && r2_put "appcast.xml" "appcast-direct.xml" "application/xml; charset=utf-8" "public, max-age=300"; then
+              DMGURL="$DIRECT_DMGURL"
+            else
+              R2_OK=0
+              echo "::error title=Direct download mirror sync failed::Keeping GitHub DMG URL in main appcast.xml; re-run this job after checking Cloudflare credentials."
+            fi
           else
             echo "::warning title=Direct download mirror not updated::CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_R2_API_TOKEN is not set, so dl.tinyrecorder.app was not updated for v${TAG}."
           fi
@@ -407,12 +423,22 @@ jobs:
           # Always keep appcast.xml on GitHub main updated for older installed copies (<= 1.8.42).
           write_appcast appcast.xml "https://raw.githubusercontent.com/${REPO}/main/appcast.xml" "$DMGURL"
 
-          SHA=$(gh api "repos/${REPO}/contents/appcast.xml" --jq .sha)
           CONTENT=$(base64 -w0 appcast.xml)
-          gh api -X PUT "repos/${REPO}/contents/appcast.xml" \
-            -f message="chore: update appcast.xml for v${TAG}" \
-            -f content="${CONTENT}" -f sha="${SHA}" --jq '.commit.sha'
+          UPDATED=0
+          for attempt in 1 2 3; do
+            SHA=$(gh api "repos/${REPO}/contents/appcast.xml?ref=main" --jq .sha)
+            if gh api -X PUT "repos/${REPO}/contents/appcast.xml" \
+              -f message="chore: update appcast.xml for v${TAG}" \
+              -f branch="main" \
+              -f content="${CONTENT}" -f sha="${SHA}" --jq '.commit.sha'; then
+              UPDATED=1
+              break
+            fi
+            sleep 3
+          done
+          [ "$UPDATED" = "1" ] || { echo "❌ Failed to update appcast.xml on GitHub after 3 attempts"; exit 1; }
           echo "appcast.xml updated for v${TAG}"
+          [ "$R2_OK" = "1" ] || exit 1
   homebrew:
     # After a tag release: bump version + sha256 of the cask in 33to9/homebrew-tap.
     # Needs secret HOMEBREW_TAP_TOKEN (fine-grained PAT, Contents: read & write on the tap
@@ -432,19 +458,40 @@ jobs:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAP_REPO: 33to9/homebrew-tap
         run: |
-          set -e
-          if [ -z "$GH_TOKEN" ]; then echo "::warning title=Homebrew cask not updated::HOMEBREW_TAP_TOKEN is not set, so 33to9/homebrew-tap still points at the previous version. Add the secret or update Casks/tinyrecorder.rb by hand."; exit 0; fi
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then echo "::warning title=Homebrew cask not updated::HOMEBREW_TAP_TOKEN is not set, so 33to9/homebrew-tap still points at the previous version. Add the secret or update Casks/tinyrecorder.rb by hand."; exit 0; fi
           TAG="${GITHUB_REF_NAME#v}"
           DMG="TinyRecorder_v${TAG}.dmg"
-          curl -fsSL --retry 5 --retry-delay 5 -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
+          curl -fsSL --connect-timeout 15 --max-time 120 --retry 5 --retry-delay 5 -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
           SHA=$(sha256sum "$DMG" | cut -d' ' -f1)
           sed -e "s/^  version \".*\"/  version \"${TAG}\"/" \
               -e "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" \
               packaging/homebrew/tinyrecorder.rb > tinyrecorder.rb
           grep -q "version \"${TAG}\"" tinyrecorder.rb && grep -q "sha256 \"${SHA}\"" tinyrecorder.rb
-          FILE_SHA=$(gh api "repos/${TAP_REPO}/contents/Casks/tinyrecorder.rb" --jq .sha 2>/dev/null || true)
-          gh api -X PUT "repos/${TAP_REPO}/contents/Casks/tinyrecorder.rb" \
-            -f message="tinyrecorder ${TAG}" \
-            -f content="$(base64 -w0 tinyrecorder.rb)" \
-            ${FILE_SHA:+-f sha="$FILE_SHA"} --jq '.commit.sha'
+          CONTENT=$(base64 -w0 tinyrecorder.rb)
+          UPDATED=0
+          for attempt in 1 2 3; do
+            API_ERR=$(mktemp)
+            FILE_SHA=""
+            if FILE_SHA=$(gh api "repos/${TAP_REPO}/contents/Casks/tinyrecorder.rb" --jq .sha 2>"$API_ERR"); then
+              :
+            elif grep -q '404' "$API_ERR"; then
+              FILE_SHA=""
+            else
+              cat "$API_ERR" >&2
+              rm -f "$API_ERR"
+              sleep 3
+              continue
+            fi
+            rm -f "$API_ERR"
+            if gh api -X PUT "repos/${TAP_REPO}/contents/Casks/tinyrecorder.rb" \
+              -f message="tinyrecorder ${TAG}" \
+              -f content="${CONTENT}" \
+              ${FILE_SHA:+-f sha="$FILE_SHA"} --jq '.commit.sha'; then
+              UPDATED=1
+              break
+            fi
+            sleep 3
+          done
+          [ "$UPDATED" = "1" ] || { echo "❌ Failed to update Homebrew cask after 3 attempts"; exit 1; }
           echo "Cask updated to ${TAG}"

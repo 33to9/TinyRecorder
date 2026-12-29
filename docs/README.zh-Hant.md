@@ -51,10 +51,10 @@ macOS 會將裝置視為外接攝影機，因此需要的是**相機**權限（�
 打開「終端機」，貼上以下指令並按下 Return 鍵：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 ```
 
-此指令碼會從 GitHub 下載最新版本，驗證其 SHA-256，安裝到「應用程式」檔案夾並打開。以 curl 下載的檔案不帶隔離標記，因此 macOS 不會阻擋首次啟動。指令碼很短，歡迎先[閱讀內容](../install.sh)。
+此指令碼會直接下載最新版本（無需 GitHub 帳號，若直連失敗會自動回退至 GitHub），驗證其 SHA-256 與程式碼簽章，安裝到「應用程式」檔案夾並打開。以 curl 下載的檔案不帶隔離標記，因此 macOS 不會阻擋首次啟動。指令碼很短，歡迎先[閱讀內容](../install.sh)。
 
 ### 方式二：Homebrew
 
@@ -66,7 +66,7 @@ brew install --cask 33to9/tap/tinyrecorder
 
 ### 方式三：DMG
 
-從 [Releases](https://github.com/33to9/TinyRecorder/releases/latest) 下載最新的 `TinyRecorder_vX.Y.Z.dmg`，打開後將 TinyRecorder 拖移到「應用程式」檔案夾。
+從[官方網站直接下載](https://www.tinyrecorder.app/zh-Hant/download)（無需 GitHub 帳號）或從 [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest) 下載最新的 `TinyRecorder_vX.Y.Z.dmg`，打開後將 TinyRecorder 拖移到「應用程式」檔案夾。
 
 由於此應用程式未經 Apple 公證，macOS 會阻擋一次首次啟動：
 - **macOS 15 及以上版本**：按兩下應用程式（會出現警告），接著打開「**系統設定**」→「**隱私權與安全性**」，向下捲動並按一下「**強制打開**」

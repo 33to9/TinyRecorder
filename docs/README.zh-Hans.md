@@ -51,10 +51,10 @@ macOS 把设备当成一个外接摄像头，所以需要的是 **摄像头** �
 打开「终端」，粘贴并回车：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 ```
 
-脚本会从 GitHub Releases 下载最新版、校验 SHA-256，然后安装到「应用程序」并打开。用 curl 下载的文件不带隔离标记，所以首次打开不会被 Gatekeeper 拦截。脚本很短，可以先[看一眼](../install.sh)再运行。
+脚本会直接下载最新版（无需 GitHub 账号，如直连失败会自动回退到 GitHub）、校验 SHA-256 与代码签名，然后安装到「应用程序」并打开。用 curl 下载的文件不带隔离标记，所以首次打开不会被 Gatekeeper 拦截。脚本很短，可以先[看一眼](../install.sh)再运行。
 
 ### 方式二：Homebrew
 
@@ -66,7 +66,7 @@ brew install --cask 33to9/tap/tinyrecorder
 
 ### 方式三：下载 DMG
 
-从 [Releases](https://github.com/33to9/TinyRecorder/releases/latest) 下载最新的 `TinyRecorder_vX.Y.Z.dmg`，打开后拖入「应用程序」文件夹。
+从[官网直接下载](https://www.tinyrecorder.app/zh-Hans/download)（无需 GitHub 账号）或从 [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest) 下载最新的 `TinyRecorder_vX.Y.Z.dmg`，打开后拖入「应用程序」文件夹。
 
 App 未经 Apple 公证，第一次打开会被拦截一次：
 - **macOS 15 及以上**：双击一次（会弹出提示），然后打开 **系统设置 → 隐私与安全性**，往下滚动，点 **仍要打开**

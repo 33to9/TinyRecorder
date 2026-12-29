@@ -51,10 +51,10 @@ Für macOS erscheint das Gerät als externe Kamera, daher wird die Berechtigung 
 Öffne Terminal, füge diese Zeile ein und drücke den Zeilenschalter:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/33to9/TinyRecorder/main/install.sh | bash
+curl -fsSL https://dl.tinyrecorder.app/install.sh | bash
 ```
 
-Das Skript lädt die neueste Version von GitHub, prüft ihre SHA-256-Prüfsumme, installiert sie im Ordner „Programme“ und öffnet sie. Mit curl geladene Dateien tragen keine Quarantäne-Markierung, daher blockiert macOS den ersten Start nicht. Das Skript ist kurz – du kannst es gern vorher [ansehen](../install.sh).
+Das Skript lädt die neueste Version direkt herunter (kein GitHub-Konto erforderlich; bei Bedarf wird automatisch auf GitHub zurückgegriffen), prüft ihre SHA-256-Prüfsumme und Codesignatur, installiert sie im Ordner „Programme“ und öffnet sie. Mit curl geladene Dateien tragen keine Quarantäne-Markierung, daher blockiert macOS den ersten Start nicht. Das Skript ist kurz – du kannst es gern vorher [ansehen](../install.sh).
 
 ### Option 2: Homebrew
 
@@ -66,7 +66,7 @@ Wenn du den Tap separat mit `brew tap 33to9/tap` hinzugefügt hast, liest Homebr
 
 ### Option 3: DMG
 
-Lade die neueste Datei `TinyRecorder_vX.Y.Z.dmg` von [Releases](https://github.com/33to9/TinyRecorder/releases/latest), öffne sie und ziehe TinyRecorder in den Ordner „Programme“.
+Lade die neueste Datei `TinyRecorder_vX.Y.Z.dmg` direkt über [tinyrecorder.app](https://www.tinyrecorder.app/de/download) (kein GitHub-Konto erforderlich) oder über [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest) herunter, öffne sie und ziehe TinyRecorder in den Ordner „Programme“.
 
 Die App ist nicht von Apple notarisiert, daher blockiert macOS den ersten Start einmalig:
 - **macOS 15 und neuer**: Doppelklicke auf die App (eine Warnung erscheint), öffne dann **Systemeinstellungen → Datenschutz & Sicherheit**, scrolle nach unten und klicke auf **Dennoch öffnen**
