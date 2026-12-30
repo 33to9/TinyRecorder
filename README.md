@@ -6,7 +6,7 @@
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a>
 </p>
 <p align="center">
-<a href="https://www.tinyrecorder.app/en/"><b>Website: www.tinyrecorder.app</b></a> · <a href="https://www.tinyrecorder.app/en/#video"><b>▶ Quick start video</b></a>
+<a href="https://www.tinyrecorder.app/"><b>Website: www.tinyrecorder.app</b></a> · <a href="https://www.tinyrecorder.app/#video"><b>▶ Quick start video</b></a>
 </p>
 <p align="center">
 <b>English</b> · <a href="docs/README.zh-Hans.md">简体中文</a> · <a href="docs/README.zh-Hant.md">繁體中文</a> · <a href="docs/README.it.md">Italiano</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.es.md">Español</a>
@@ -66,7 +66,7 @@ If you added the tap separately with `brew tap 33to9/tap`, Homebrew 7 and later 
 
 ### Option 3: DMG
 
-Download the latest `TinyRecorder_vX.Y.Z.dmg` directly from [tinyrecorder.app](https://www.tinyrecorder.app/en/download) (no GitHub account required) or from [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest), open it and drag TinyRecorder into your Applications folder.
+Download the latest `TinyRecorder_vX.Y.Z.dmg` directly from [tinyrecorder.app](https://www.tinyrecorder.app/download) (no GitHub account required) or from [GitHub Releases](https://github.com/33to9/TinyRecorder/releases/latest), open it and drag TinyRecorder into your Applications folder.
 
 The app is not notarized by Apple, so macOS blocks the first launch once:
 - **macOS 15 and later**: double-click (a warning appears), then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
@@ -107,7 +107,7 @@ If TinyRecorder's toggle is already on, won't stay on, or every button still ope
 
 Your recordings never leave your Mac. To help improve the app, TinyRecorder sends anonymous usage statistics through [TelemetryDeck](https://telemetrydeck.com/privacy/): the app and macOS version, language and Mac model, and for each recording its type (screen, window, area, audio and so on), format, encoder, frame rate, whether the microphone was on, its length, whether it was saved and, if it failed, an error code. Each recording gets its own random ID so these can be linked; it isn't tied to you or the file. Opening a recording picker, selecting a target or closing it without starting is also recorded with its own random selection ID, and if the app quits or crashes while recording or saving, the next launch reports that the attempt did not finish (using only that random ID, type, source and last phase). It also reports which steps of the first-launch setup you reached or skipped, and whether screen recording and microphone access were requested and granted. For each recording it also notes where you started it (toolbar, menu bar, shortcut, script or command-line tool) and whether it was your first. It never sends your recordings, file names, folders, window or app titles, or error messages. There is no account or user ID: the app creates a random identifier that is hashed before it is sent, and TelemetryDeck doesn't store IP addresses. To turn this off, open Preferences › General › Privacy and switch off “Share Anonymous Usage Data”.
 
-Usage statistics are on by default. Full details: [privacy page](https://www.tinyrecorder.app/en/privacy).
+Usage statistics are on by default. Full details: [privacy page](https://www.tinyrecorder.app/privacy).
 
 ## Command-line tool
 
