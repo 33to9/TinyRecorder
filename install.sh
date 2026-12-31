@@ -19,6 +19,8 @@ BUNDLE_ID="com.33to9.TinyRecorder"
 DEST_DIR="/Applications"
 OSASCRIPT="${TR_OSASCRIPT:-/usr/bin/osascript}"
 TMP_DIR=""
+STAGE_DIR=""
+STAGE_SUDO=""
 REL_TAG=""
 REL_URL=""
 REL_DIGEST=""
@@ -27,7 +29,7 @@ DL_ACTUAL=""
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
-cleanup() { [ -n "${TMP_DIR:-}" ] && rm -rf "$TMP_DIR"; }
+cleanup() { [ -n "${TMP_DIR:-}" ] && rm -rf "$TMP_DIR" || true; [ -n "${STAGE_DIR:-}" ] && [ -e "$STAGE_DIR" ] && ${STAGE_SUDO:-} rm -rf "$STAGE_DIR" 2>/dev/null || true; }
 trap cleanup EXIT
 
 # Fetches and validates release metadata from $1 (optional extra curl header $2).
@@ -197,9 +199,12 @@ main() {
     say "Installing to ${DEST_DIR}…"
     local stage="$DEST_DIR/.${APP_NAME}.new.$$"
     local backup="$DEST_DIR/.${APP_NAME}.old.$$"
+    STAGE_DIR="$stage"
+    STAGE_SUDO="$sudo"
     $sudo rm -rf "$stage" "$backup"
     if ! $sudo ditto "$app" "$stage"; then
         $sudo rm -rf "$stage"
+        STAGE_DIR=""
         fail "Could not copy ${APP_NAME} to ${DEST_DIR}."
     fi
     # curl downloads aren't quarantined, but clear it anyway in case the zip was.
@@ -210,8 +215,10 @@ main() {
     if ! $sudo mv "$stage" "$DEST_DIR/$APP_NAME"; then
         [ -e "$backup" ] && $sudo mv "$backup" "$DEST_DIR/$APP_NAME" || true
         $sudo rm -rf "$stage"
+        STAGE_DIR=""
         fail "Could not install ${APP_NAME} into ${DEST_DIR}."
     fi
+    STAGE_DIR=""
     $sudo rm -rf "$backup"
 
     link_cli
@@ -228,9 +235,14 @@ link_cli() {
     local cli="$DEST_DIR/$APP_NAME/Contents/Resources/tinyrecorder"
     local link="/usr/local/bin/tinyrecorder"
     [ -x "$cli" ] || return 0
-    local is_ours=0
+    local target="" is_ours=0
     if [ -L "$link" ]; then
-        case "$(readlink "$link" 2>/dev/null || true)" in
+        target="$(readlink "$link" 2>/dev/null || true)"
+        if [ "$target" = "$cli" ]; then
+            say "Command-line tool: tinyrecorder (run 'tinyrecorder help')."
+            return 0
+        fi
+        case "$target" in
             */TinyRecorder.app/Contents/Resources/tinyrecorder) is_ours=1 ;;
         esac
     fi

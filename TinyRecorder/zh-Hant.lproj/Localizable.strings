@@ -417,13 +417,13 @@
 "Exporting GIF…" = "正在匯出 GIF…";
 "Failed to finalize GIF file." = "無法完成 GIF 檔案寫入。";
 "GIF Saved" = "GIF 已儲存";
-"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIF 最適合 60 秒以內的短片。你可以先裁剪片段，或直接將完整影片匯出為 GIF。";
+"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIF 最適合 60 秒以內的短片。你可以先修剪片段，或直接將完整影片匯出為 GIF。";
 "Long Video for GIF" = "影片較長";
 "Not enough free disk space to export this file." = "磁碟剩餘空間不足，無法匯出此檔案。";
 "Open in Gifski" = "使用 Gifski 開啟";
 "Original" = "原影片";
 "The selected file contains no video track." = "所選檔案不包含視訊軌道。";
-"Trim First" = "先裁剪";
+"Trim First" = "先修剪";
 "Unable to allocate video frame buffer." = "無法配置視訊影格緩衝區。";
 "Unable to configure video encoder." = "無法設定視訊編碼器。";
 "Unable to create GIF file." = "無法建立 GIF 檔案。";
@@ -436,3 +436,4 @@
 "Website" = "官網";
 "TinyRecorder Website" = "TinyRecorder 官網";
 "Download Latest Version…" = "前往官網下載最新版…";
+"Help" = "輔助說明";

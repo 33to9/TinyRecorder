@@ -99,14 +99,6 @@ struct TinyRecorderApp: App {
                 CheckForUpdatesView(updater: updaterController.updater)
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
             }
-            CommandGroup(replacing: .help) {
-                Button("TinyRecorder Website") {
-                    NSWorkspace.shared.open(siteURL())
-                }
-                Button("Download Latest Version…") {
-                    NSWorkspace.shared.open(siteURL("download"))
-                }
-            }
         }
     }
 }
@@ -613,9 +605,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         registerHotkeys()
         updateStatusBar()
         installRecordingMainMenu()
+        installHelpMainMenu()
         // SwiftUI may finish populating NSApp.mainMenu on the next runloop turn.
-        DispatchQueue.main.async { self.installRecordingMainMenu() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.installRecordingMainMenu() }
+        DispatchQueue.main.async {
+            self.installRecordingMainMenu()
+            self.installHelpMainMenu()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            self.installRecordingMainMenu()
+            self.installHelpMainMenu()
+        }
         if scPerm {
             SCContext.refreshAvailableContent { _ in }
         }
@@ -865,7 +864,47 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func refreshRecordingMenu() {
         installRecordingMainMenu()
+        installHelpMainMenu()
         recordingSubmenu?.update()
+    }
+
+    /// Installs localized TinyRecorder links into the standard Help menu directly via AppKit.
+    /// SwiftUI's `.commands` on a Settings-only scene may not populate the Help menu before
+    /// Settings is opened; managing `NSApp.helpMenu` via AppKit guarantees reliable access
+    /// across macOS 12.3–27 while preserving macOS's native Help search field.
+    func installHelpMainMenu() {
+        guard let mainMenu = NSApp.mainMenu else { return }
+        let helpMenu: NSMenu
+        if let existing = NSApp.helpMenu, mainMenu.items.contains(where: { $0.submenu === existing }) {
+            helpMenu = existing
+        } else if let existingItem = mainMenu.items.last,
+                  let sub = existingItem.submenu,
+                  sub.items.contains(where: { $0.action == #selector(NSApplication.showHelp(_:)) }) {
+            helpMenu = sub
+            NSApp.helpMenu = sub
+        } else {
+            let m = NSMenu(title: "Help".local)
+            let item = NSMenuItem(title: "Help".local, action: nil, keyEquivalent: "")
+            item.submenu = m
+            mainMenu.addItem(item)
+            NSApp.helpMenu = m
+            helpMenu = m
+        }
+
+        for item in helpMenu.items where item.action == #selector(NSApplication.showHelp(_:)) {
+            helpMenu.removeItem(item)
+        }
+
+        if !helpMenu.items.contains(where: { $0.action == #selector(menuOpenWebsite) }) {
+            let siteItem = NSMenuItem(title: "TinyRecorder Website".local, action: #selector(menuOpenWebsite), keyEquivalent: "")
+            siteItem.target = self
+            helpMenu.addItem(siteItem)
+        }
+        if !helpMenu.items.contains(where: { $0.action == #selector(menuOpenDownloadPage) }) {
+            let dlItem = NSMenuItem(title: "Download Latest Version…".local, action: #selector(menuOpenDownloadPage), keyEquivalent: "")
+            dlItem.target = self
+            helpMenu.addItem(dlItem)
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -965,6 +1004,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func menuOpenMainPanel() {
         showMainPanel(opener: "menu")
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc func menuOpenWebsite() {
+        NSWorkspace.shared.open(siteURL())
+    }
+
+    @objc func menuOpenDownloadPage() {
+        NSWorkspace.shared.open(siteURL("download"))
     }
 
     func showMainPanel(opener: String) {

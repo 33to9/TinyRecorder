@@ -780,7 +780,7 @@ enum Analytics {
             }
         }
         let elapsed = max(0, (durationSeconds * 10).rounded() / 10)
-        signal("Export.completed", parameters: params, floatValue: elapsed)
+        signal("Export.completed", parameters: params, floatValue: elapsed, deferrable: true)
     }
 
     /// Built-in GIF or Compact MP4 export did not produce a file (cancelled, already compact,
@@ -788,6 +788,6 @@ enum Analytics {
     static func exportFailed(kind: String, reason: String, error: Error? = nil) {
         var params = ["kind": kind, "reason": reason]
         if reason == "error" { addError(error, to: &params) }
-        signal("Export.failed", parameters: params)
+        signal("Export.failed", parameters: params, deferrable: true)
     }
 }

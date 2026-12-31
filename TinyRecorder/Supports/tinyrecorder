@@ -433,17 +433,19 @@ end run" ${A[@]+"${A[@]}"} >/dev/null || exit 1
     if [ $JSON = 1 ]; then echo '{"state":"recording"}'; else echo "Recording. Run 'tinyrecorder stop' to finish." >&2; fi
     return 0
   fi
-  # Record for the given time; Ctrl-C ends early and still saves. Also detect early external stop.
-  local s=0 cur_state=""
-  while [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; do
+  # Record for the given wall-clock time; Ctrl-C ends early and still saves. Also detect early external stop.
+  local start_sec=$SECONDS last_poll=$SECONDS elapsed=0 cur_state=""
+  while [ "$elapsed" -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; do
     sleep 1 || true
-    s=$((s + 1))
-    if [ $((s % 2)) -eq 0 ] && [ $s -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; then
+    elapsed=$((SECONDS - start_sec))
+    if [ $((SECONDS - last_poll)) -ge 2 ] && [ "$elapsed" -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; then
+      last_poll=$SECONDS
       cur_state=$(current_state) || break
       case $cur_state in
         recording|paused) ;;
         *) trap - INT TERM; TR_INTERRUPTED=0; die "recording stopped before the ${duration}s duration finished (state: $cur_state)" ;;
       esac
+      elapsed=$((SECONDS - start_sec))
     fi
   done
   trap - INT TERM
@@ -463,7 +465,7 @@ cmd_list() {
   local app=""
   while [ $# -gt 0 ]; do
     case $1 in
-      --app) [ $# -ge 2 ] || usage_error "--app needs a name"; app=$2; shift ;;
+      --app) [ $# -ge 2 ] && [ -n "$2" ] || usage_error "--app needs a name"; app=$2; shift ;;
       *) usage_error "unknown option for list: $1" ;;
     esac
     shift

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'fix/**']
     tags: ['v*']
-    paths-ignore: ['**.md', 'appcast.xml', 'img/**', 'TinyRecorder-Brand-Kit/**', '.github/workflows/screenshots.yml', '.github/scripts/screenshots/**']
+    paths-ignore: ['**.md', 'appcast.xml', 'img/**', 'TinyRecorder-Brand-Kit/**', 'packaging/**', '.gitignore', 'LICENSE', '.github/FUNDING.yml', '.github/workflows/screenshots.yml', '.github/scripts/screenshots/**']
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   build:
+    # Skip duplicate main-branch build when pushing a version bump commit alongside its v* tag.
+    if: "github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') || !startsWith(github.event.head_commit.message, 'chore: bump version')"
     permissions:
       contents: write
     # Build on ONE fixed runner: a matrix would upload two different builds under the
@@ -253,11 +255,7 @@ jobs:
           body: |
             ## TinyRecorder ${{ env.VERSION }}
 
-            Fork of [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) by lihaoyun6, with macOS 27 compatibility fixes.
-
-            ### Changes vs upstream v1.6.9
-            - Fixed: menu bar controls (stop / pause / camera) not responding on macOS 27 (upstream issue #295)
-            - Changed: menu bar icon is now shown by default (new-user friendly; can be disabled in Settings)
+            Free, lightweight, open-source screen & system-audio recorder for macOS (12.3–27). [Website](https://www.tinyrecorder.app/) · [Download page](https://www.tinyrecorder.app/download) · [Support TinyRecorder](https://buymeacoffee.com/tinyrecorder)
 
             ### Install
             **Already installed?** Use **Check for Updates…** inside the app — no download, no Gatekeeper warning, permissions are kept.
@@ -275,7 +273,7 @@ jobs:
 
             On first launch a short setup guide walks you through the Screen Recording permission (one automatic restart), the optional microphone and the default format.
 
-            Licensed under AGPL-3.0. Original copyright © 2024 lihaoyun6.
+            Licensed under AGPL-3.0. Community continuation of [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) (© 2024 lihaoyun6), maintained by 33to9.
           files: |
             TinyRecorder_v${{ env.VERSION }}.dmg
             TinyRecorder_v${{ env.VERSION }}_macOS.zip
@@ -394,7 +392,8 @@ jobs:
               [ -n "$cdisp" ] && args+=(-H "Content-Disposition: ${cdisp}")
               args+=(--data-binary "@${file}" -o "$resp_file" -w "%{http_code}"
                 "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${key}")
-              http_code=$(curl "${args[@]}" || echo "000")
+              http_code=$(curl "${args[@]}") || true
+              http_code="${http_code:-000}"
               if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ] || ! grep -q '"success":true' "$resp_file"; then
                 echo "::error title=Direct download mirror upload failed (${key})::HTTP ${http_code}: $(head -c 500 "$resp_file")"
                 rm -f "$resp_file"

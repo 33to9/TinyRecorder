@@ -152,19 +152,23 @@ struct PreviewView: View {
                 revealActiveFile()
                 closeWindow()
             }
+            .disabled(isExporting)
             Button("Copy") {
                 copyActiveFile()
             }
+            .disabled(isExporting)
             Button("Share…") {
                 guard fd.fileExists(atPath: activePath) else { closeWindow(); return }
                 showSharingServicePicker(for: activePath.url)
             }
+            .disabled(isExporting)
             if isOriginalVideo {
                 Divider()
                 if !trimAfterRecord {
                     Button("Trim") {
                         openTrimmer()
                     }
+                    .disabled(isExporting || isCheckingDuration)
                 }
                 Button("Make GIF") {
                     startGIFExport()
@@ -181,13 +185,16 @@ struct PreviewView: View {
                         NSWorkspace.shared.open([filePath.url], withApplicationAt: gifskiURL, configuration: NSWorkspace.OpenConfiguration())
                         closeWindow()
                     }
+                    .disabled(isExporting)
                 }
             }
             Divider()
             Button("Move to Trash") {
                 confirmAndTrashActiveFile()
             }
+            .disabled(isExporting)
             Button("Close") { closeWindow() }
+                .disabled(isExporting)
         }
     }
 
@@ -321,6 +328,7 @@ struct PreviewView: View {
                     }
                     .padding(10)
                 }
+                .environment(\.colorScheme, .dark)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -447,19 +455,30 @@ struct PreviewView: View {
 
     private func openTrimmer() {
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+        let url = filePath.url
+        if SCContext.trimingList.contains(url) {
+            if let existing = NSApp.windows.first(where: { $0.isVisible && $0.title == filePath.lastPathComponent }) {
+                existing.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            closeWindow()
+            return
+        }
         Analytics.previewAction("trim", fileKind: "video")
-        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: filePath.url), title: filePath.lastPathComponent, only: false)
+        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: url), title: filePath.lastPathComponent, only: false)
         closeWindow()
     }
 
     private func startGIFExport() {
-        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .gif, fd.fileExists(atPath: filePath) else { return }
+        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .gif else { return }
+        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         isCheckingDuration = true
         cancelDismiss()
         let url = filePath.url
         MediaExporter.loadVideoDuration(at: url) { duration in
             isCheckingDuration = false
-            guard isCurrent, fd.fileExists(atPath: filePath) else { return }
+            guard isCurrent else { return }
+            guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
             if duration > 60 {
                 cancelDismiss()
                 isSharing = true
@@ -474,11 +493,13 @@ struct PreviewView: View {
                 alert.addButton(withTitle: "Cancel".local)
                 let response = alert.runModal()
                 isSharing = false
+                guard isCurrent else { return }
                 switch response {
                 case .alertFirstButtonReturn:
                     openTrimmer()
                     return
                 case .alertSecondButtonReturn:
+                    guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
                     break
                 default:
                     updateAutoDismiss()
@@ -490,7 +511,8 @@ struct PreviewView: View {
     }
 
     private func startCompactExport() {
-        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .compact, fd.fileExists(atPath: filePath) else { return }
+        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .compact else { return }
+        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         runExport(kind: .compact)
     }
 
@@ -601,6 +623,13 @@ struct PreviewView: View {
             Analytics.previewAction("trash", fileKind: trashedKind)
         } catch {
             print("Failed to move file to Trash: \(error.localizedDescription)")
+            SCContext.showNotification(
+                title: "Failed to save file".local,
+                body: error.localizedDescription,
+                id: "quickrecorder.trash.error.\(UUID().uuidString)"
+            )
+            updateAutoDismiss()
+            return
         }
         // If user trashed an exported GIF/Compact copy, return cleanly to the untouched original.
         if targetPath != filePath && fd.fileExists(atPath: filePath) {

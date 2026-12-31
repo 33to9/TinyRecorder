@@ -1148,7 +1148,7 @@ class SCContext {
                 present(provided)
                 return
             }
-            if let first = firstFrame?.nsImage {
+            if streamType == nil, path == filePath, let first = firstFrame?.nsImage {
                 present(first)
                 return
             }

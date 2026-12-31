@@ -78,10 +78,30 @@ enum MediaExporter {
         return candidate
     }
 
-    /// Returns a human-readable file size string (e.g. "4.2 MB") for a file on disk.
+    /// Returns a human-readable file size string (e.g. "4.2 MB") for a file or package (.qma) on disk.
     static func formattedFileSize(atPath path: String) -> String? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-              let bytes = attrs[.size] as? Int64, bytes > 0 else { return nil }
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        let bytes: Int64
+        if (attrs[.type] as? FileAttributeType) == .typeDirectory {
+            let rootURL = URL(fileURLWithPath: path)
+            guard let enumerator = FileManager.default.enumerator(
+                at: rootURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) else { return nil }
+            var total: Int64 = 0
+            for case let fileURL as URL in enumerator {
+                if let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                   vals.isRegularFile == true,
+                   let size = vals.fileSize {
+                    total += Int64(size)
+                }
+            }
+            bytes = total
+        } else {
+            bytes = (attrs[.size] as? Int64) ?? 0
+        }
+        guard bytes > 0 else { return nil }
         let formatter = ByteCountFormatter()
         formatter.allowedUnits = [.useKB, .useMB, .useGB]
         formatter.countStyle = .file
@@ -176,8 +196,8 @@ enum MediaExporter {
         gifQueue.async {
             let finish: (Result<URL, Error>) -> Void = { result in
                 DispatchQueue.main.async {
-                    SCContext.endFinalization()
                     completion(result)
+                    SCContext.endFinalization()
                 }
             }
 
@@ -356,6 +376,8 @@ enum MediaExporter {
                     if let prev = pendingImage {
                         writeGIFFrame(prev, delay: pendingDelay)
                         framesWritten += 1
+                        pendingImage = nil
+                        pendingDelay = 0
                     }
                     if let rendered = renderCGImage(from: current.0) {
                         pendingImage = rendered
@@ -410,8 +432,8 @@ enum MediaExporter {
         compactQueue.async {
             let finish: (Result<URL, Error>) -> Void = { result in
                 DispatchQueue.main.async {
-                    SCContext.endFinalization()
                     completion(result)
+                    SCContext.endFinalization()
                 }
             }
 
@@ -600,6 +622,11 @@ enum MediaExporter {
                 if renderError == nil { renderError = err }
                 errorLock.unlock()
             }
+            func hasError() -> Bool {
+                errorLock.lock()
+                defer { errorLock.unlock() }
+                return renderError != nil
+            }
 
             let videoPumpQueue = DispatchQueue(label: "com.33to9.TinyRecorder.compactVideo", qos: .userInitiated)
             var videoDone = false
@@ -650,7 +677,7 @@ enum MediaExporter {
             videoInput.requestMediaDataWhenReady(on: videoPumpQueue) {
                 while videoInput.isReadyForMoreMediaData {
                     if videoDone { return }
-                    if cancellation.isCancelled || writer.status == .failed {
+                    if cancellation.isCancelled || writer.status == .failed || hasError() {
                         lastSourcePB = nil
                         videoDone = true
                         videoInput.markAsFinished()
@@ -719,7 +746,7 @@ enum MediaExporter {
                 aIn.requestMediaDataWhenReady(on: audioPumpQueue) {
                     while aIn.isReadyForMoreMediaData {
                         if audioDone { return }
-                        if cancellation.isCancelled || writer.status == .failed {
+                        if cancellation.isCancelled || writer.status == .failed || hasError() {
                             audioDone = true
                             aIn.markAsFinished()
                             group.leave()
@@ -761,7 +788,19 @@ enum MediaExporter {
                     finish(.failure(err))
                     return
                 }
+                if frameCount == 0 {
+                    reader.cancelReading()
+                    writer.cancelWriting()
+                    try? FileManager.default.removeItem(at: outputURL)
+                    finish(.failure(MediaExportError.noVideoTrack))
+                    return
+                }
                 writer.finishWriting {
+                    if cancellation.isCancelled {
+                        try? FileManager.default.removeItem(at: outputURL)
+                        finish(.failure(MediaExportError.cancelled))
+                        return
+                    }
                     if writer.status == .completed {
                         // Never hand back a "compact" MP4 that ended up larger than an already-compact MP4 source.
                         if sourceURL.pathExtension.lowercased() == "mp4",

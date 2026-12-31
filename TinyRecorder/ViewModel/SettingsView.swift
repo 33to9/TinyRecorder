@@ -203,16 +203,16 @@ struct GeneralView: View {
                 UpdaterSettingsView(updater: updaterController.updater)
                 SDivider()
                 SItem(label: "TinyRecorder v\(appVersion)") {
-                    HStack(spacing: 10) {
-                        Link(destination: siteURL()) {
-                            HStack(spacing: 3) {
-                                Text("Website")
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 10, weight: .medium))
-                            }
-                            .font(.callout)
+                    CheckForUpdatesView(updater: updaterController.updater)
+                }
+                SDivider()
+                SItem(label: "Website") {
+                    Link(destination: siteURL()) {
+                        HStack(spacing: 4) {
+                            Text(verbatim: "tinyrecorder.app")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10, weight: .medium))
                         }
-                        CheckForUpdatesView(updater: updaterController.updater)
                     }
                 }
             }

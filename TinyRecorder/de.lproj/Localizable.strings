@@ -390,7 +390,7 @@
 "Exporting GIF…" = "GIF wird exportiert…";
 "Failed to finalize GIF file." = "Die GIF-Datei konnte nicht fertiggestellt werden.";
 "GIF Saved" = "GIF gespeichert";
-"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIFs eignen sich am besten für kurze Clips unter 60 Sekunden. Du kannst das Video zuerst trimmen oder den gesamten Clip als GIF exportieren.";
+"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIFs eignen sich am besten für kurze Clips unter 60 Sekunden. Sie können das Video zuerst trimmen oder den gesamten Clip als GIF exportieren.";
 "Long Video for GIF" = "Langes Video für GIF";
 "Not enough free disk space to export this file." = "Nicht genügend freier Speicherplatz zum Exportieren dieser Datei.";
 "Open in Gifski" = "In Gifski öffnen";
@@ -409,3 +409,4 @@
 "Website" = "Website";
 "TinyRecorder Website" = "TinyRecorder-Website";
 "Download Latest Version…" = "Neueste Version herunterladen …";
+"Help" = "Hilfe";
