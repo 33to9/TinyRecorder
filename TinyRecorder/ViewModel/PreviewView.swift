@@ -76,6 +76,14 @@ struct PreviewView: View {
         activePath != filePath
     }
 
+    private var activeFileKind: String {
+        switch activeDerivativeKind {
+        case .gif: return "gif"
+        case .compact: return "compact"
+        case nil: return isOriginalVideo ? "video" : "audio"
+        }
+    }
+
     private var badgeText: String {
         let ext = activePath.pathExtension.uppercased()
         if activeSize.isEmpty { return ext }
@@ -169,6 +177,7 @@ struct PreviewView: View {
                 if let gifskiURL = gifskiAppURL {
                     Button("Open in Gifski") {
                         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+                        Analytics.previewAction("gifski", fileKind: "video")
                         NSWorkspace.shared.open([filePath.url], withApplicationAt: gifskiURL, configuration: NSWorkspace.OpenConfiguration())
                         closeWindow()
                     }
@@ -221,6 +230,9 @@ struct PreviewView: View {
                     onDraggingChange: { dragging in
                         isDragging = dragging
                         updateAutoDismiss()
+                    },
+                    onDragDropped: {
+                        Analytics.previewAction("drag", fileKind: activeFileKind)
                     }
                 )
             }
@@ -405,6 +417,7 @@ struct PreviewView: View {
 
     private func openActiveFile() {
         if fd.fileExists(atPath: activePath) {
+            Analytics.previewAction("open", fileKind: activeFileKind)
             NSWorkspace.shared.open(activePath.url)
             closeWindow()
         }
@@ -412,12 +425,14 @@ struct PreviewView: View {
 
     private func revealActiveFile() {
         if fd.fileExists(atPath: activePath) {
+            Analytics.previewAction("finder", fileKind: activeFileKind)
             NSWorkspace.shared.activateFileViewerSelecting([activePath.url])
         }
     }
 
     private func copyActiveFile() {
         guard fd.fileExists(atPath: activePath) else { return }
+        Analytics.previewAction("copy", fileKind: activeFileKind)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([activePath.url as NSURL])
@@ -432,6 +447,7 @@ struct PreviewView: View {
 
     private func openTrimmer() {
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+        Analytics.previewAction("trim", fileKind: "video")
         AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: filePath.url), title: filePath.lastPathComponent, only: false)
         closeWindow()
     }
@@ -486,6 +502,9 @@ struct PreviewView: View {
         cancelDismiss()
 
         let sourceURL = filePath.url
+        let startedAt = Date()
+        let sourceBytes = DiskSpace.fileSize(at: sourceURL.path)
+        let kindName = (kind == .gif) ? "gif" : "compact"
         let onProgress: (Double) -> Void = { p in
             guard isCurrent else { return }
             exportProgress = p
@@ -497,6 +516,12 @@ struct PreviewView: View {
             }
             switch result {
             case .success(let outputURL):
+                Analytics.exportCompleted(
+                    kind: kindName,
+                    durationSeconds: Date().timeIntervalSince(startedAt),
+                    sourceBytes: sourceBytes,
+                    outputBytes: DiskSpace.fileSize(at: outputURL.path)
+                )
                 if copyToClipboard {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
@@ -516,10 +541,12 @@ struct PreviewView: View {
                 }
             case .failure(let error):
                 if case MediaExportError.cancelled = error {
+                    Analytics.exportFailed(kind: kindName, reason: "cancelled")
                     if isCurrent { updateAutoDismiss() }
                     return
                 }
                 if case MediaExportError.alreadyCompact = error {
+                    Analytics.exportFailed(kind: kindName, reason: "alreadyCompact")
                     SCContext.showNotification(
                         title: "Already Compact".local,
                         body: error.localizedDescription,
@@ -527,6 +554,13 @@ struct PreviewView: View {
                     )
                     if isCurrent { updateAutoDismiss() }
                     return
+                }
+                if case MediaExportError.lowDiskSpace = error {
+                    Analytics.exportFailed(kind: kindName, reason: "lowDiskSpace")
+                } else if case MediaExportError.noVideoTrack = error {
+                    Analytics.exportFailed(kind: kindName, reason: "noVideoTrack")
+                } else {
+                    Analytics.exportFailed(kind: kindName, reason: "error", error: error)
                 }
                 SCContext.showNotification(
                     title: "Failed to save file".local,
@@ -561,8 +595,10 @@ struct PreviewView: View {
             updateAutoDismiss()
             return
         }
+        let trashedKind = activeFileKind
         do {
             try fd.trashItem(at: targetPath.url, resultingItemURL: nil)
+            Analytics.previewAction("trash", fileKind: trashedKind)
         } catch {
             print("Failed to move file to Trash: \(error.localizedDescription)")
         }
@@ -623,9 +659,11 @@ struct PreviewView: View {
         if let window = nsWindow, let contentView = window.contentView {
             cancelDismiss()
             isSharing = true
+            let sharedKind = activeFileKind
             sharingDelegate.onDidChooseService = { service in
                 isSharing = false
                 if service != nil {
+                    Analytics.previewAction("share", fileKind: sharedKind)
                     DispatchQueue.main.async { closeWindow() }
                 } else {
                     DispatchQueue.main.async { updateAutoDismiss() }
@@ -676,6 +714,7 @@ private struct DraggableFileOverlay: NSViewRepresentable {
     let onClick: () -> Void
     let onHoverChange: (Bool) -> Void
     let onDraggingChange: (Bool) -> Void
+    let onDragDropped: () -> Void
 
     func makeNSView(context: Context) -> DraggableFileNSView {
         let view = DraggableFileNSView()
@@ -689,6 +728,7 @@ private struct DraggableFileOverlay: NSViewRepresentable {
         nsView.onClick = onClick
         nsView.onHoverChange = onHoverChange
         nsView.onDraggingChange = onDraggingChange
+        nsView.onDragDropped = onDragDropped
     }
 }
 
@@ -698,6 +738,7 @@ private final class DraggableFileNSView: NSView, NSDraggingSource {
     var onClick: (() -> Void)?
     var onHoverChange: ((Bool) -> Void)?
     var onDraggingChange: ((Bool) -> Void)?
+    var onDragDropped: (() -> Void)?
 
     private var mouseDownPoint: NSPoint?
     private var didBeginDrag = false
@@ -788,6 +829,9 @@ private final class DraggableFileNSView: NSView, NSDraggingSource {
         didBeginDrag = false
         mouseDownPoint = nil
         onDraggingChange?(false)
+        if !operation.isEmpty {
+            onDragDropped?()
+        }
     }
 
     private func makeDragBadgeImage() -> NSImage {

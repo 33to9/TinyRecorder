@@ -37,6 +37,7 @@
 //    Recording.unfinished       sent at the next launch for an attempt that never reported
 //                               its end (crash, force quit, power loss, or quit while saving)
 //  Picker signals: Picker.opened, Picker.targetSelected, Picker.closed (left without starting).
+//  Preview & quick-export signals: Preview.action, Export.completed, Export.failed.
 //
 
 import AppKit
@@ -750,5 +751,43 @@ enum Analytics {
     /// (asked when a recording with the microphone starts).
     static func microphonePermission(granted: Bool, context: String) {
         signal("Permission.microphone", parameters: ["result": granted ? "granted" : "denied", "context": context])
+    }
+
+    // MARK: - Floating preview & quick export
+
+    /// A quick action taken from the post-recording floating preview:
+    /// `action`: "drag", "copy", "trim", "open", "finder", "share", "trash", or "gifski".
+    /// `fileKind`: "video", "gif", "compact", or "audio".
+    static func previewAction(_ action: String, fileKind: String) {
+        signal("Preview.action", parameters: ["action": action, "fileKind": fileKind])
+    }
+
+    /// Built-in GIF or Compact MP4 export succeeded. `floatValue` is elapsed seconds.
+    static func exportCompleted(kind: String, durationSeconds: Double, sourceBytes: Int64?, outputBytes: Int64?) {
+        var params = ["kind": kind]
+        if let src = sourceBytes, let out = outputBytes, src > 0, out > 0 {
+            let ratio = Double(out) / Double(src)
+            if ratio < 0.25 {
+                params["sizeRatio"] = "<25%"
+            } else if ratio < 0.50 {
+                params["sizeRatio"] = "25-50%"
+            } else if ratio < 0.75 {
+                params["sizeRatio"] = "50-75%"
+            } else if ratio <= 1.0 {
+                params["sizeRatio"] = "75-100%"
+            } else {
+                params["sizeRatio"] = ">100%"
+            }
+        }
+        let elapsed = max(0, (durationSeconds * 10).rounded() / 10)
+        signal("Export.completed", parameters: params, floatValue: elapsed)
+    }
+
+    /// Built-in GIF or Compact MP4 export did not produce a file (cancelled, already compact,
+    /// low disk space, or error). Never sends paths or error messages.
+    static func exportFailed(kind: String, reason: String, error: Error? = nil) {
+        var params = ["kind": kind, "reason": reason]
+        if reason == "error" { addError(error, to: &params) }
+        signal("Export.failed", parameters: params)
     }
 }
