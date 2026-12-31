@@ -424,3 +424,6 @@
 "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "Se disattivata, l'audio di sistema e il microfono vengono salvati come tracce audio separate nel file video, rendendo facile regolarne il volume separatamente in Final Cut Pro, Premiere, DaVinci Resolve o CapCut.";
 "Already Compact" = "Già compatto";
 "This recording is already compact enough for sharing." = "Questa registrazione è già abbastanza compatta per essere condivisa.";
+"Website" = "Sito web";
+"TinyRecorder Website" = "Sito web di TinyRecorder";
+"Download Latest Version…" = "Scarica l'ultima versione…";

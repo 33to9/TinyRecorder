@@ -99,6 +99,14 @@ struct TinyRecorderApp: App {
                 CheckForUpdatesView(updater: updaterController.updater)
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
             }
+            CommandGroup(replacing: .help) {
+                Button("TinyRecorder Website") {
+                    NSWorkspace.shared.open(siteURL())
+                }
+                Button("Download Latest Version…") {
+                    NSWorkspace.shared.open(siteURL("download"))
+                }
+            }
         }
     }
 }
@@ -1588,11 +1596,20 @@ struct OnboardingStartStep: View {
     }
 }
 
+/// Builds a URL on tinyrecorder.app in the app's active language.
+/// English lives at the root (`/`, `/download`, `/privacy`); the other six
+/// site languages live under `/<lang>/...`.
+func siteURL(_ path: String = "") -> URL {
+    let lang = Bundle.main.preferredLocalizations.first ?? "en"
+    let prefix = ["zh-Hans", "zh-Hant", "ja", "de", "es", "it"].contains(lang) ? "/\(lang)" : ""
+    let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let suffix = trimmed.isEmpty ? "/" : "/\(trimmed)"
+    return URL(string: "https://www.tinyrecorder.app\(prefix)\(suffix)")!
+}
+
 /// The website's privacy page, in the app's language when the site has it.
 var privacyPageURL: URL {
-    let lang = Bundle.main.preferredLocalizations.first ?? "en"
-    let site = ["en", "zh-Hans", "zh-Hant", "ja", "de", "es", "it"].contains(lang) ? lang : "en"
-    return URL(string: "https://www.tinyrecorder.app/\(site)/privacy")!
+    siteURL("privacy")
 }
 
 /// Sketch of the System Settings row the user has to switch on, so they know what to look for.

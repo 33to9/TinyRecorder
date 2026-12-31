@@ -406,3 +406,6 @@
 "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "オフにすると、システム音声とマイクが動画ファイル内の別々のオーディオトラックとして保存され、Final Cut Pro、Premiere、DaVinci Resolve、CapCut などで個別に音量を調整できます。";
 "Already Compact" = "すでに十分コンパクトです";
 "This recording is already compact enough for sharing." = "この録画はすでに共有に適した小さなファイルサイズです。";
+"Website" = "公式サイト";
+"TinyRecorder Website" = "TinyRecorder 公式サイト";
+"Download Latest Version…" = "公式サイトから最新版をダウンロード…";

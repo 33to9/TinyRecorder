@@ -203,7 +203,17 @@ struct GeneralView: View {
                 UpdaterSettingsView(updater: updaterController.updater)
                 SDivider()
                 SItem(label: "TinyRecorder v\(appVersion)") {
-                    CheckForUpdatesView(updater: updaterController.updater)
+                    HStack(spacing: 10) {
+                        Link(destination: siteURL()) {
+                            HStack(spacing: 3) {
+                                Text("Website")
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .font(.callout)
+                        }
+                        CheckForUpdatesView(updater: updaterController.updater)
+                    }
                 }
             }
             SGroupBox(label: "Privacy") {
