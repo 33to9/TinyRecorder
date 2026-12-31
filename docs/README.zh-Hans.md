@@ -1,7 +1,7 @@
 <p align="center">
 <img src="../img/tinyrecorder-header.png" alt="TinyRecorder" width="800">
 </p>
-<h3 align="center">轻量化、高性能的 macOS 录屏工具（支持 macOS 27）</h3>
+<h3 align="center">免费开源的 macOS 原生轻量化录屏与系统内录工具（macOS 12.3–27）</h3>
 <p align="center">
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a>
 </p>
@@ -12,15 +12,18 @@
 <a href="../README.md">English</a> · <b>简体中文</b> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** 是 [lihaoyun6](https://github.com/lihaoyun6) 的 [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) 的社区分支。QuickRecorder 是一款小巧、快速、真正好用的录屏工具，可惜自 2025 年年中起已停止更新，在 macOS 27 上，菜单栏里的停止、暂停和摄像头按钮都已失灵。
-> 好的软件，不该因为停更就此消失。本分支接过接力棒，专注于**最新 macOS 版本的兼容性修复**（从 macOS 27 开始）。
+> **TinyRecorder** 是一款免费开源（约 5 MB）的 macOS 原生录屏工具，基于 ScreenCaptureKit 构建——原生内录系统声音（免装 BlackHole）、浮窗直接拖拽分享、内置零依赖 GIF 导出、一键压缩至 `<10 MB`、录屏隐私隐身保护、每 10 秒分段防崩写入、剪辑友好独立双音轨，以及面向脚本和 AI Agent 的完整 CLI 与 AppleScript 接口。无账号、无水印、无广告。
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
-## 本分支修复的问题
+## 核心亮点
 
-- ✅ **macOS 27 下菜单栏录制控制按钮（停止/暂停/摄像头）无法点击** — 上游 issue [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296)。根因：macOS 27 起 `NSStatusItem` 窗口内鼠标事件的 `locationInWindow` 一律返回窗口中心点，SwiftUI 命中测试只命中中心控件。已通过 `NSEvent.mouseLocation` 重建事件坐标修复。
+- **免装 BlackHole 原生录系统声音**：在 macOS 13+ 上开箱同时录制系统声音与麦克风，也可纯录音频（AAC、MP3、Opus、ALAC、FLAC）。关闭混音即可将系统声与麦克风保存为独立双音轨，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或剪映中分别调音。
+- **浮窗拖走即发 · 内置 GIF 与一键压缩**：录完直接从非抢焦悬浮预览窗拖进微信、Slack、GitHub、访达或剪辑软件；内置免第三方一键转 GIF，或一键压成 10 MB 以内 MP4 便于分享，原始录像始终保留不动。
+- **录屏防社死隐私保护**：自动排除指定敏感应用（即使录制中途新启动的窗口也不会露帧）、桌面文件、控制中心图标与 TinyRecorder 自身。
+- **断电防崩 & 适配 macOS 27**：视频每 10 秒分段写入并监测磁盘余量，崩溃或断电也不会整片报废；持续针对包括 macOS 27（Golden Gate）在内的最新系统维护。
+- **CLI 与 AI Agent 自动化**：内置 `tinyrecorder` 命令行工具与完整 AppleScript 支持，可用于自动化录屏、截屏与带时间戳抽帧。
 
 ## 能录什么
 
@@ -250,6 +253,8 @@ CI 通过 GitHub Actions 构建（`.github/workflows/build.yml`）——推送 `
 
 本项目基于 **AGPL-3.0** 许可证（见 [LICENSE](../LICENSE)）。
 
+TinyRecorder 是由社区持续维护的 [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder)（原作者 [lihaoyun6](https://github.com/lihaoyun6)，2025 年年中起停更）的延续版本，包含对 macOS 27 菜单栏控制失灵（上游 [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296)）的修复及后续功能与系统兼容更新。
+
 - 原项目：[QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) — Copyright © 2024 [lihaoyun6](https://github.com/lihaoyun6)
 - 录屏引擎部分代码来自 [Azayaka](https://github.com/Mnpn/Azayaka)（@Mnpn）
-- 分支维护：[33to9](https://github.com/33to9) — Copyright © 2026
+- 维护者：[33to9](https://github.com/33to9) — Copyright © 2026

@@ -1,7 +1,7 @@
 <p align="center">
 <img src="../img/tinyrecorder-header.png" alt="TinyRecorder" width="800">
 </p>
-<h3 align="center">macOS 用の軽量な画面収録アプリ（macOS 27 に対応）</h3>
+<h3 align="center">無料で軽快なオープンソースの macOS 画面録画・システム音声録音アプリ（macOS 12.3–27）</h3>
 <p align="center">
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a>
 </p>
@@ -12,15 +12,18 @@
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <b>日本語</b> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** は、[lihaoyun6](https://github.com/lihaoyun6) 氏の [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) のコミュニティフォークです。QuickRecorder は軽くて速い、本当に良い録画アプリですが、2025 年半ばから開発が止まり、macOS 27 ではメニューバーの停止・一時停止・カメラボタンが反応しなくなりました。
-> 更新が止まったというだけで、良いアプリが消えてしまうのはあまりに惜しい。このフォークはそのバトンを受け継ぎ、**最新の macOS リリースとの互換性**（macOS 27 /「Golden Gate」以降）を重視して保守しています。
+> **TinyRecorder** は、ScreenCaptureKit ベースの無料・オープンソース（約 5 MB）な macOS ネイティブ画面収録アプリです。BlackHole 不要のシステム音声録音、ドラッグ共有できるフローティングプレビュー、外部アプリ不要の GIF 書き出し、ワンクリック `<10 MB` 圧縮、プライバシー非表示保護、10 秒ごとのクラッシュ耐性フラグメント保存、動画編集向けマルチトラック音声、スクリプト・AI エージェント用 CLI & AppleScript を備えています。アカウント不要・透かしなし・広告なし。
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
-## このフォークでの修正点
+## 主な特長
 
-- ✅ **macOS 27 でメニューバーの録画コントロール（停止／一時停止／カメラ）が反応しない問題** — アップストリームの Issue [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296)。原因：macOS 27 では、実際のポインタの位置にかかわらず、`locationInWindow` が `NSStatusItem` のウインドウの中心として報告されます。そのため SwiftUI のヒットテストでは、常に中央のコントロールしか反応しませんでした。`NSEvent.mouseLocation` で取得した実際のポインタの位置を使ってマウスイベントを再構築することで修正しました。
+- **BlackHole 不要でシステム音声を録音**：macOS 13 以降で仮想ドライバなしに Mac の音声とマイクをそのまま収録（AAC・MP3・Opus・ALAC・FLAC の音声のみ録音にも対応）。音声ミックスをオフにすればシステム音声とマイクを別トラック保存でき、Final Cut Pro・Premiere・DaVinci Resolve・CapCut で個別に音量調整できます。
+- **ドラッグ共有・内蔵 GIF・ワンクリック圧縮**：録画直後のフローティングプレビューから Slack・GitHub・Finder・動画編集ソフトへそのままドラッグ。外部アプリ不要で GIF 書き出しや `<10 MB` への軽量 MP4 圧縮をワンクリックで行え、元の録画ファイルはそのまま残ります。
+- **プライバシー保護**：指定したアプリ（録画途中に起動したものも含む）、デスクトップのファイル、コントロールセンターのアイコン、TinyRecorder 自身を録画から自動除外します。
+- **クラッシュ耐性 & macOS 27 対応**：10 秒ごとのフラグメント書き込みと空き容量監視でクラッシュや電源断から録画を守り、macOS 27（Golden Gate）を含む最新 macOS 向けに継続保守しています。
+- **CLI & AI エージェント自動化**：同梱の `tinyrecorder` CLI と AppleScript から、録画・スクリーンショット・タイムスタンプ付きフレーム一覧の抽出を自動化できます。
 
 ## 録画できるもの
 
@@ -250,6 +253,8 @@ CI では GitHub Actions（`.github/workflows/build.yml`）でビルドします
 
 このプロジェクトは **AGPL-3.0** のもとでライセンスされています（[LICENSE](../LICENSE) を参照）。
 
+TinyRecorder は、2025 年半ばに更新が止まった [lihaoyun6](https://github.com/lihaoyun6) 氏の [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) をコミュニティで引き継いで保守している後継版です。macOS 27 でメニューバーのコントロールが反応しない問題（アップストリーム [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296)）の修正をはじめ、継続的な機能改善と互換性対応を行っています。
+
 - オリジナルプロジェクト：[QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) — Copyright © 2024 [lihaoyun6](https://github.com/lihaoyun6)
 - 画面録画エンジンの一部は @Mnpn 氏の [Azayaka](https://github.com/Mnpn/Azayaka) をもとにしています
-- フォークのメンテナンス：[33to9](https://github.com/33to9) — Copyright © 2026
+- メンテナンス：[33to9](https://github.com/33to9) — Copyright © 2026

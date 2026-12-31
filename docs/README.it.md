@@ -1,7 +1,7 @@
 <p align="center">
 <img src="../img/tinyrecorder-header.png" alt="TinyRecorder" width="800">
 </p>
-<h3 align="center">Un registratore dello schermo leggero per macOS, con supporto per macOS 27</h3>
+<h3 align="center">Registratore di schermo e audio di sistema gratuito, leggero e open source per macOS (12.3–27)</h3>
 <p align="center">
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a>
 </p>
@@ -12,15 +12,18 @@
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <b>Italiano</b> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** è un fork comunitario di [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) di [lihaoyun6](https://github.com/lihaoyun6): un registratore dello schermo piccolo, veloce e davvero valido, fermo da metà 2025. Su macOS 27 i suoi pulsanti Interrompi, Pausa e Fotocamera nella barra dei menu non rispondono più.
-> Una buona app non dovrebbe sparire solo perché non riceve più aggiornamenti. Questo fork ne raccoglie il testimone e si concentra sulla **compatibilità con le ultime versioni di macOS** (a partire da macOS 27 / "Golden Gate").
+> **TinyRecorder** è un registratore dello schermo nativo, gratuito e open source (~5 MB) per macOS basato su ScreenCaptureKit — con audio di sistema interno (senza BlackHole), anteprima fluttuante per trascinare e condividere, esportazione GIF integrata, compressione in un clic sotto i `<10 MB`, scudo privacy, registrazione anti-crash in segmenti da 10 secondi, tracce audio separate per editor video e CLI + AppleScript completi per script e agenti IA. Nessun account, nessuna filigrana, nessuna pubblicità.
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
-## Cosa corregge questo fork
+## Punti di forza
 
-- ✅ **I controlli di registrazione nella barra dei menu (interruzione / pausa / fotocamera) non rispondono su macOS 27**: segnalazioni originali [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296). Causa: macOS 27 riporta `locationInWindow` come il centro della finestra di un `NSStatusItem`, indipendentemente dalla posizione reale del puntatore; l'hit testing di SwiftUI attiva quindi sempre e solo il controllo al centro. Risolto ricostruendo gli eventi del mouse con la posizione reale del puntatore tramite `NSEvent.mouseLocation`.
+- **Audio di sistema nativo, senza BlackHole**: Registra subito l'audio del Mac e il microfono (macOS 13+), oppure solo audio in AAC, MP3, Opus, ALAC o FLAC. Disattiva il missaggio per mantenere audio di sistema e microfono su tracce separate per Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
+- **Trascina per condividere, GIF integrata e MP4 compatto**: Trascina le registrazioni dall'anteprima fluttuante direttamente in Slack, GitHub, Finder o nel tuo editor video — esporta GIF animate senza app aggiuntive o comprimi sotto i 10 MB in un clic lasciando intatto il file originale.
+- **Scudo privacy**: Escludi automaticamente le app sensibili (anche se aperte durante la registrazione), i file sulla scrivania, le icone del Centro di controllo e TinyRecorder stesso.
+- **Anti-crash e pronto per macOS 27**: Scrive MP4/MOV frammentati ogni 10 secondi con controllo dello spazio su disco, mantenuto attivamente per le ultime versioni di macOS incluso macOS 27 ("Golden Gate").
+- **Automazione con CLI e agenti IA**: Controlla le registrazioni, scatta screenshot ed estrai provini a contatto con timestamp tramite la CLI `tinyrecorder` e AppleScript.
 
 ## Cosa registra
 
@@ -250,6 +253,8 @@ La CI compila tramite GitHub Actions (`.github/workflows/build.yml`): fai il pus
 
 Questo progetto è distribuito con licenza **AGPL-3.0** (vedi [LICENSE](../LICENSE)).
 
+TinyRecorder è la continuazione mantenuta dalla community di [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) di [lihaoyun6](https://github.com/lihaoyun6) (il cui sviluppo si è fermato a metà 2025), e include i fix per i controlli della barra dei menu su macOS 27 (segnalazioni originali [#295](https://github.com/lihaoyun6/QuickRecorder/issues/295) / [#296](https://github.com/lihaoyun6/QuickRecorder/issues/296)) oltre ad aggiornamenti continui di funzionalità e compatibilità.
+
 - Progetto originale: [QuickRecorder](https://github.com/lihaoyun6/QuickRecorder) — Copyright © 2024 [lihaoyun6](https://github.com/lihaoyun6)
 - Motore di registrazione dello schermo derivato in parte da [Azayaka](https://github.com/Mnpn/Azayaka) di @Mnpn
-- Fork curato da [33to9](https://github.com/33to9) — Copyright © 2026
+- Curato da [33to9](https://github.com/33to9) — Copyright © 2026
