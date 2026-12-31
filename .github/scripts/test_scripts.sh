@@ -410,5 +410,55 @@ else
   fail "localization key check failed"
 fi
 
+if python3 -B - "$REPO_ROOT/.github/scripts" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import prune_r2_releases as pr
+
+keys = [
+    "appcast.xml",
+    "install.sh",
+    "latest.json",
+    "other-file.txt",
+    "TinyRecorder_v1.8.9.dmg",
+    "TinyRecorder_v1.8.9_macOS.zip",
+    "releases/v1.8.9.json",
+    "TinyRecorder_v1.8.10.dmg",
+    "TinyRecorder_v1.8.10_macOS.zip",
+    "releases/v1.8.10.json",
+    "TinyRecorder_v1.8.11.dmg",
+    "TinyRecorder_v1.8.11_macOS.zip",
+    "releases/v1.8.11.json",
+    "TinyRecorder_v1.8.12.dmg",
+    "TinyRecorder_v1.8.12_macOS.zip",
+    "releases/v1.8.12.json",
+    "TinyRecorder_v1.8.13.dmg",
+    "TinyRecorder_v1.8.13_macOS.zip",
+    "releases/v1.8.13.json",
+    "TinyRecorder_v1.8.14.dmg",
+    "TinyRecorder_v1.8.14_macOS.zip",
+    "releases/v1.8.14.json",
+    "TinyRecorder_v1.10.0.dmg",
+    "TinyRecorder_v1.10.0_macOS.zip",
+    "releases/v1.10.0.json",
+]
+kept, to_del = pr.select_keys_to_prune(keys, keep=5, current_version="1.10.0")
+assert kept == ["1.10.0", "1.8.14", "1.8.13", "1.8.12", "1.8.11"], kept
+assert to_del == sorted([
+    "TinyRecorder_v1.8.9.dmg", "TinyRecorder_v1.8.9_macOS.zip", "releases/v1.8.9.json",
+    "TinyRecorder_v1.8.10.dmg", "TinyRecorder_v1.8.10_macOS.zip", "releases/v1.8.10.json",
+]), to_del
+# Root / unknown files are never touched, and current_version is always protected even if older
+kept2, to_del2 = pr.select_keys_to_prune(keys, keep=2, current_version="v1.8.9")
+assert kept2 == ["1.10.0", "1.8.14", "1.8.9"], kept2
+assert "TinyRecorder_v1.8.9.dmg" not in to_del2
+assert "appcast.xml" not in to_del2 and "other-file.txt" not in to_del2
+PY
+then
+  pass "prune_r2_releases semver retention & safety invariants"
+else
+  fail "prune_r2_releases unit test failed"
+fi
+
 echo "== Summary: $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

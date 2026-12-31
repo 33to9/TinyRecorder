@@ -411,6 +411,10 @@ jobs:
               && r2_put "latest.json" "latest.json" "application/json; charset=utf-8" "public, max-age=300" \
               && r2_put "appcast.xml" "appcast-direct.xml" "application/xml; charset=utf-8" "public, max-age=300"; then
               DMGURL="$DIRECT_DMGURL"
+              # Best-effort retention: keep only the newest 5 versions on R2 (older ones stay on GitHub Releases).
+              if ! python3 .github/scripts/prune_r2_releases.py --bucket "$R2_BUCKET" --keep 5 --current-version "$TAG"; then
+                echo "::warning title=Direct download mirror cleanup failed::Release succeeded, but pruning older R2 versions failed."
+              fi
             else
               R2_OK=0
               echo "::error title=Direct download mirror sync failed::Keeping GitHub DMG URL in main appcast.xml; re-run this job after checking Cloudflare credentials."
