@@ -209,6 +209,7 @@ extension AppDelegate {
             $0.owningApplication?.bundleIdentifier == "com.apple.finder"
             && $0.title == "" && $0.frame == screen.frame })
         let controlCenterWindow = content.applications.filter({ $0.bundleIdentifier == "com.apple.controlcenter" })
+        let notificationCenterApps = content.applications.filter({ $0.bundleIdentifier == "com.apple.notificationcenterui" })
         let mouseWindow = content.windows.filter({ $0.title == "Mouse Pointer".local && $0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier })
         let camLayer = content.windows.filter({ $0.title == "Camera Overlayer".local && $0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier })
         var appBlackList = [String]()
@@ -250,6 +251,7 @@ extension AppDelegate {
                 var except = [SCWindow]()
                 excluded += excliudedApps
                 if hideCCenter { excluded += controlCenterWindow }
+                if hideNotifications { excluded += notificationCenterApps }
                 if hideSelf { if let qrWindows = qrWindows { except += qrWindows }}
                 if background.rawValue != BackgroundType.wallpaper.rawValue { if dockApp != nil {
                     except += wallpaper

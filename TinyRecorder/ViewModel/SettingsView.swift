@@ -353,6 +353,7 @@ struct RecorderView: View {
     @AppStorage("preventSleep")     private var preventSleep: Bool = true
     @AppStorage("showPreview")      private var showPreview: Bool = true
     @AppStorage("hideCCenter")      private var hideCCenter: Bool = false
+    @AppStorage("hideNotifications") private var hideNotifications: Bool = false
     @AppStorage("showFloatingController") private var showFloatingController: Bool = true
     @AppStorage("copyToClipboard")  private var copyToClipboard: Bool = false
     @AppStorage("autoCamera")       private var autoCamera: String = ""
@@ -423,6 +424,8 @@ struct RecorderView: View {
                     SDivider()
                 }
                 SToggle("Hide Control Center Icons", isOn: $hideCCenter, tips: "Hide the clock, Wi-Fi, bluetooth, volume and other system icons in the menu bar.")
+                SDivider()
+                SToggle("Hide System Notifications", isOn: $hideNotifications, tips: "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps.")
                 SDivider()
                 SToggle("Highlight the Mouse Cursor", isOn: $highlightMouse, tips: "Not available for \"Single Window Capture\"")
                 SDivider()

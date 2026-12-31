@@ -410,3 +410,5 @@
 "TinyRecorder Website" = "TinyRecorder 公式サイト";
 "Download Latest Version…" = "公式サイトから最新版をダウンロード…";
 "Help" = "ヘルプ";
+"Hide System Notifications" = "システム通知を非表示";
+"Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "画面全体および範囲録画で macOS の通知バナー（macOS 14 以降はデスクトップウィジェットも含む）を非表示にします。他のアプリの通知音はミュートされません。";

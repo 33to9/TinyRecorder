@@ -165,6 +165,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @AppStorage("audioQuality")     var audioQuality: AudioQuality = .high
     @AppStorage("pixelFormat")      var pixelFormat: PixFormat = .delault
     @AppStorage("hideCCenter")      var hideCCenter: Bool = false
+    @AppStorage("hideNotifications") var hideNotifications: Bool = false
     
     func mousePointerReLocation(event: NSEvent) {
         if event.type == .scrollWheel { return }
@@ -416,6 +417,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 "hideSelf": true,
                 "highlightMouse" : false,
                 "hideDesktopFiles": false,
+                "hideNotifications": false,
                 "includeMenuBar": true,
                 "videoQuality": 1.0,
                 "countdown": 0,

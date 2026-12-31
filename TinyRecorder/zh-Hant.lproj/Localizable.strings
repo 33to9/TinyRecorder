@@ -437,3 +437,5 @@
 "TinyRecorder Website" = "TinyRecorder 官網";
 "Download Latest Version…" = "前往官網下載最新版…";
 "Help" = "輔助說明";
+"Hide System Notifications" = "隱藏系統通知";
+"Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "在全螢幕與區域錄影中隱藏 macOS 通知橫幅（macOS 14+ 上會同時隱藏桌面小工具）。不會靜音其他應用程式的通知提示音。";
