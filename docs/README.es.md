@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## Aspectos destacados
 
-- **Audio del sistema nativo, sin BlackHole**: Graba el audio del Mac y tu micrófono al instante (macOS 13+), o solo audio en AAC, MP3, Opus, ALAC o FLAC. Desactiva la mezcla para mantener audio del sistema y micrófono en pistas separadas en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
+- **Audio del sistema nativo, sin BlackHole**: Graba el audio del Mac y tu micrófono al instante (macOS 13+), o solo audio en AAC, MP3, Opus, ALAC o FLAC. De forma predeterminada se mezclan en una sola pista para reproducirse sin problemas en QuickTime, navegadores y apps de mensajería; desactiva **Ajustes → Salida → «Grabar el micrófono en la pista principal»** para guardar pistas separadas en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
 - **Arrastra para compartir, GIF integrado y MP4 compacto**: Arrastra las grabaciones desde la vista previa flotante directamente a Slack, GitHub, Finder o tu editor de vídeo — exporta GIFs animados sin apps extra o comprime a menos de 10 MB en un clic manteniendo intacto el archivo original.
 - **Escudo de privacidad**: Excluye automáticamente apps sensibles (incluso si se abren durante la grabación), archivos del escritorio, iconos del Centro de control y el propio TinyRecorder.
 - **A prueba de fallos y listo para macOS 27**: Guarda archivos MP4/MOV fragmentados cada 10 segundos con control de espacio en disco, y se mantiene activamente para las versiones actuales de macOS incluido macOS 27 ("Golden Gate").

@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## 核心亮點
 
-- **免裝 BlackHole 原生錄系統聲音**：在 macOS 13+ 上直接同時錄製系統聲音與麥克風，也可純錄音訊（AAC、MP3、Opus、ALAC、FLAC）。關閉混音即可將系統聲與麥克風存為獨立雙音軌，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或 CapCut 分別調音。
+- **免裝 BlackHole 原生錄系統聲音**：在 macOS 13+ 上直接同時錄製系統聲音與麥克風，也可純錄音訊（AAC、MP3、Opus、ALAC、FLAC）。預設將麥克風與系統聲合併至主音軌，確保 QuickTime、瀏覽器與聊天軟體正常播放兩路聲音；需要後期剪輯時，在 **偏好設定 → 輸出設定 → 關閉「將麥克風錄製到主音軌」** 即可存為獨立雙音軌，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或 CapCut 分別調音。
 - **浮窗拖曳即傳 · 內建 GIF 與一鍵壓縮**：錄完直接從不搶焦點的浮動預覽拖進 Slack、GitHub、LINE、Finder 或剪輯軟體；內建無需第三方軟體的一鍵轉 GIF，或一鍵壓成 10 MB 以內 MP4 便於分享，原始錄影檔案維持不動。
 - **錄影隱私隱藏保護**：自動排除指定的敏感應用程式（包含錄影中途新開啟的視窗）、桌面檔案、控制中心圖示與 TinyRecorder 本身。
 - **斷電防崩 & 支援 macOS 27**：每 10 秒分段寫入並持續監測可用磁碟空間，當機或斷電也不會整段報廢；持續針對包括 macOS 27（Golden Gate）在內的最新系統維護。

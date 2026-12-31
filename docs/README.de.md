@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## Highlights
 
-- **Systemaudio nativ, ohne BlackHole**: Nimm Mac-Ton und Mikrofon ab macOS 13 sofort ohne virtuelle Treiber auf — oder reines Audio als AAC, MP3, Opus, ALAC oder FLAC. Deaktiviere das Mischen, um Systemaudio und Mikrofon als getrennte Spuren für Final Cut Pro, Premiere, DaVinci Resolve oder CapCut zu behalten.
+- **Systemaudio nativ, ohne BlackHole**: Nimm Mac-Ton und Mikrofon ab macOS 13 sofort ohne virtuelle Treiber auf — oder reines Audio als AAC, MP3, Opus, ALAC oder FLAC. Standardmäßig werden beide in eine Spur gemischt, damit QuickTime, Browser und Chat-Apps alles wiedergeben; deaktiviere **Einstellungen → Ausgabe → „Mikrofon in Hauptspur aufnehmen“**, um getrennte Spuren für Final Cut Pro, Premiere, DaVinci Resolve oder CapCut zu erhalten.
 - **Drag-to-Share, integriertes GIF & kompaktes MP4**: Ziehe fertige Clips direkt aus der nicht-fokussierenden Vorschau in Slack, GitHub, Finder oder dein Schnittprogramm — exportiere GIFs ohne Zusatz-App oder komprimiere mit einem Klick unter 10 MB, während das Original unangetastet bleibt.
 - **Privatsphäre-Schutz**: Schließe sensible Apps (auch wenn sie erst während der Aufnahme gestartet werden), Schreibtischdateien, Kontrollzentrum-Symbole und TinyRecorder selbst automatisch aus.
 - **Absturzsicher & bereit für macOS 27**: Schreibt fragmentierte MP4/MOV-Dateien in 10-Sekunden-Segmenten mit Speicherplatz-Überwachung und wird aktiv für aktuelle macOS-Versionen inkl. macOS 27 („Golden Gate“) gepflegt.

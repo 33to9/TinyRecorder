@@ -421,7 +421,7 @@
 "Unable to finish video export." = "Impossibile completare l'esportazione video.";
 "Unable to read video frames." = "Impossibile leggere i fotogrammi video.";
 "Unable to start video export." = "Impossibile avviare l'esportazione video.";
-"When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "Se disattivata, l'audio di sistema e il microfono vengono salvati come tracce audio separate nel file video, rendendo facile regolarne il volume separatamente in Final Cut Pro, Premiere, DaVinci Resolve o CapCut.";
+"Keep this on so system audio and your microphone play together in QuickTime, browsers, and chat apps. Turn it off to save them as separate audio tracks for editing in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "Tienila attiva affinché l'audio di sistema e il microfono vengano riprodotti insieme in QuickTime, nei browser e nelle app di messaggistica. Disattivala per salvarli come tracce audio separate da modificare in Final Cut Pro, Premiere, DaVinci Resolve o CapCut.";
 "Already Compact" = "Già compatto";
 "This recording is already compact enough for sharing." = "Questa registrazione è già abbastanza compatta per essere condivisa.";
 "Website" = "Sito web";
