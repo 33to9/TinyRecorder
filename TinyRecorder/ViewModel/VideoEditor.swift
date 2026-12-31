@@ -141,6 +141,14 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                         SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
                     } else {
                         print("Trimmed video exported successfully.")
+                        if ud.bool(forKey: "copyToClipboard") {
+                            DispatchQueue.main.async {
+                                if fd.fileExists(atPath: filePath) {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.writeObjects([filePath.url as NSURL])
+                                }
+                            }
+                        }
                         if ud.bool(forKey: "showPreview") {
                             DispatchQueue.main.async {
                                 SCContext.showPreview(path: filePath)

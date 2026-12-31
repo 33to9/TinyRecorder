@@ -39,11 +39,13 @@ struct PreviewView: View {
     private let sharingDelegate = SharingServicePickerDelegate()
 
     @State private var activePath: String
+    @State private var activeDerivativeKind: ExportKind? = nil
     @State private var activeSize: String = ""
     @State private var isHovered: Bool = false
     @State private var isThumbHovered: Bool = false
     @State private var isDragging: Bool = false
     @State private var isSharing: Bool = false
+    @State private var isCheckingDuration: Bool = false
     @State private var copiedFeedback: Bool = false
     @State private var exportKind: ExportKind? = nil
     @State private var exportProgress: Double = 0
@@ -159,9 +161,11 @@ struct PreviewView: View {
                 Button("Make GIF") {
                     startGIFExport()
                 }
+                .disabled(isExporting || isCheckingDuration || activeDerivativeKind == .gif)
                 Button("Compress for Sharing") {
                     startCompactExport()
                 }
+                .disabled(isExporting || isCheckingDuration || activeDerivativeKind == .compact)
                 if let gifskiURL = gifskiAppURL {
                     Button("Open in Gifski") {
                         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
@@ -209,8 +213,10 @@ struct PreviewView: View {
                         isThumbHovered = hovering
                         if hovering {
                             isHovered = true
-                            updateAutoDismiss()
+                        } else if let win = nsWindow, !win.frame.contains(NSEvent.mouseLocation) {
+                            isHovered = false
                         }
+                        updateAutoDismiss()
                     },
                     onDraggingChange: { dragging in
                         isDragging = dragging
@@ -226,6 +232,7 @@ struct PreviewView: View {
                         Spacer()
                         Button(action: {
                             activePath = filePath
+                            activeDerivativeKind = nil
                             refreshFileSize()
                         }) {
                             HStack(spacing: 3) {
@@ -308,7 +315,6 @@ struct PreviewView: View {
         .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .onHover { isThumbHovered = $0 }
     }
 
     private var actionBar: some View {
@@ -325,28 +331,33 @@ struct PreviewView: View {
                 if !trimAfterRecord {
                     PreviewIconButton(
                         systemName: "scissors",
-                        disabled: isExporting,
+                        disabled: isExporting || isCheckingDuration,
                         helpText: "Trim".local,
                         action: { openTrimmer() }
                     )
                 }
 
+                let gifActive = (activeDerivativeKind == .gif)
                 Button(action: { startGIFExport() }) {
                     Text(verbatim: "GIF")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(gifActive ? Color.white : Color.primary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(Color.primary.opacity(0.08))
+                        .background(gifActive ? Color.accentColor : Color.primary.opacity(0.08))
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(isExporting)
-                .opacity(isExporting ? 0.4 : 1.0)
+                .disabled(isExporting || isCheckingDuration || gifActive)
+                .opacity((isExporting || isCheckingDuration) ? 0.4 : 1.0)
                 .help("Make GIF")
 
+                let compactActive = (activeDerivativeKind == .compact)
                 PreviewIconButton(
                     systemName: "arrow.down.right.and.arrow.up.left",
-                    disabled: isExporting,
+                    tint: compactActive ? .accentColor : .primary,
+                    isActive: compactActive,
+                    disabled: isExporting || isCheckingDuration || compactActive,
                     helpText: "Compress for Sharing".local,
                     action: { startCompactExport() }
                 )
@@ -426,37 +437,44 @@ struct PreviewView: View {
     }
 
     private func startGIFExport() {
-        guard !isExporting, fd.fileExists(atPath: filePath) else { return }
-        let duration = MediaExporter.videoDuration(at: filePath.url)
-        if duration > 60 {
-            cancelDismiss()
-            isSharing = true
-            let alert = createAlert(
-                level: .informational,
-                title: "Long Video for GIF",
-                message: "GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF.",
-                button1: "Trim First",
-                button2: "Export GIF"
-            )
-            alert.addButton(withTitle: "Cancel".local)
-            let response = alert.runModal()
-            isSharing = false
-            switch response {
-            case .alertFirstButtonReturn:
-                openTrimmer()
-                return
-            case .alertSecondButtonReturn:
-                break
-            default:
-                updateAutoDismiss()
-                return
+        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .gif, fd.fileExists(atPath: filePath) else { return }
+        isCheckingDuration = true
+        cancelDismiss()
+        let url = filePath.url
+        MediaExporter.loadVideoDuration(at: url) { duration in
+            isCheckingDuration = false
+            guard isCurrent, fd.fileExists(atPath: filePath) else { return }
+            if duration > 60 {
+                cancelDismiss()
+                isSharing = true
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = createAlert(
+                    level: .informational,
+                    title: "Long Video for GIF",
+                    message: "GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF.",
+                    button1: "Trim First",
+                    button2: "Export GIF"
+                )
+                alert.addButton(withTitle: "Cancel".local)
+                let response = alert.runModal()
+                isSharing = false
+                switch response {
+                case .alertFirstButtonReturn:
+                    openTrimmer()
+                    return
+                case .alertSecondButtonReturn:
+                    break
+                default:
+                    updateAutoDismiss()
+                    return
+                }
             }
+            runExport(kind: .gif)
         }
-        runExport(kind: .gif)
     }
 
     private func startCompactExport() {
-        guard !isExporting, fd.fileExists(atPath: filePath) else { return }
+        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .compact, fd.fileExists(atPath: filePath) else { return }
         runExport(kind: .compact)
     }
 
@@ -486,6 +504,7 @@ struct PreviewView: View {
                 }
                 if isCurrent && nsWindow?.isVisible == true {
                     activePath = outputURL.path
+                    activeDerivativeKind = kind
                     refreshFileSize()
                     updateAutoDismiss()
                 } else {
@@ -497,6 +516,15 @@ struct PreviewView: View {
                 }
             case .failure(let error):
                 if case MediaExportError.cancelled = error {
+                    if isCurrent { updateAutoDismiss() }
+                    return
+                }
+                if case MediaExportError.alreadyCompact = error {
+                    SCContext.showNotification(
+                        title: "Already Compact".local,
+                        body: error.localizedDescription,
+                        id: "quickrecorder.compact.\(UUID().uuidString)"
+                    )
                     if isCurrent { updateAutoDismiss() }
                     return
                 }
@@ -522,6 +550,7 @@ struct PreviewView: View {
         guard fd.fileExists(atPath: targetPath) else { closeWindow(); return }
         cancelDismiss()
         isSharing = true
+        NSApp.activate(ignoringOtherApps: true)
         // Default button is Cancel so pressing Return by accident never deletes a recording.
         let alert = createAlert(level: .warning, title: "Move this recording to the Trash?",
                                 message: targetPath.lastPathComponent,
@@ -540,6 +569,7 @@ struct PreviewView: View {
         // If user trashed an exported GIF/Compact copy, return cleanly to the untouched original.
         if targetPath != filePath && fd.fileExists(atPath: filePath) {
             activePath = filePath
+            activeDerivativeKind = nil
             refreshFileSize()
             updateAutoDismiss()
         } else {
@@ -552,7 +582,7 @@ struct PreviewView: View {
     private var isCurrent: Bool { generation == PreviewView.activeGeneration }
 
     private var shouldPauseDismiss: Bool {
-        isHovered || isDragging || isSharing || isExporting
+        isHovered || isThumbHovered || isDragging || isSharing || isExporting || isCheckingDuration
     }
 
     private func cancelDismiss() {
@@ -611,6 +641,7 @@ struct PreviewView: View {
 private struct PreviewIconButton: View {
     let systemName: String
     var tint: Color = .primary
+    var isActive: Bool = false
     var disabled: Bool = false
     let helpText: String
     let action: () -> Void
@@ -622,12 +653,16 @@ private struct PreviewIconButton: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 24)
-                .background(hovered && !disabled ? Color.primary.opacity(0.1) : Color.clear)
+                .background(
+                    isActive
+                        ? Color.accentColor.opacity(0.16)
+                        : (hovered && !disabled ? Color.primary.opacity(0.1) : Color.clear)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.4 : 1.0)
+        .opacity((disabled && !isActive) ? 0.4 : 1.0)
         .onHover { hovered = $0 }
         .help(Text(verbatim: helpText))
     }
@@ -730,6 +765,15 @@ private final class DraggableFileNSView: NSView, NSDraggingSource {
         if shouldClick {
             onClick?()
         }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        var view = superview
+        while let current = view {
+            if let m = current.menu(for: event) { return m }
+            view = current.superview
+        }
+        return super.menu(for: event)
     }
 
     override func rightMouseDown(with event: NSEvent) {

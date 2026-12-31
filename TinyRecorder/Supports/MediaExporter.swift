@@ -36,6 +36,7 @@ enum MediaExportError: LocalizedError {
     case cancelled
     case lowDiskSpace
     case noVideoTrack
+    case alreadyCompact
     case failed(String)
 
     var errorDescription: String? {
@@ -46,6 +47,8 @@ enum MediaExportError: LocalizedError {
             return "Not enough free disk space to export this file.".local
         case .noVideoTrack:
             return "The selected file contains no video track.".local
+        case .alreadyCompact:
+            return "This recording is already compact enough for sharing.".local
         case .failed(let message):
             return message
         }
@@ -95,6 +98,14 @@ enum MediaExporter {
             if td.isFinite && td > 0 { return td }
         }
         return 0
+    }
+
+    /// Asynchronously reads video duration on a background queue so UI never stalls.
+    static func loadVideoDuration(at url: URL, completion: @escaping (Double) -> Void) {
+        thumbQueue.async {
+            let duration = videoDuration(at: url)
+            DispatchQueue.main.async { completion(duration) }
+        }
     }
 
     /// Asynchronously loads a preview thumbnail for any video or image file.
@@ -200,17 +211,16 @@ enum MediaExporter {
             let outW = max(2, Int((srcW * scale).rounded()) & ~1)
             let outH = max(2, Int((srcH * scale).rounded()) & ~1)
 
-            // Pick a balanced frame rate for GIF size vs smoothness.
-            let targetFPS: Double
+            // Exact centisecond steps (GIF stores frame delays in 1/100 s) so playback speed never drifts.
+            let step: Double
             if duration <= 15 {
-                targetFPS = 12.0
+                step = 0.08 // 12.5 fps
             } else if duration <= 45 {
-                targetFPS = 10.0
+                step = 0.10 // 10.0 fps
             } else {
-                targetFPS = 8.0
+                step = 0.12 // 8.33 fps
             }
-            let step = 1.0 / targetFPS
-            let maxMergedDelay = 1.5
+            let maxMergedDelay = 1.50
 
             let outputURL = uniqueOutputURL(near: sourceURL, suffix: "", extension: "gif")
             guard let destination = CGImageDestinationCreateWithURL(
@@ -308,7 +318,7 @@ enum MediaExporter {
             }
 
             func writeGIFFrame(_ image: CGImage, delay: Double) {
-                let clampedDelay = max(0.02, delay)
+                let clampedDelay = (max(0.02, delay) * 100.0).rounded() / 100.0
                 let frameProps: [String: Any] = [
                     kCGImagePropertyGIFDictionary as String: [
                         kCGImagePropertyGIFDelayTime as String: clampedDelay,
@@ -437,13 +447,38 @@ enum MediaExporter {
             let outW = max(2, Int((srcW * scale).rounded()) & ~1)
             let outH = max(2, Int((srcH * scale).rounded()) & ~1)
 
-            let audioTracks = asset.tracks(withMediaType: .audio)
+            // Ignore empty/zero-duration audio tracks so AVAssetReaderAudioMixOutput never fails.
+            let audioTracks = asset.tracks(withMediaType: .audio).filter {
+                let d = $0.timeRange.duration
+                return d.isNumeric && CMTimeCompare(d, .zero) > 0
+            }
             let hasAudio = !audioTracks.isEmpty
             let audioBitrate = duration > 120 ? 64_000 : 96_000
             let audioBytes = hasAudio ? (Double(audioBitrate) / 8.0) * duration : 0
             let availableVideoBytes = max(Double(targetMaxBytes) * 0.90 - audioBytes, 0)
-            let rawVideoBitrate = Int((availableVideoBytes * 8.0) / max(1.0, duration))
-            let videoBitrate = min(2_800_000, max(350_000, rawVideoBitrate))
+            let budgetVideoBitrate = Int((availableVideoBytes * 8.0) / max(1.0, duration))
+
+            // Cap bitrate by output pixel area AND by the source's own data rate so short/small
+            // recordings are never inflated into larger files.
+            let areaFactor = min(1.3, max(0.25, Double(outW * outH) / Double(1280 * 720)))
+            let areaCapBitrate = Int(2_200_000.0 * areaFactor)
+            let sourceFileSize = DiskSpace.fileSize(at: sourceURL.path) ?? 0
+            let estimatedSourceVideoRate: Double = {
+                let trackRate = Double(videoTrack.estimatedDataRate)
+                if trackRate > 0 { return trackRate }
+                if sourceFileSize > 0 {
+                    return max(0, (Double(sourceFileSize) * 8.0 / max(1.0, duration)) - (hasAudio ? 128_000.0 : 0))
+                }
+                return 0
+            }()
+            var effectiveCap = min(areaCapBitrate, budgetVideoBitrate)
+            if estimatedSourceVideoRate > 0 {
+                effectiveCap = min(effectiveCap, Int(estimatedSourceVideoRate * 0.72))
+            }
+            let minReadableBitrate = estimatedSourceVideoRate > 0
+                ? min(350_000, max(180_000, Int(estimatedSourceVideoRate * 0.72)))
+                : 350_000
+            let videoBitrate = max(minReadableBitrate, effectiveCap)
 
             let outputURL = uniqueOutputURL(near: sourceURL, suffix: " (Compact)", extension: "mp4")
 
@@ -569,20 +604,74 @@ enum MediaExporter {
             let videoPumpQueue = DispatchQueue(label: "com.33to9.TinyRecorder.compactVideo", qos: .userInitiated)
             var videoDone = false
             var lastWrittenPTS: Double = -.infinity
+            var lastSourcePB: CVPixelBuffer? = nil
+            var lastSourcePTSSec: Double = -.infinity
             var frameCount = 0
             var lastReportedProgress: Double = -1
+
+            func renderAndAppend(_ srcPB: CVPixelBuffer, at pts: CMTime) -> Bool {
+                autoreleasepool {
+                    guard let pool = adaptor.pixelBufferPool else {
+                        setError(MediaExportError.failed("Unable to allocate video frame buffer.".local))
+                        return false
+                    }
+                    var dstPB: CVPixelBuffer?
+                    let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &dstPB)
+                    guard status == kCVReturnSuccess, let dst = dstPB else {
+                        setError(MediaExportError.failed("Unable to allocate video frame buffer.".local))
+                        return false
+                    }
+                    var ci = CIImage(cvPixelBuffer: srcPB)
+                    if orientation != .up {
+                        ci = ci.oriented(orientation)
+                    }
+                    if ci.extent.origin != .zero {
+                        ci = ci.transformed(by: CGAffineTransform(translationX: -ci.extent.origin.x, y: -ci.extent.origin.y))
+                    }
+                    if scale < 0.999 {
+                        // Single constant scale factor keeps 4K->1280p screen text crisp with zero cache growth.
+                        if let lanczos = CIFilter(name: "CILanczosScaleTransform") {
+                            lanczos.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
+                            lanczos.setValue(scale, forKey: kCIInputScaleKey)
+                            lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
+                            if let scaled = lanczos.outputImage { ci = scaled }
+                        } else {
+                            ci = ci.clampedToExtent().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                        }
+                    } else {
+                        ci = ci.clampedToExtent()
+                    }
+                    ciContext.render(ci.cropped(to: outRect), to: dst, bounds: outRect, colorSpace: rec709)
+                    return adaptor.append(dst, withPresentationTime: pts)
+                }
+            }
 
             group.enter()
             videoInput.requestMediaDataWhenReady(on: videoPumpQueue) {
                 while videoInput.isReadyForMoreMediaData {
                     if videoDone { return }
                     if cancellation.isCancelled || writer.status == .failed {
+                        lastSourcePB = nil
                         videoDone = true
                         videoInput.markAsFinished()
                         group.leave()
                         return
                     }
                     guard let sample = videoOutput.copyNextSampleBuffer() else {
+                        // Emit a final frame if the last source frame was decimated or if a static
+                        // screen ended well before the audio track finished.
+                        if let tailPB = lastSourcePB, lastWrittenPTS.isFinite {
+                            let desiredEnd = max(lastSourcePTSSec, duration - 0.033)
+                            let missedLastSource = lastSourcePTSSec > lastWrittenPTS + 0.001
+                            let staticTailGap = (duration - lastWrittenPTS) > 0.25
+                            if (missedLastSource || staticTailGap) && desiredEnd > lastWrittenPTS + 0.001 {
+                                let tailTime = CMTime(seconds: desiredEnd, preferredTimescale: 600)
+                                if !renderAndAppend(tailPB, at: tailTime), let err = writer.error {
+                                    setError(err)
+                                }
+                            }
+                        }
+                        lastSourcePB = nil
                         videoDone = true
                         videoInput.markAsFinished()
                         group.leave()
@@ -593,46 +682,17 @@ enum MediaExporter {
                     let ptsSec = CMTimeGetSeconds(pts)
                     guard pts.isNumeric, ptsSec.isFinite, CMTimeCompare(pts, .zero) >= 0 else { continue }
 
+                    lastSourcePB = srcPB
+                    lastSourcePTSSec = ptsSec
+
                     // Decimate >30fps bursts while preserving VFR timing on static segments.
                     if ptsSec - lastWrittenPTS < minFrameInterval { continue }
 
-                    let appended: Bool = autoreleasepool {
-                        guard let pool = adaptor.pixelBufferPool else {
-                            setError(MediaExportError.failed("Unable to allocate video frame buffer.".local))
-                            return false
-                        }
-                        var dstPB: CVPixelBuffer?
-                        let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &dstPB)
-                        guard status == kCVReturnSuccess, let dst = dstPB else {
-                            setError(MediaExportError.failed("Unable to allocate video frame buffer.".local))
-                            return false
-                        }
-                        var ci = CIImage(cvPixelBuffer: srcPB)
-                        if orientation != .up {
-                            ci = ci.oriented(orientation)
-                        }
-                        if ci.extent.origin != .zero {
-                            ci = ci.transformed(by: CGAffineTransform(translationX: -ci.extent.origin.x, y: -ci.extent.origin.y))
-                        }
-                        if scale < 0.999 {
-                            // Single constant scale factor keeps 4K->1280p screen text crisp with zero cache growth.
-                            if let lanczos = CIFilter(name: "CILanczosScaleTransform") {
-                                lanczos.setValue(ci.clampedToExtent(), forKey: kCIInputImageKey)
-                                lanczos.setValue(scale, forKey: kCIInputScaleKey)
-                                lanczos.setValue(1.0, forKey: kCIInputAspectRatioKey)
-                                if let scaled = lanczos.outputImage { ci = scaled }
-                            } else {
-                                ci = ci.clampedToExtent().transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                            }
-                        } else {
-                            ci = ci.clampedToExtent()
-                        }
-                        ciContext.render(ci.cropped(to: outRect), to: dst, bounds: outRect, colorSpace: rec709)
-                        return adaptor.append(dst, withPresentationTime: pts)
-                    }
+                    let appended = renderAndAppend(srcPB, at: pts)
 
                     if !appended {
                         if let err = writer.error { setError(err) }
+                        lastSourcePB = nil
                         videoDone = true
                         videoInput.markAsFinished()
                         group.leave()
@@ -703,6 +763,15 @@ enum MediaExporter {
                 }
                 writer.finishWriting {
                     if writer.status == .completed {
+                        // Never hand back a "compact" MP4 that ended up larger than an already-compact MP4 source.
+                        if sourceURL.pathExtension.lowercased() == "mp4",
+                           sourceFileSize > 0,
+                           let outSize = DiskSpace.fileSize(at: outputURL.path),
+                           outSize >= sourceFileSize {
+                            try? FileManager.default.removeItem(at: outputURL)
+                            finish(.failure(MediaExportError.alreadyCompact))
+                            return
+                        }
                         DispatchQueue.main.async { progress(1.0) }
                         finish(.success(outputURL))
                     } else {

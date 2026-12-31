@@ -405,3 +405,5 @@
 "Unable to read video frames." = "No se pudieron leer los fotogramas de vídeo.";
 "Unable to start video export." = "No se pudo iniciar la exportación de vídeo.";
 "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "Si está desactivado, el audio del sistema y el micrófono se guardan como pistas de audio separadas en el vídeo, para ajustar sus volúmenes por separado en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.";
+"Already Compact" = "Ya es compacto";
+"This recording is already compact enough for sharing." = "Esta grabación ya es lo bastante compacta para compartirla.";

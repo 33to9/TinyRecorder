@@ -406,3 +406,5 @@
 "Unable to read video frames." = "Unable to read video frames.";
 "Unable to start video export." = "Unable to start video export.";
 "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut.";
+"Already Compact" = "Already Compact";
+"This recording is already compact enough for sharing." = "This recording is already compact enough for sharing.";

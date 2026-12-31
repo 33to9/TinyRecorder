@@ -431,3 +431,5 @@
 "Unable to read video frames." = "无法读取视频帧。";
 "Unable to start video export." = "无法开始视频导出。";
 "When turned off, system audio and your microphone are saved as separate audio tracks inside the video file, making it easy to adjust their volumes independently in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "关闭后，系统声音和麦克风将作为独立音轨保存在视频文件中，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或剪映中分别调节音量。";
+"Already Compact" = "文件已足够精简";
+"This recording is already compact enough for sharing." = "当前录屏体积已经很精简，可直接分享。";

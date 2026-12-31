@@ -1130,33 +1130,34 @@ class SCContext {
     
     static func showPreview(path: String, image: NSImage? = nil) {
         if !ud.bool(forKey: "showPreview") { return }
-        let present: (NSImage) -> Void = { previewImage in
-            let show = {
-                guard let screen = getScreenWithMouse() else { return }
-                PreviewView.activeGeneration += 1
-                let contentView = NSHostingView(rootView: PreviewView(frame: previewImage, filePath: path, generation: PreviewView.activeGeneration))
+        let start = {
+            PreviewView.activeGeneration += 1
+            let targetGeneration = PreviewView.activeGeneration
+            let present: (NSImage) -> Void = { previewImage in
+                guard targetGeneration == PreviewView.activeGeneration,
+                      let screen = getScreenWithMouse() else { return }
+                let contentView = NSHostingView(rootView: PreviewView(frame: previewImage, filePath: path, generation: targetGeneration))
                 previewWindow.setContentSize(NSSize(width: 292, height: 210))
                 previewWindow.contentView = contentView
                 let vf = screen.visibleFrame
                 previewWindow.setFrameOrigin(NSPoint(x: vf.maxX - 292 - 16, y: vf.minY + 20))
                 previewWindow.orderFrontRegardless()
             }
-            if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
-        }
 
-        if let provided = image {
-            present(provided)
-            return
+            if let provided = image {
+                present(provided)
+                return
+            }
+            if let first = firstFrame?.nsImage {
+                present(first)
+                return
+            }
+            MediaExporter.loadThumbnail(for: path.url) { loaded in
+                let fallback = loaded ?? NSWorkspace.shared.icon(forFile: path)
+                present(fallback)
+            }
         }
-        if let first = firstFrame?.nsImage {
-            present(first)
-            return
-        }
-        let targetURL = path.url
-        MediaExporter.loadThumbnail(for: targetURL) { loaded in
-            let fallback = loaded ?? NSWorkspace.shared.icon(forFile: path)
-            present(fallback)
-        }
+        if Thread.isMainThread { start() } else { DispatchQueue.main.async(execute: start) }
     }
     
     static func m4a2mp3(inputUrl: URL, outputUrl: URL) async throws {
