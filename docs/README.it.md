@@ -22,8 +22,9 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - **Audio di sistema nativo, senza BlackHole**: Registra subito l'audio del Mac e il microfono (macOS 13+), oppure solo audio in AAC, MP3, Opus, ALAC o FLAC. Per impostazione predefinita vengono uniti in un'unica traccia così QuickTime, browser e app di messaggistica riproducono entrambi; disattiva **Preferenze → Output → «Mixa tutte le tracce audio»** per salvare tracce separate per Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
 - **Trascina per condividere, GIF integrata e MP4 compatto**: Trascina le registrazioni dall'anteprima fluttuante direttamente in Slack, GitHub, Finder o nel tuo editor video — esporta GIF animate senza app aggiuntive o comprimi sotto i 10 MB in un clic lasciando intatto il file originale.
 - **Scudo privacy**: Escludi automaticamente le app sensibili (anche se aperte durante la registrazione), i file sulla scrivania, le icone del Centro di controllo e TinyRecorder stesso.
-- **Anti-crash e pronto per macOS 27**: Scrive MP4/MOV frammentati ogni 10 secondi con controllo dello spazio su disco, mantenuto attivamente per le ultime versioni di macOS incluso macOS 27 ("Golden Gate").
-- **Automazione con CLI e agenti IA**: Controlla le registrazioni, scatta screenshot ed estrai provini a contatto con timestamp tramite la CLI `tinyrecorder` e AppleScript.
+- **Anti-crash e pronto per il montaggio**: Scrive MP4/MOV frammentati ogni 10 secondi con controllo dello spazio su disco così un blocco o un blackout non rovina mai la ripresa, con supporto H.265, H.264, HDR (macOS 15+) e canale alfa.
+- **Pensato per script e agenti IA**: Controlla le registrazioni, scatta screenshot ed estrai provini a contatto con timestamp tramite la CLI `tinyrecorder` e AppleScript da Terminale, Raycast, Comandi Rapidi, Claude Code o Codex.
+- **Leggero, nativo e curato per macOS 12.3–27**: App universale da ~5 MB per Apple Silicon e Intel: registra schermo, area, finestre, singole app e iPhone/iPad via USB, mantenuta attivamente per macOS 27 («Golden Gate»).
 
 ## Cosa registra
 

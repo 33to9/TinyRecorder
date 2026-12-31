@@ -22,8 +22,9 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - **Native system audio, no BlackHole**: Record Mac audio and your microphone out of the box (macOS 13+), or capture audio-only as AAC, MP3, Opus, ALAC, or FLAC. By default, system audio and mic are mixed into one track so QuickTime, browsers, and chat apps play both cleanly; turn off **Preferences → Output → Record Microphone to Main Track** to keep separate tracks for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut.
 - **Drag to share, built-in GIF & compact MP4**: Drag finished recordings straight from the non-activating floating preview into Slack, GitHub, WeChat, Finder, or your video editor — export animated GIFs with no extra app, or compress under 10 MB in one click while keeping the original file untouched.
 - **Privacy shield**: Automatically exclude sensitive apps (even apps launched mid-recording), desktop files, Control Center icons, and TinyRecorder itself.
-- **Crash-safe & macOS 27 ready**: Writes fragmented MP4/MOV in 10-second segments with low-disk-space protection, and stays actively maintained for modern macOS releases including macOS 27 ("Golden Gate").
-- **CLI & AI agent automation**: Control recordings, take screenshots, and extract timestamped frame sheets via the bundled `tinyrecorder` CLI and AppleScript.
+- **Crash-safe & editing-ready**: Writes fragmented MP4/MOV in 10-second segments with low-disk-space protection so crashes or power loss never ruin a take, with H.265, H.264, HDR (macOS 15+), and alpha-channel output.
+- **Built for scripts & AI agents**: Control recordings, take screenshots, and extract timestamped frame sheets via the bundled `tinyrecorder` CLI and AppleScript from Terminal, Raycast, Shortcuts, Claude Code, or Codex.
+- **Light, native & built for macOS 12.3–27**: ~5 MB universal app for Apple silicon and Intel — records screens, areas, windows, single apps, and USB-connected iPhones/iPads, actively maintained for macOS 27 ("Golden Gate").
 
 ## What it records
 

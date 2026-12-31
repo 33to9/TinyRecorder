@@ -22,8 +22,9 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - **免裝 BlackHole 原生錄系統聲音**：在 macOS 13+ 上直接同時錄製系統聲音與麥克風，也可純錄音訊（AAC、MP3、Opus、ALAC、FLAC）。預設將麥克風與系統聲合併至主音軌，確保 QuickTime、瀏覽器與聊天軟體正常播放兩路聲音；需要後期剪輯時，在 **偏好設定 → 輸出設定 → 關閉「將麥克風錄製到主音軌」** 即可存為獨立雙音軌，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或 CapCut 分別調音。
 - **浮窗拖曳即傳 · 內建 GIF 與一鍵壓縮**：錄完直接從不搶焦點的浮動預覽拖進 Slack、GitHub、LINE、Finder 或剪輯軟體；內建無需第三方軟體的一鍵轉 GIF，或一鍵壓成 10 MB 以內 MP4 便於分享，原始錄影檔案維持不動。
 - **錄影隱私隱藏保護**：自動排除指定的敏感應用程式（包含錄影中途新開啟的視窗）、桌面檔案、控制中心圖示與 TinyRecorder 本身。
-- **斷電防崩 & 支援 macOS 27**：每 10 秒分段寫入並持續監測可用磁碟空間，當機或斷電也不會整段報廢；持續針對包括 macOS 27（Golden Gate）在內的最新系統維護。
-- **CLI 與 AI Agent 自動化**：內建 `tinyrecorder` 命令列工具與完整 AppleScript 支援，可自動錄影、截圖與輸出時間戳抽幀總覽。
+- **斷電防崩 & 剪輯友善輸出**：每 10 秒分段寫入並持續監測可用磁碟空間，當機或斷電也不會整段報廢；支援 H.265 / H.264、HDR（macOS 15+）與透明 Alpha 通道輸出。
+- **CLI 與 AI Agent 自動化**：內建 `tinyrecorder` 命令列工具與完整 AppleScript 支援，可在終端機、Raycast、捷徑、Claude Code 或 Codex 自動錄影、截圖與輸出時間戳抽幀總覽。
+- **輕量原生，持續適配 macOS 12.3–27**：僅約 5 MB 通用原生應用（Apple Silicon 與 Intel），支援全螢幕、區域、視窗、單一 App 與 USB 錄製 iPhone/iPad，持續維護包含 macOS 27（Golden Gate）在內的最新系統。
 
 ## 可以錄製什麼
 

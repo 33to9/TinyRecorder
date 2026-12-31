@@ -22,8 +22,9 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 - **Audio del sistema nativo, sin BlackHole**: Graba el audio del Mac y tu micrófono al instante (macOS 13+), o solo audio en AAC, MP3, Opus, ALAC o FLAC. De forma predeterminada se mezclan en una sola pista para reproducirse sin problemas en QuickTime, navegadores y apps de mensajería; desactiva **Ajustes → Salida → «Grabar el micrófono en la pista principal»** para guardar pistas separadas en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
 - **Arrastra para compartir, GIF integrado y MP4 compacto**: Arrastra las grabaciones desde la vista previa flotante directamente a Slack, GitHub, Finder o tu editor de vídeo — exporta GIFs animados sin apps extra o comprime a menos de 10 MB en un clic manteniendo intacto el archivo original.
 - **Escudo de privacidad**: Excluye automáticamente apps sensibles (incluso si se abren durante la grabación), archivos del escritorio, iconos del Centro de control y el propio TinyRecorder.
-- **A prueba de fallos y listo para macOS 27**: Guarda archivos MP4/MOV fragmentados cada 10 segundos con control de espacio en disco, y se mantiene activamente para las versiones actuales de macOS incluido macOS 27 ("Golden Gate").
-- **Automatización con CLI y agentes de IA**: Controla grabaciones, haz capturas y extrae hojas de fotogramas con marcas de tiempo mediante la CLI `tinyrecorder` y AppleScript.
+- **A prueba de fallos y listo para editar**: Guarda archivos MP4/MOV fragmentados cada 10 segundos con control de espacio en disco para que un cierre inesperado o corte eléctrico nunca arruine la toma, con soporte de H.265, H.264, HDR (macOS 15+) y canal alfa.
+- **Pensado para scripts y agentes de IA**: Controla grabaciones, haz capturas y extrae hojas de fotogramas con marcas de tiempo mediante la CLI `tinyrecorder` y AppleScript desde Terminal, Raycast, Atajos, Claude Code o Codex.
+- **Ligero, nativo y listo para macOS 12.3–27**: App universal de ~5 MB para Apple Silicon e Intel: graba pantallas, áreas, ventanas, apps individuales y iPhone/iPad por USB, mantenida activamente para macOS 27 («Golden Gate»).
 
 ## Qué graba
 
