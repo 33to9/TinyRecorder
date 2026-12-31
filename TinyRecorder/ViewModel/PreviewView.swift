@@ -77,7 +77,7 @@ struct PreviewView: View {
     private var badgeText: String {
         let ext = activePath.pathExtension.uppercased()
         if activeSize.isEmpty { return ext }
-        return "\(ext) · \(activeSize)"
+        return "\(ext) • \(activeSize)"
     }
 
     private var gifskiAppURL: URL? {
