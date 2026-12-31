@@ -115,7 +115,7 @@ Le statistiche d'uso sono attive per impostazione predefinita. Tutti i dettagli:
 
 ## Strumento da riga di comando
 
-TinyRecorder include il comando `tinyrecorder`. Homebrew lo configura quando installa l'app, e il programma di installazione su una riga lo collega se non serve la password. Altrimenti scegli **TinyRecorder › Installa strumento da riga di comando…** (anche in Impostazioni › Generali, dalla versione 1.8.22) oppure esegui una volta:
+TinyRecorder include il comando `tinyrecorder`. Homebrew lo configura quando installa l'app, e il programma di installazione su una riga lo collega se non serve la password. Altrimenti scegli **TinyRecorder › Installa strumento da riga di comando…** (anche in Preferenze › Generali, dalla versione 1.8.22) oppure esegui una volta:
 
 ```bash
 sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/TinyRecorder.app/Contents/Resources/tinyrecorder /usr/local/bin/tinyrecorder
@@ -199,7 +199,7 @@ La prima volta macOS chiede se l'app che esegue lo script (per esempio Terminale
 | `take screenshot` | Salva un PNG dello schermo 1 e ne restituisce il percorso (macOS 14 o successivo). Aggiungi `display number 2`, `window identified by 1234`, `window titled "Titolo"` o `rectangle "x,y,w,h"`, e `saving to "~/shot.png"` |
 | `configure …` | Modifica le impostazioni di registrazione (vedi sotto) |
 
-`configure` accetta uno qualsiasi di questi parametri. Le modifiche vengono salvate, come se le cambiassi nelle Impostazioni, e il comando non si può usare durante una registrazione.
+`configure` accetta uno qualsiasi di questi parametri. Le modifiche vengono salvate, come se le cambiassi nelle Preferenze, e il comando non si può usare durante una registrazione.
 
 | Parametro | Valore |
 |---|---|
@@ -229,7 +229,7 @@ tell application "TinyRecorder" to stop recording
 ```
 
 Da sapere:
-- I comandi di registrazione ritornano subito. Se è impostato **Ritardo prima della registrazione** (Impostazioni → Registrazione), la registrazione parte dopo il conto alla rovescia: aggiungi quel tempo a `delay`.
+- I comandi di registrazione ritornano subito. Se è impostato **Ritardo prima della registrazione** (Preferenze → Registrazione), la registrazione parte dopo il conto alla rovescia: aggiungi quel tempo a `delay`.
 - Durante il conto alla rovescia, `stop recording` o `discard recording` annullano la registrazione prima che inizi; un altro comando di registrazione viene rifiutato come se fosse già in corso.
 - Ogni comando di registrazione (tranne quelli che aprono una scelta) accetta `showing preview false` per non mostrare anteprima, rifinitore né notifica al termine e (tranne `record system audio`, che non ha conto alla rovescia) `countdown 0` per partire subito, solo per quella registrazione.
 - Ogni comando di registrazione (tranne quelli che aprono una scelta) accetta `saving to "/path/name"`: la registrazione viene salvata lì, con l'estensione del formato attuale. La cartella deve esistere e un file esistente non viene mai sostituito.

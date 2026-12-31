@@ -45,7 +45,7 @@ jobs:
       - name: Select latest stable Xcode
         run: |
           # Newest installed Xcode, excluding beta / RC builds
-          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|rc|release_candidate' | sort -V | tail -1)
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -viE 'beta|rc|release_candidate' | sort -V | tail -1 || true)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
           sw_vers
@@ -62,6 +62,10 @@ jobs:
               exit 1
             fi
             IFS=. read -r MA MI PA <<< "$TAGV"
+            if [ "$((10#${MI:-0}))" -ge 100 ] || [ "$((10#${PA:-0}))" -ge 100 ]; then
+              echo "❌ Minor ($MI) and patch ($PA) must be < 100 so CFBundleVersion stays monotonic"
+              exit 1
+            fi
             BUILDNUM=$(( 10#${MA:-0} * 10000 + 10#${MI:-0} * 100 + 10#${PA:-0} ))
             echo "TAGV=$TAGV" >> "$GITHUB_ENV"
             echo "BUILDNUM=$BUILDNUM" >> "$GITHUB_ENV"
@@ -72,7 +76,7 @@ jobs:
         run: |
           set -o pipefail
           # On tag builds, force app version & build number to match the tag.
-          # The appcast job derives sparkle:version from the tag (dots stripped)
+          # The appcast job derives sparkle:version from the tag (major*10000 + minor*100 + patch)
           # and Sparkle compares it against CFBundleVersion — they must stay in sync,
           # otherwise Sparkle offers "updates" between identical versions forever.
           EXTRA=""
@@ -95,7 +99,7 @@ jobs:
             $EXTRA \
             clean build -quiet 2>&1 | tail -80
 
-      - name: Package app (zip + dmg)
+      - name: Sign app and run launch smoke test
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -108,7 +112,17 @@ jobs:
           [ -z "$APP_PATH" ] && { echo "❌ TinyRecorder.app not found"; exit 1; }
 
           VERSION=$(defaults read "$APP_PATH/Contents/Info.plist" CFBundleShortVersionString)
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          KC=""
+          cleanup_signing() {
+            rm -f "$RUNNER_TEMP/cert.p12"
+            if [ -n "$KC" ]; then
+              security delete-keychain "$KC" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_signing EXIT
 
           # Code signing.
           # If the MACOS_CERT_P12 secret is set, sign with that fixed (self-signed) certificate:
@@ -176,6 +190,10 @@ jobs:
           codesign -d --entitlements - "$APP_PATH"
           codesign -d -r- "$APP_PATH"
 
+          # Delete temporary signing keychain before any third-party packaging step runs.
+          cleanup_signing
+          KC=""
+
           # Launch smoke test: actually execute the signed app on the macOS runner to catch
           # dyld / Library Validation / startup crashes before packaging or releasing.
           EXE="$APP_PATH/Contents/MacOS/TinyRecorder"
@@ -203,6 +221,9 @@ jobs:
           kill -KILL "$APP_PID" 2>/dev/null || true
           wait "$APP_PID" 2>/dev/null || true
 
+      - name: Package app (zip + dmg)
+        run: |
+          # Separate step without signing secrets or unlocked keychain before invoking npx appdmg.
           # Zip
           ditto -c -k --keepParent "$APP_PATH" "TinyRecorder_v${VERSION}_macOS.zip"
 
@@ -301,6 +322,10 @@ jobs:
           TAG="${GITHUB_REF_NAME#v}"
           # Must match CFBundleVersion computed in the build job
           IFS=. read -r MA MI PA <<< "$TAG"
+          if [ "$((10#${MI:-0}))" -ge 100 ] || [ "$((10#${PA:-0}))" -ge 100 ]; then
+            echo "❌ Minor ($MI) and patch ($PA) must be < 100 so CFBundleVersion stays monotonic"
+            exit 1
+          fi
           CVERSION=$(( 10#${MA:-0} * 10000 + 10#${MI:-0} * 100 + 10#${PA:-0} ))
           REPO="$GITHUB_REPOSITORY"
           DMG="TinyRecorder_v${TAG}.dmg"
@@ -310,10 +335,10 @@ jobs:
 
           # Wait for both release assets (needs:build normally guarantees them)
           for i in $(seq 1 12); do
-            gh release download "v${TAG}" --repo "$REPO" --pattern "$DMG" --pattern "$ZIP" --clobber || true
-            if [ -f "$DMG" ] && [ -f "$ZIP" ]; then
+            if gh release download "v${TAG}" --repo "$REPO" --pattern "$DMG" --pattern "$ZIP" --clobber && [ -s "$DMG" ] && [ -s "$ZIP" ]; then
               break
             fi
+            rm -f "$DMG" "$ZIP"
             if [ "$i" = "12" ]; then echo "release assets not found ($DMG / $ZIP)"; exit 1; fi
             sleep 10
           done
@@ -394,7 +419,7 @@ jobs:
                 "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${key}")
               http_code=$(curl "${args[@]}") || true
               http_code="${http_code:-000}"
-              if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ] || ! grep -q '"success":true' "$resp_file"; then
+              if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ] || ! grep -Eq '"success"[[:space:]]*:[[:space:]]*true' "$resp_file"; then
                 echo "::error title=Direct download mirror upload failed (${key})::HTTP ${http_code}: $(head -c 500 "$resp_file")"
                 rm -f "$resp_file"
                 return 1

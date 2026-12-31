@@ -81,11 +81,12 @@ struct TinyRecorderApp: App {
                                 if #unavailable(macOS 13) {
                                     // Legacy NavigationView on macOS 12: pin the sidebar width
                                     // through the underlying NSSplitViewController.
-                                    guard let nsSplitView = findNSSplitVIew(view: w.contentView),
-                                          let controller = nsSplitView.delegate as? NSSplitViewController else { return }
-                                    controller.splitViewItems.first?.canCollapse = false
-                                    controller.splitViewItems.first?.minimumThickness = 180
-                                    controller.splitViewItems.first?.maximumThickness = 180
+                                    if let nsSplitView = findNSSplitVIew(view: w.contentView),
+                                       let controller = nsSplitView.delegate as? NSSplitViewController {
+                                        controller.splitViewItems.first?.canCollapse = false
+                                        controller.splitViewItems.first?.minimumThickness = 180
+                                        controller.splitViewItems.first?.maximumThickness = 180
+                                    }
                                 }
                                 w.orderFront(nil)
                                 AppDelegate.shared.refreshRecordingMenu()
@@ -334,15 +335,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 openQmaPlayer(url: url)
                 continue
             }
-            if SCContext.trimingList.contains(url.standardizedFileURL) { continue }
-            createNewWindow(view: VideoTrimmerView(videoURL: url), title: url.lastPathComponent, random: true, only: false)
+            openVideoTrimmer(url: url, random: true)
             closeMainWindow()
         }
     }
 
+    @discardableResult
+    func openVideoTrimmer(url: URL, random: Bool = false) -> Bool {
+        let stdURL = url.standardizedFileURL
+        if SCContext.trimingList.contains(stdURL) {
+            if let existing = NSApp.windows.first(where: {
+                ($0.isVisible || $0.isMiniaturized) && $0.representedURL?.standardizedFileURL == stdURL
+            }) ?? NSApp.windows.first(where: {
+                ($0.isVisible || $0.isMiniaturized) && $0.representedURL == nil && $0.title == stdURL.lastPathComponent
+            }) {
+                if existing.isMiniaturized { existing.deminiaturize(nil) }
+                existing.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            return false
+        }
+        SCContext.trimingList.append(stdURL)
+        createNewWindow(view: VideoTrimmerView(videoURL: stdURL), title: stdURL.lastPathComponent, random: random, only: false)
+        return true
+    }
+
     func openQmaPlayer(url: URL) {
         let targetURL = url.standardizedFileURL
-        if let existing = qmaWindows[targetURL], existing.isVisible {
+        if let existing = qmaWindows[targetURL], existing.isVisible || existing.isMiniaturized {
+            if existing.isMiniaturized { existing.deminiaturize(nil) }
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -896,6 +917,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             for duplicate in matching where duplicate !== primary {
                 mainMenu.removeItem(duplicate)
             }
+            primary.title = helpTitle
+            sub.title = helpTitle
+            if mainMenu.items.last !== primary {
+                mainMenu.removeItem(primary)
+                mainMenu.addItem(primary)
+            }
             helpMainMenuItem = primary
             helpMenu = sub
             NSApp.helpMenu = sub
@@ -913,12 +940,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             helpMenu.removeItem(item)
         }
 
-        if !helpMenu.items.contains(where: { $0.action == #selector(menuOpenWebsite) }) {
+        if let existingSite = helpMenu.items.first(where: { $0.action == #selector(menuOpenWebsite) }) {
+            existingSite.title = "TinyRecorder Website".local
+        } else {
             let siteItem = NSMenuItem(title: "TinyRecorder Website".local, action: #selector(menuOpenWebsite), keyEquivalent: "")
             siteItem.target = self
             helpMenu.addItem(siteItem)
         }
-        if !helpMenu.items.contains(where: { $0.action == #selector(menuOpenDownloadPage) }) {
+        if let existingDL = helpMenu.items.first(where: { $0.action == #selector(menuOpenDownloadPage) }) {
+            existingDL.title = "Download Latest Version…".local
+        } else {
             let dlItem = NSMenuItem(title: "Download Latest Version…".local, action: #selector(menuOpenDownloadPage), keyEquivalent: "")
             dlItem.target = self
             helpMenu.addItem(dlItem)
@@ -1634,7 +1665,7 @@ struct OnboardingStartStep: View {
                     .keyboardShortcut(.defaultAction)
             }
             .controlSize(.large)
-            .frame(maxWidth: 380)
+            .frame(maxWidth: 432)
         }
         .padding(24)
     }

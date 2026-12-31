@@ -239,7 +239,7 @@
 "You're Ready" = "準備就緒";
 "Click the TinyRecorder icon in the menu bar (top right of the screen) to start a recording." = "點擊螢幕右上角選單列中的 TinyRecorder 圖像，即可開始錄製。";
 "Or click TinyRecorder in the Dock to open the recording toolbar." = "也可以點擊 Dock 中的 TinyRecorder，打開錄製工具列。";
-"Tip: set global shortcuts in Preferences → Hotkey to start recording a screen, window or area with one key press." = "小技巧：在「偏好設定 → 快捷鍵」中設定全域快捷鍵，一鍵錄製螢幕、視窗或區域。";
+"Tip: set global shortcuts in Preferences → Hotkey to start recording a screen, window or area with one key press." = "小技巧：在「偏好設定 → 快速鍵」中設定全域快速鍵，一鍵錄製螢幕、視窗或區域。";
 "While recording, click the stop button in the menu bar to finish. Recordings are saved to your Desktop by default." = "錄製中點擊選單列裡的停止按鈕即可結束，影片預設儲存在桌面。";
 "Open Preferences" = "打開偏好設定";
 "Start Recording" = "開始錄製";

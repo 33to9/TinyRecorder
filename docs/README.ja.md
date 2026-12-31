@@ -199,7 +199,7 @@ osascript -e 'tell application "TinyRecorder" to stop recording'
 | `take screenshot` | ディスプレイ 1 の PNG を保存し、そのパスを返します（macOS 14 以降）。`display number 2`、`window identified by 1234`、`window titled "タイトル"`、`rectangle "x,y,w,h"` や、`saving to "~/shot.png"` を追加できます |
 | `configure …` | 録画設定を変更（下の表を参照） |
 
-`configure` には次のパラメータを自由に組み合わせて指定できます。変更は環境設定で変えた場合と同じく保存されます。録画中は使えません。
+`configure` には次のパラメータを自由に組み合わせて指定できます。変更は設定で変えた場合と同じく保存されます。録画中は使えません。
 
 | パラメータ | 値 |
 |---|---|
@@ -229,7 +229,7 @@ tell application "TinyRecorder" to stop recording
 ```
 
 補足：
-- 録画コマンドはすぐに戻ります。「**録画開始までの待ち時間**」（環境設定 → 録画）を設定している場合、録画はカウントダウン後に始まるので、その分を `delay` に足してください。
+- 録画コマンドはすぐに戻ります。「**録画開始までの待ち時間**」（設定 → 録画）を設定している場合、録画はカウントダウン後に始まるので、その分を `delay` に足してください。
 - カウントダウン中に `stop recording` または `discard recording` を送ると、録画は開始前に取り消されます。別の録画コマンドは「録画中」として拒否されます。
 - 録画コマンドはすべて（選択画面を開くものを除く）`showing preview false`（終了後のプレビュー、トリミング画面、通知を表示しない）を受け付け、`record system audio`（カウントダウンなし）以外は `countdown 0`（すぐに開始）も受け付けます。どちらもその録画にだけ適用されます。
 - 録画コマンドはすべて（選択画面を開くものを除く）`saving to "/path/name"` を受け付けます。録画はその場所に、現在の形式の拡張子を付けて保存されます。フォルダは既存である必要があり、既存のファイルが置き換えられることはありません。
@@ -248,7 +248,7 @@ open TinyRecorder.xcodeproj
 # TinyRecorder スキームを選択してビルド（⌘B / ⌘R）
 ```
 
-CI では GitHub Actions（`.github/workflows/build.yml`）でビルドします。`v*` タグをプッシュすると リリースが公開されます。
+CI では GitHub Actions（`.github/workflows/build.yml`）でビルドします。`v*` タグをプッシュするとリリースが公開されます。
 
 ## TinyRecorder を支援する
 

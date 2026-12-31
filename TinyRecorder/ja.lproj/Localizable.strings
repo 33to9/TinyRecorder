@@ -361,7 +361,7 @@
 "Recording" = "録画";
 "Resume Recording" = "録画を再開";
 "Show Recording Controller" = "録画コントローラを表示";
-"Toggle Mobile Device Window" = "モバイルデバイスウィンドウを表示／非表示";
+"Toggle Mobile Device Window" = "モバイルデバイスウインドウを表示／非表示";
 "Unmute Microphone" = "マイクのミュートを解除";
 "Unable to add the audio track to the recording." = "録画に音声トラックを追加できません。";
 "Best compatibility with every player and website, but files are larger." = "すべてのプレーヤーや Web サイトとの互換性が最も高いですが、ファイルサイズは大きくなります。";

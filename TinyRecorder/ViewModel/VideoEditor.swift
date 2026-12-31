@@ -72,7 +72,7 @@ class RecorderPlayerModel: NSObject, ObservableObject {
             }
             if status == .failed {
                 let err = playerItem.error?.localizedDescription ?? "Unknown Error".local
-                SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
+                SCContext.showNotification(title: "Failed to open file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
                 self.nsWindow?.close()
                 return
             }

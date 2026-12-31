@@ -411,7 +411,13 @@ else
 fi
 
 if python3 -B - "$REPO_ROOT/.github/scripts" <<'PY'
+import http.client
+import io
+import json
 import sys
+import urllib.error
+from unittest.mock import patch
+
 sys.path.insert(0, sys.argv[1])
 import prune_r2_releases as pr
 
@@ -448,14 +454,58 @@ assert to_del == sorted([
     "TinyRecorder_v1.8.9.dmg", "TinyRecorder_v1.8.9_macOS.zip", "releases/v1.8.9.json",
     "TinyRecorder_v1.8.10.dmg", "TinyRecorder_v1.8.10_macOS.zip", "releases/v1.8.10.json",
 ]), to_del
+# Un-uploaded current_version does not evict an extra existing version
+kept_pre, to_del_pre = pr.select_keys_to_prune(keys, keep=5, current_version="1.10.1")
+assert kept_pre == ["1.10.1", "1.10.0", "1.8.14", "1.8.13", "1.8.12", "1.8.11"], kept_pre
+assert to_del_pre == to_del, to_del_pre
 # Root / unknown files are never touched, and current_version is always protected even if older
 kept2, to_del2 = pr.select_keys_to_prune(keys, keep=2, current_version="v1.8.9")
 assert kept2 == ["1.10.0", "1.8.14", "1.8.9"], kept2
 assert "TinyRecorder_v1.8.9.dmg" not in to_del2
 assert "appcast.xml" not in to_del2 and "other-file.txt" not in to_del2
+
+class FakeResp:
+    def __init__(self, body: str):
+        self._body = body.encode("utf-8")
+    def read(self):
+        return self._body
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        return False
+
+# Mocked pagination & truncation failure check
+pages = [
+    {"success": True, "result": [{"key": "TinyRecorder_v1.8.1.dmg", "size": 10}], "result_info": {"is_truncated": True, "cursor": "c1"}},
+    {"success": True, "result": [{"key": "TinyRecorder_v1.8.2.dmg", "size": None}], "result_info": {"is_truncated": False}},
+]
+with patch("urllib.request.urlopen", side_effect=[FakeResp(json.dumps(p)) for p in pages]):
+    got = pr.list_objects("acct", "bkt", "tok")
+    assert [o["key"] for o in got] == ["TinyRecorder_v1.8.1.dmg", "TinyRecorder_v1.8.2.dmg"], got
+
+bad_page = {"success": True, "result": [{"key": "TinyRecorder_v1.8.1.dmg", "size": 10}], "result_info": {"is_truncated": True}}
+with patch("urllib.request.urlopen", return_value=FakeResp(json.dumps(bad_page))):
+    try:
+        pr.list_objects("acct", "bkt", "tok")
+        raise AssertionError("expected RuntimeError on truncated page without cursor")
+    except RuntimeError as exc:
+        assert "cursor" in str(exc)
+
+# Mocked retry on transient HTTPException and idempotent 404 on DELETE + slash preservation
+seen_urls = []
+def flaky_open(req, timeout=30):
+    seen_urls.append((req.get_method(), req.full_url))
+    if len(seen_urls) == 1:
+        raise http.client.RemoteDisconnected("peer reset")
+    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
+
+with patch("time.sleep", lambda _: None), patch("urllib.request.urlopen", side_effect=flaky_open):
+    res = pr.delete_object("acct", "bkt", "releases/v1.8.9.json", "tok")
+    assert res.get("already_deleted") is True
+    assert seen_urls[0][1].endswith("/objects/releases/v1.8.9.json"), seen_urls[0]
 PY
 then
-  pass "prune_r2_releases semver retention & safety invariants"
+  pass "prune_r2_releases semver retention, pagination, retry & 404 invariants"
 else
   fail "prune_r2_releases unit test failed"
 fi

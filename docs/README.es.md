@@ -199,7 +199,7 @@ La primera vez, macOS pregunta si la app que ejecuta el script (por ejemplo, Ter
 | `take screenshot` | Guarda un PNG de la pantalla 1 y devuelve su ruta (macOS 14 o posterior). Añade `display number 2`, `window identified by 1234`, `window titled "Título"` o `rectangle "x,y,w,h"`, y `saving to "~/shot.png"` |
 | `configure …` | Cambia los ajustes de grabación (ver abajo) |
 
-`configure` acepta cualquiera de estos parámetros. Los cambios se guardan, igual que si los cambiaras en Preferencias, y no se puede usar durante una grabación.
+`configure` acepta cualquiera de estos parámetros. Los cambios se guardan, igual que si los cambiaras en Ajustes, y no se puede usar durante una grabación.
 
 | Parámetro | Valor |
 |---|---|
@@ -229,7 +229,7 @@ tell application "TinyRecorder" to stop recording
 ```
 
 Conviene saber:
-- Los comandos de grabación vuelven de inmediato. Si tienes configurado **Retardo antes de grabar** (Preferencias → Grabación), la grabación empieza tras la cuenta atrás: suma ese tiempo a `delay`.
+- Los comandos de grabación vuelven de inmediato. Si tienes configurado **Retardo antes de grabar** (Ajustes → Grabación), la grabación empieza tras la cuenta atrás: suma ese tiempo a `delay`.
 - Durante la cuenta atrás, `stop recording` o `discard recording` cancelan la grabación antes de que empiece, y otro comando de grabación se rechaza como si ya se estuviera grabando.
 - Todos los comandos de grabación (salvo los que abren un selector) aceptan `showing preview false` para no mostrar después la vista previa, el editor de recorte ni la notificación, y (salvo `record system audio`, que no tiene cuenta atrás) `countdown 0` para empezar de inmediato, solo en esa grabación.
 - Todos los comandos de grabación (salvo los que abren un selector) aceptan `saving to "/path/name"`: la grabación se guarda ahí, con la extensión del formato actual. La carpeta debe existir y nunca se reemplaza un archivo existente.

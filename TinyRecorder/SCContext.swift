@@ -944,7 +944,7 @@ class SCContext {
                                 if quiet {
                                     // A script asked for no preview or trimmer.
                                 } else if trimAfter {
-                                    AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
+                                    AppDelegate.shared.openVideoTrimmer(url: finalURL)
                                 } else {
                                     showPreview(path: finalURL.path, image: previewImage)
                                 }
@@ -974,7 +974,7 @@ class SCContext {
                                     if quiet {
                                         // A script asked for no preview or trimmer.
                                     } else if trimAfter {
-                                        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: finalURL), title: finalURL.lastPathComponent, only: false)
+                                        AppDelegate.shared.openVideoTrimmer(url: finalURL)
                                     } else {
                                         showPreview(path: finalURL.path, image: previewImage)
                                     }
@@ -994,7 +994,7 @@ class SCContext {
                                 showPreview(path: path, image: previewImage)
                             }
                             if !quiet && trimAfter {
-                                AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: path.url), title: path.lastPathComponent, only: false)
+                                AppDelegate.shared.openVideoTrimmer(url: path.url)
                             }
                         }
                     }
@@ -1177,8 +1177,7 @@ class SCContext {
     
     static func trimVideo() {
         guard ud.bool(forKey: "trimAfterRecord"), let path = filePath, !path.isEmpty else { return }
-        let fileURL = path.url
-        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: fileURL), title: fileURL.lastPathComponent, only: false)
+        AppDelegate.shared.openVideoTrimmer(url: path.url)
     }
     
     static func getCameras() -> [AVCaptureDevice] {

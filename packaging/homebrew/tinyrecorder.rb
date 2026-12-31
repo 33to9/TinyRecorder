@@ -7,7 +7,7 @@ cask "tinyrecorder" do
 
   url "https://github.com/33to9/TinyRecorder/releases/download/v#{version}/TinyRecorder_v#{version}.dmg"
   name "TinyRecorder"
-  desc "Free, open-source macOS screen and system-audio recorder with CLI & AppleScript"
+  desc "Free, open-source screen and system-audio recorder with CLI & AppleScript"
   homepage "https://www.tinyrecorder.app"
 
   livecheck do

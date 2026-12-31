@@ -104,7 +104,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 如果 TinyRecorder 的开关已经打开、打不开，或者点任何功能键都弹出授权引导窗，说明系统里的权限记录属于旧版本（macOS 按应用的代码签名记录权限，而签名已经变了）。任选一种方法修复：
 
 - 在授权引导窗中点击 **重置授权并重启**，然后重新授权；或
-- **设置 → 一般设置 → 权限 → 屏幕录制权限 → 修复…**；或
+- **偏好设置 → 一般设置 → 权限 → 屏幕录制权限 → 修复…**；或
 - 退出 TinyRecorder，在终端执行 `tccutil reset ScreenCapture com.33to9.TinyRecorder`，再打开 TinyRecorder 重新授权。
 
 ## 隐私
@@ -115,7 +115,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 
 ## 命令行工具
 
-TinyRecorder 自带 `tinyrecorder` 命令。用 Homebrew 安装时会自动配置好；一键安装脚本在不需要密码时也会自动链接。否则选择 **TinyRecorder › 安装命令行工具…**（1.8.22 及以上版本，设置 › 一般设置中也有），或运行一次下面的命令：
+TinyRecorder 自带 `tinyrecorder` 命令。用 Homebrew 安装时会自动配置好；一键安装脚本在不需要密码时也会自动链接。否则选择 **TinyRecorder › 安装命令行工具…**（1.8.22 及以上版本，偏好设置 › 一般设置中也有），或运行一次下面的命令：
 
 ```bash
 sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/TinyRecorder.app/Contents/Resources/tinyrecorder /usr/local/bin/tinyrecorder
@@ -199,7 +199,7 @@ osascript -e 'tell application "TinyRecorder" to stop recording'
 | `take screenshot` | 保存第 1 块屏幕的 PNG 截图并返回文件路径（需要 macOS 14 及以上版本）。可以加上 `display number 2`、`window identified by 1234`、`window titled "标题"` 或 `rectangle "x,y,w,h"`，以及 `saving to "~/shot.png"` |
 | `configure …` | 修改录制设置（见下表） |
 
-`configure` 可以带下面任意参数。修改会被保存，和在设置里改是一样的；录制过程中不能使用。
+`configure` 可以带下面任意参数。修改会被保存，和在偏好设置里改是一样的；录制过程中不能使用。
 
 | 参数 | 取值 |
 |---|---|
@@ -229,7 +229,7 @@ tell application "TinyRecorder" to stop recording
 ```
 
 注意：
-- 录制命令会立即返回。如果设置了 **开始录制前倒数**（设置 → 录制设置），录制会在倒数结束后才开始，`delay` 要把这段时间加上。
+- 录制命令会立即返回。如果设置了 **开始录制前倒数**（偏好设置 → 录制设置），录制会在倒数结束后才开始，`delay` 要把这段时间加上。
 - 倒数期间发送 `stop recording` 或 `discard recording` 会取消这次录制；再发录制命令会被当作“已在录制”拒绝。
 - 除了会打开选择窗口的命令，所有录制命令都可以带 `showing preview false`（结束后不显示预览、修剪器和通知）；除 `record system audio`（无倒计时）外，也都可以带 `countdown 0` 立即开始，只对这一次录制有效。
 - 除了会打开选择窗口的命令，所有录制命令都可以带 `saving to "/path/name"`：录制会保存到这里，并加上当前格式的扩展名。文件夹必须已存在，已有的文件不会被覆盖。

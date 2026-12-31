@@ -344,8 +344,8 @@
 "B-frames make recordings 10 to 30 percent smaller at the same quality, more so when the picture moves a lot. Playback is just as smooth. But after a long still period, some players built on ffmpeg (IINA, mpv, LosslessCut) may play the recording without sound. QuickTime, Safari and Final Cut Pro aren't affected." = "B-Frames machen Aufnahmen bei gleicher Qualität 10 bis 30 Prozent kleiner, umso mehr, je stärker sich das Bild bewegt. Die Wiedergabe bleibt genauso flüssig. Nach einer langen Standbildphase spielen manche auf ffmpeg basierende Player (IINA, mpv, LosslessCut) die Aufnahme jedoch eventuell ohne Ton ab. QuickTime, Safari und Final Cut Pro sind nicht betroffen.";
 "Some players (IINA, mpv, LosslessCut) may lose the sound of recordings with long still periods." = "Manche Player (IINA, mpv, LosslessCut) spielen Aufnahmen mit langen Standbildphasen eventuell ohne Ton ab.";
 "Audio Not Mixed" = "Audio nicht gemischt";
-"Loading screens…" = "Bildschirme werden geladen…";
-"Loading windows…" = "Fenster werden geladen…";
+"Loading screens…" = "Bildschirme werden geladen …";
+"Loading windows…" = "Fenster werden geladen …";
 "No displays found." = "Keine Bildschirme gefunden.";
 "No recordable windows found." = "Keine aufnehmbaren Fenster gefunden.";
 "Not enough free disk space to mix the audio tracks." = "Nicht genügend freier Speicherplatz zum Mischen der Audiospuren.";
@@ -366,7 +366,7 @@
 "Unable to add the audio track to the recording." = "Die Audiospur konnte der Aufnahme nicht hinzugefügt werden.";
 "Best compatibility with every player and website, but files are larger." = "Beste Kompatibilität mit allen Playern und Websites, die Dateien sind jedoch größer.";
 "Folder Not Writable" = "Ordner nicht beschreibbar";
-"Loading applications…" = "Apps werden geladen…";
+"Loading applications…" = "Apps werden geladen …";
 "No recordable applications found." = "Keine aufnehmbaren Apps gefunden.";
 "Please stop the current recording before repairing permissions." = "Bitte beenden Sie die laufende Aufnahme, bevor Sie die Berechtigungen reparieren.";
 "The selected application is no longer available." = "Die ausgewählte App ist nicht mehr verfügbar.";
@@ -382,12 +382,12 @@
 "This shortcut is already used by \"%@\"." = "Dieser Kurzbefehl wird bereits für „%@“ verwendet.";
 "Compact Video Saved" = "Kompaktes Video gespeichert";
 "Compress for Sharing" = "Zum Teilen komprimieren";
-"Compressing…" = "Wird komprimiert…";
+"Compressing…" = "Wird komprimiert …";
 "Copied" = "Kopiert";
 "Drag to share" = "Zum Teilen ziehen";
 "Export GIF" = "GIF exportieren";
 "Export was cancelled." = "Der Export wurde abgebrochen.";
-"Exporting GIF…" = "GIF wird exportiert…";
+"Exporting GIF…" = "GIF wird exportiert …";
 "Failed to finalize GIF file." = "Die GIF-Datei konnte nicht fertiggestellt werden.";
 "GIF Saved" = "GIF gespeichert";
 "GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIFs eignen sich am besten für kurze Clips unter 60 Sekunden. Sie können das Video zuerst trimmen oder den gesamten Clip als GIF exportieren.";

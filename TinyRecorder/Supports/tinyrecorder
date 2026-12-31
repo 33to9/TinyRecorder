@@ -129,16 +129,25 @@ json_str() {
 # Runs an AppleScript, passing the remaining arguments as argv (never pasted into the
 # script, so titles and paths can contain any character). Prints the script's result.
 # On failure prints TinyRecorder's error message and exits 1.
+TR_TEMP_ERRFILE=""
+cleanup_temp_errfile() {
+  [ -n "${TR_TEMP_ERRFILE:-}" ] && rm -f "$TR_TEMP_ERRFILE"
+  TR_TEMP_ERRFILE=""
+}
+trap cleanup_temp_errfile EXIT
+
 run_script() {
   local script=$1; shift
   local errfile out msg
   errfile=$(mktemp "${TMPDIR:-/tmp}/tinyrecorder.XXXXXX") || die "can't create a temporary file"
+  TR_TEMP_ERRFILE="$errfile"
   if out=$(printf '%s\n' "$script" | osascript - "$@" 2>"$errfile"); then
     rm -f "$errfile"
+    TR_TEMP_ERRFILE=""
     printf '%s' "$out"
     return 0
   fi
-  msg=$(cat "$errfile"); rm -f "$errfile"
+  msg=$(cat "$errfile"); rm -f "$errfile"; TR_TEMP_ERRFILE=""
   if [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
   case $msg in
     *"(-1743)"*) die "not allowed to control TinyRecorder. Allow your terminal in System Settings › Privacy & Security › Automation." ;;
@@ -150,13 +159,23 @@ run_script() {
   die "$msg"
 }
 
+query_app_running() {
+  local out rc=0
+  out=$(osascript -e 'application id "com.33to9.TinyRecorder" is running' 2>/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  if [ "$out" = "true" ]; then printf 'true'; else printf 'false'; fi
+}
+
 app_running() {
-  [ "$(osascript -e 'application id "com.33to9.TinyRecorder" is running' 2>/dev/null)" = "true" ]
+  [ "$(query_app_running 2>/dev/null || true)" = "true" ]
 }
 
 # Prints "state<TAB>kind<TAB>elapsed-in-tenths" ("not-running" if the app isn't open).
 read_status() {
-  if ! app_running; then printf 'not-running\t\t'; return; fi
+  local running rc=0
+  running=$(query_app_running) || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  if [ "$running" != "true" ]; then printf 'not-running\t\t'; return 0; fi
   run_script 'on run argv
 	tell application id "com.33to9.TinyRecorder" to set s to recording status
 	using terms from application id "com.33to9.TinyRecorder"
@@ -248,7 +267,7 @@ wait_for_start() {
     [ "${TR_INTERRUPTED:-0}" = 0 ] || return 130
     rc=0
     state=$(current_state) || rc=$?
-    if [ "$rc" -eq 130 ] || [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
+    if [ "$rc" -eq 130 ] || [ "$rc" -eq 143 ] || [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
     [ "$rc" -eq 0 ] || exit "$rc"
     case $state in
       recording|paused) return 0 ;;
@@ -442,8 +461,8 @@ end run" ${A[@]+"${A[@]}"} >/dev/null || exit 1
       last_poll=$SECONDS
       local state_rc=0
       cur_state=$(current_state) || state_rc=$?
+      if [ "$TR_INTERRUPTED" = 1 ] || [ "$state_rc" -eq 130 ] || [ "$state_rc" -eq 143 ]; then break; fi
       if [ "$state_rc" -ne 0 ]; then
-        if [ "$TR_INTERRUPTED" = 1 ] || [ "$state_rc" -eq 130 ]; then break; fi
         # Transient AppleScript query hiccup: keep waiting until duration finishes instead of stopping early.
         elapsed=$((SECONDS - start_sec))
         continue
@@ -673,6 +692,7 @@ cmd_doctor() {
   if app_running; then add_row ok running "TinyRecorder is running"; else add_row ok running "TinyRecorder isn't running; it opens when a command needs it"; fi
 
   errfile=$(mktemp "${TMPDIR:-/tmp}/tinyrecorder.XXXXXX") || die "can't create a temporary file"
+  TR_TEMP_ERRFILE="$errfile"
   if out=$(osascript -e 'tell application id "com.33to9.TinyRecorder" to diagnose' 2>"$errfile"); then
     add_row ok automation-permission "this terminal may control TinyRecorder"
     rows="$rows$(printf '%s\n' "$out" | awk -F'\t' '$1 == "check" { print $2 "\t" $3 "\t" $4 }')
@@ -688,6 +708,7 @@ cmd_doctor() {
     esac
   fi
   rm -f "$errfile"
+  TR_TEMP_ERRFILE=""
 
   if [ $JSON = 1 ]; then
     local first=1 status name value

@@ -104,7 +104,7 @@ Since v1.7.15 the app is signed with a fixed certificate, so in-app updates keep
 If TinyRecorder's toggle is already on, won't stay on, or every button still opens the permission guide, the permission record in macOS belongs to an older build (macOS ties the permission to the app's code signature, and that signature changed). Fix it in any one of these ways:
 
 - In the permission guide, click **Reset Permission & Relaunch**, then grant the permission again; or
-- **Settings → General → Permissions → Screen Recording Permission → Repair…**; or
+- **Preferences → General → Permissions → Screen Recording Permission → Repair…**; or
 - Quit TinyRecorder, run `tccutil reset ScreenCapture com.33to9.TinyRecorder` in Terminal, reopen TinyRecorder and grant the permission again.
 
 ## Privacy
@@ -115,7 +115,7 @@ Usage statistics are on by default. Full details: [privacy page](https://www.tin
 
 ## Command-line tool
 
-TinyRecorder includes a `tinyrecorder` command. Homebrew sets it up when it installs the app, and the one-line installer links it when that needs no password. Otherwise, choose **TinyRecorder › Install Command-Line Tool…** (also in Settings › General, version 1.8.22 and later), or run this once:
+TinyRecorder includes a `tinyrecorder` command. Homebrew sets it up when it installs the app, and the one-line installer links it when that needs no password. Otherwise, choose **TinyRecorder › Install Command-Line Tool…** (also in Preferences › General, version 1.8.22 and later), or run this once:
 
 ```bash
 sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/TinyRecorder.app/Contents/Resources/tinyrecorder /usr/local/bin/tinyrecorder

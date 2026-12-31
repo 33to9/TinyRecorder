@@ -1015,7 +1015,11 @@ enum CommandLineTool {
         let fm = FileManager.default
         let current = try? fm.destinationOfSymbolicLink(atPath: linkPath)
         if current == tool { return done() }
-        if current == nil && fm.fileExists(atPath: linkPath) {
+        let isOurSymlink = current.map {
+            $0.hasSuffix("/TinyRecorder.app/Contents/Resources/tinyrecorder")
+                || $0.hasSuffix("/QuickRecorder.app/Contents/Resources/tinyrecorder")
+        } ?? false
+        if (current == nil && fm.fileExists(atPath: linkPath)) || (current != nil && !isOurSymlink) {
             return fail(String(format: "There is already a file at %@. Remove it, then try again.".local, linkPath))
         }
         do {

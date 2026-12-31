@@ -115,7 +115,7 @@ brew install --cask 33to9/tap/tinyrecorder
 
 ## 命令列工具
 
-TinyRecorder 內建 `tinyrecorder` 指令。用 Homebrew 安裝時會自動設定好；一鍵安裝指令碼在不需要密碼時也會自動連結。否則請選擇 **TinyRecorder › 安裝命令列工具…**（1.8.22 及以上版本，設定 › 一般設定中也有），或執行一次下面的指令：
+TinyRecorder 內建 `tinyrecorder` 指令。用 Homebrew 安裝時會自動設定好；一鍵安裝指令碼在不需要密碼時也會自動連結。否則請選擇 **TinyRecorder › 安裝命令列工具…**（1.8.22 及以上版本，偏好設定 › 一般設定中也有），或執行一次下面的指令：
 
 ```bash
 sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/TinyRecorder.app/Contents/Resources/tinyrecorder /usr/local/bin/tinyrecorder
@@ -199,7 +199,7 @@ osascript -e 'tell application "TinyRecorder" to stop recording'
 | `take screenshot` | 儲存第 1 個螢幕的 PNG 截圖並回傳檔案路徑（需要 macOS 14 及以上版本）。可以加上 `display number 2`、`window identified by 1234`、`window titled "標題"` 或 `rectangle "x,y,w,h"`，以及 `saving to "~/shot.png"` |
 | `configure …` | 修改錄製設定（見下表） |
 
-`configure` 可以帶下列任意參數。修改會被儲存，和在設定中修改相同；錄製過程中無法使用。
+`configure` 可以帶下列任意參數。修改會被儲存，和在偏好設定中修改相同；錄製過程中無法使用。
 
 | 參數 | 取值 |
 |---|---|
@@ -229,7 +229,7 @@ tell application "TinyRecorder" to stop recording
 ```
 
 注意：
-- 錄製指令會立即返回。如果設定了「**開始錄製前倒數**」（設定 → 錄製設定），錄製會在倒數結束後才開始，`delay` 要加上這段時間。
+- 錄製指令會立即返回。如果設定了「**開始錄製前倒數**」（偏好設定 → 錄製設定），錄製會在倒數結束後才開始，`delay` 要加上這段時間。
 - 倒數期間傳送 `stop recording` 或 `discard recording` 會取消這次錄製；再傳送錄製指令會被視為「已在錄製」而拒絕。
 - 除了會開啟選擇視窗的指令，所有錄製指令都可以帶 `showing preview false`（結束後不顯示預覽、修剪器和通知）；除 `record system audio`（無倒數計時）外，也都可以帶 `countdown 0` 立即開始，只對這一次錄製有效。
 - 除了會開啟選擇視窗的指令，所有錄製指令都可以帶 `saving to "/path/name"`：錄製會儲存到這裡，並加上目前格式的副檔名。檔案夾必須已存在，既有檔案不會被覆蓋。

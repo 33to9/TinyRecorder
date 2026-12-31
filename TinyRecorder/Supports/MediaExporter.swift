@@ -405,7 +405,8 @@ enum MediaExporter {
                 return
             }
 
-            if reader.status == .failed, let readerErr = reader.error {
+            if reader.status == .failed {
+                let readerErr = reader.error ?? MediaExportError.failed("Unable to read video frames.".local)
                 reader.cancelReading()
                 try? FileManager.default.removeItem(at: outputURL)
                 finish(.failure(readerErr))
@@ -416,6 +417,12 @@ enum MediaExporter {
             guard framesWritten > 0, CGImageDestinationFinalize(destination) else {
                 try? FileManager.default.removeItem(at: outputURL)
                 finish(.failure(MediaExportError.failed("Failed to finalize GIF file.".local)))
+                return
+            }
+
+            if cancellation.isCancelled {
+                try? FileManager.default.removeItem(at: outputURL)
+                finish(.failure(MediaExportError.cancelled))
                 return
             }
 

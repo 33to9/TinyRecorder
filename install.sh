@@ -37,7 +37,7 @@ trap cleanup EXIT
 # Populates REL_TAG, REL_URL, REL_DIGEST on success; sets REL_ERR and returns 1 on failure.
 resolve_release() {
     local api_url="$1" extra_header="${2:-}" json="" parsed=""
-    local curl_args=(-fsSL --proto '=https' --connect-timeout 10 --max-time 20)
+    local curl_args=(-fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 20)
     [ -n "$extra_header" ] && curl_args+=(-H "$extra_header")
 
     json=$(curl "${curl_args[@]}" "$api_url" 2>/dev/null || true)
@@ -112,7 +112,7 @@ resolve_release() {
 download_and_verify() {
     local dl_url="$1" dest="$2" expected="$3" actual=""
     rm -f "$dest"
-    curl -fL --proto '=https' --connect-timeout 15 --retry 2 --retry-delay 2 --progress-bar -o "$dest" "$dl_url" || return 1
+    curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 --retry-delay 2 --progress-bar -o "$dest" "$dl_url" || return 1
     actual=$(shasum -a 256 "$dest" | cut -d' ' -f1 | tr 'A-Z' 'a-z')
     if [ "$actual" != "$expected" ]; then
         DL_ACTUAL="$actual"
@@ -211,8 +211,8 @@ main() {
     # curl downloads aren't quarantined, but clear it anyway in case the zip was.
     $sudo xattr -dr com.apple.quarantine "$stage" 2>/dev/null || true
     if [ -e "$DEST_DIR/$APP_NAME" ]; then
-        $sudo mv "$DEST_DIR/$APP_NAME" "$backup"
         BACKUP_DIR="$backup"
+        $sudo mv "$DEST_DIR/$APP_NAME" "$backup"
     fi
     if ! $sudo mv "$stage" "$DEST_DIR/$APP_NAME"; then
         [ -e "$backup" ] && $sudo mv "$backup" "$DEST_DIR/$APP_NAME" || true
@@ -258,11 +258,11 @@ link_cli() {
     fi
     if [ "$is_ours" -eq 1 ] || { [ ! -e "$link" ] && [ ! -L "$link" ]; }; then
         if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
-            ln -sf "$cli" "$link" && { say "Command-line tool: tinyrecorder (run 'tinyrecorder help')."; return 0; }
+            ln -sfn "$cli" "$link" && { say "Command-line tool: tinyrecorder (run 'tinyrecorder help')."; return 0; }
         fi
-        say "Command-line tool (optional): sudo mkdir -p /usr/local/bin && sudo ln -sf \"$cli\" $link"
+        say "Command-line tool (optional): sudo mkdir -p /usr/local/bin && sudo ln -sfn \"$cli\" $link"
     else
-        say "Command-line tool: ${link} already exists and was left untouched; run \"$cli\" directly or choose TinyRecorder → Install Command-Line Tool…"
+        say "Command-line tool: ${link} already exists and was left untouched; run \"$cli\" directly or remove ${link} first."
     fi
 }
 
