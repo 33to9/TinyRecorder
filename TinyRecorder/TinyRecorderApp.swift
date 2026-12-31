@@ -88,6 +88,7 @@ struct TinyRecorderApp: App {
                                     controller.splitViewItems.first?.maximumThickness = 180
                                 }
                                 w.orderFront(nil)
+                                AppDelegate.shared.refreshRecordingMenu()
                             }
                         })
                 )
@@ -95,6 +96,7 @@ struct TinyRecorderApp: App {
         .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .help) {}
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesView(updater: updaterController.updater)
                 Button("Install Command-Line Tool…") { CommandLineTool.install() }
@@ -115,6 +117,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var recordingSubmenu: NSMenu?
     private var recordingPauseMenuItem: NSMenuItem?
     private var recordingMicMenuItem: NSMenuItem?
+    private var helpMainMenuItem: NSMenuItem?
     private var singleInstanceStarted = false
     private var isMagnifierCaptureInFlight = false
     private var pendingMagnifierEvent: NSEvent?
@@ -331,7 +334,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 openQmaPlayer(url: url)
                 continue
             }
-            if SCContext.trimingList.contains(url) { continue }
+            if SCContext.trimingList.contains(url.standardizedFileURL) { continue }
             createNewWindow(view: VideoTrimmerView(videoURL: url), title: url.lastPathComponent, random: true, only: false)
             closeMainWindow()
         }
@@ -876,19 +879,32 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     /// across macOS 12.3–27 while preserving macOS's native Help search field.
     func installHelpMainMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
+        let helpTitle = "Help".local
+        let isHelpMenuItem: (NSMenuItem) -> Bool = { item in
+            guard let sub = item.submenu else { return false }
+            return sub === NSApp.helpMenu
+                || item === self.helpMainMenuItem
+                || sub.items.contains(where: { $0.action == #selector(NSApplication.showHelp(_:)) })
+                || sub.title == helpTitle
+                || sub.title == "Help"
+        }
+
+        let matching = mainMenu.items.filter(isHelpMenuItem)
         let helpMenu: NSMenu
-        if let existing = NSApp.helpMenu, mainMenu.items.contains(where: { $0.submenu === existing }) {
-            helpMenu = existing
-        } else if let existingItem = mainMenu.items.last,
-                  let sub = existingItem.submenu,
-                  sub.items.contains(where: { $0.action == #selector(NSApplication.showHelp(_:)) }) {
+        if let primary = matching.first(where: { $0.submenu === NSApp.helpMenu }) ?? matching.first,
+           let sub = primary.submenu {
+            for duplicate in matching where duplicate !== primary {
+                mainMenu.removeItem(duplicate)
+            }
+            helpMainMenuItem = primary
             helpMenu = sub
             NSApp.helpMenu = sub
         } else {
-            let m = NSMenu(title: "Help".local)
-            let item = NSMenuItem(title: "Help".local, action: nil, keyEquivalent: "")
+            let m = NSMenu(title: helpTitle)
+            let item = NSMenuItem(title: helpTitle, action: nil, keyEquivalent: "")
             item.submenu = m
             mainMenu.addItem(item)
+            helpMainMenuItem = item
             NSApp.helpMenu = m
             helpMenu = m
         }
@@ -1095,6 +1111,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         } else {
             NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
         }
+        DispatchQueue.main.async { self.refreshRecordingMenu() }
     }
     
     class EscPanel: NSPanel {

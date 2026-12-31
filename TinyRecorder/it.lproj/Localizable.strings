@@ -429,4 +429,5 @@
 "Download Latest Version…" = "Scarica l'ultima versione…";
 "Help" = "Aiuto";
 "Hide System Notifications" = "Nascondi notifiche di sistema";
-"Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "Nasconde i banner delle notifiche di macOS (e i widget sulla scrivania da macOS 14+) nelle registrazioni di schermo e area. Non silenzia i suoni di notifica delle altre app.";
+"Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "Nasconde i banner delle notifiche di macOS (e i widget sulla scrivania da macOS 14) nelle registrazioni di schermo e area. Non silenzia i suoni di notifica delle altre app.";
+"Failed to move file to Trash" = "Impossibile spostare il file nel Cestino";

@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build:
-    # Skip duplicate main-branch build when pushing a version bump commit alongside its v* tag.
-    if: "github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') || !startsWith(github.event.head_commit.message, 'chore: bump version')"
+    # Skip duplicate main-branch build only on single-commit version bump pushes alongside a v* tag.
+    if: "github.event_name != 'push' || startsWith(github.ref, 'refs/tags/v') || github.event.commits[1] != null || !startsWith(github.event.head_commit.message, 'chore: bump version')"
     permissions:
       contents: write
     # Build on ONE fixed runner: a matrix would upload two different builds under the
@@ -425,7 +425,10 @@ jobs:
           CONTENT=$(base64 -w0 appcast.xml)
           UPDATED=0
           for attempt in 1 2 3; do
-            SHA=$(gh api "repos/${REPO}/contents/appcast.xml?ref=main" --jq .sha)
+            if ! SHA=$(gh api "repos/${REPO}/contents/appcast.xml?ref=main" --jq .sha); then
+              sleep 3
+              continue
+            fi
             if gh api -X PUT "repos/${REPO}/contents/appcast.xml" \
               -f message="chore: update appcast.xml for v${TAG}" \
               -f branch="main" \
@@ -461,7 +464,7 @@ jobs:
           if [ -z "${GH_TOKEN:-}" ]; then echo "::warning title=Homebrew cask not updated::HOMEBREW_TAP_TOKEN is not set, so 33to9/homebrew-tap still points at the previous version. Add the secret or update Casks/tinyrecorder.rb by hand."; exit 0; fi
           TAG="${GITHUB_REF_NAME#v}"
           DMG="TinyRecorder_v${TAG}.dmg"
-          curl -fsSL --connect-timeout 15 --max-time 120 --retry 5 --retry-delay 5 -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
+          curl -fsSL --connect-timeout 15 --max-time 120 --retry 5 --retry-delay 5 --retry-all-errors -o "$DMG" "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${TAG}/${DMG}"
           SHA=$(sha256sum "$DMG" | cut -d' ' -f1)
           sed -e "s/^  version \".*\"/  version \"${TAG}\"/" \
               -e "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" \

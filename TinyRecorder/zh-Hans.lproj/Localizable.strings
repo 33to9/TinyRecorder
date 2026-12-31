@@ -417,13 +417,13 @@
 "Exporting GIF…" = "正在导出 GIF…";
 "Failed to finalize GIF file." = "无法完成 GIF 文件写入。";
 "GIF Saved" = "GIF 已保存";
-"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIF 最适合 60 秒以内的短视频。你可以先裁剪片段，或直接将完整视频导出为 GIF。";
+"GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF." = "GIF 最适合 60 秒以内的短视频。你可以先修剪片段，或直接将完整视频导出为 GIF。";
 "Long Video for GIF" = "视频较长";
 "Not enough free disk space to export this file." = "磁盘剩余空间不足，无法导出此文件。";
 "Open in Gifski" = "在 Gifski 中打开";
 "Original" = "原视频";
 "The selected file contains no video track." = "所选文件不包含视频轨道。";
-"Trim First" = "先裁剪";
+"Trim First" = "先修剪";
 "Unable to allocate video frame buffer." = "无法分配视频帧缓冲区。";
 "Unable to configure video encoder." = "无法配置视频编码器。";
 "Unable to create GIF file." = "无法创建 GIF 文件。";
@@ -439,3 +439,4 @@
 "Help" = "帮助";
 "Hide System Notifications" = "隐藏系统通知";
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "在全屏和区域录制中隐藏 macOS 通知横幅（macOS 14+ 上会同时隐藏桌面小组件）。不会静音其他应用的通知提示音。";
+"Failed to move file to Trash" = "无法将文件移到废纸篓";

@@ -260,8 +260,11 @@ extension AppDelegate {
                 if hideDesktopFiles { except += desktopFiles }
                 SCContext.filter = SCContentFilter(display: screen, excludingApplications: excluded, exceptingWindows: except)
                 if #available(macOS 14.2, *) { SCContext.filter?.includeMenuBar = ((SCContext.streamType == .screen || SCContext.streamType == .screenarea) && includeMenuBar) }
-                // 录制开始后才启动的名单内 App 也要排除（采集开始后在 record() 里启动监听）
-                if let filter = SCContext.filter { HiddenAppsWatcher.prepare(filter: filter, display: screen, excluded: excluded, except: except) }
+                // 录制开始后才启动的名单内 App（含控制中心与系统通知）也要排除（采集开始后在 record() 里启动监听）
+                var extraHidden = Set<String>()
+                if hideCCenter { extraHidden.insert("com.apple.controlcenter") }
+                if hideNotifications { extraHidden.insert("com.apple.notificationcenterui") }
+                if let filter = SCContext.filter { HiddenAppsWatcher.prepare(filter: filter, display: screen, excluded: excluded, except: except, extraBundleIDs: extraHidden) }
             }
             if SCContext.streamType == .application {
                 var includ = SCContext.application ?? []
@@ -652,6 +655,7 @@ final class HiddenAppsWatcher {
     private let filter: SCContentFilter          // prepRecord() 建的过滤器，用来认出是哪一次录制
     private let display: SCDisplay
     private let except: [SCWindow]
+    private let extraBundleIDs: Set<String>      // 本次录制开启的系统级排除（控制中心 / 系统通知）
     private var excluded: [SCRunningApplication] // 当前过滤器排除的 App
     private var stream: SCStream?
     private var appsObservation: NSKeyValueObservation?
@@ -664,17 +668,18 @@ final class HiddenAppsWatcher {
     private var isUpdating = false
     private var needsCheck = false
 
-    private init(filter: SCContentFilter, display: SCDisplay, excluded: [SCRunningApplication], except: [SCWindow]) {
+    private init(filter: SCContentFilter, display: SCDisplay, excluded: [SCRunningApplication], except: [SCWindow], extraBundleIDs: Set<String>) {
         self.filter = filter
         self.display = display
         self.excluded = excluded
         self.except = except
+        self.extraBundleIDs = extraBundleIDs
     }
 
     /// prepRecord() 建好「全屏」「屏幕区域」的过滤器后调用（主线程）
-    static func prepare(filter: SCContentFilter, display: SCDisplay, excluded: [SCRunningApplication], except: [SCWindow]) {
+    static func prepare(filter: SCContentFilter, display: SCDisplay, excluded: [SCRunningApplication], except: [SCWindow], extraBundleIDs: Set<String> = []) {
         stop()
-        shared = HiddenAppsWatcher(filter: filter, display: display, excluded: excluded, except: except)
+        shared = HiddenAppsWatcher(filter: filter, display: display, excluded: excluded, except: except, extraBundleIDs: extraBundleIDs)
     }
 
     /// stream 用 filter 开始采集后调用（任意线程）；filter 不是 prepare() 登记的那个就什么都不做
@@ -754,9 +759,10 @@ final class HiddenAppsWatcher {
         if Thread.isMainThread { tearDown() } else { DispatchQueue.main.async(execute: tearDown) }
     }
 
-    /// 要排除的 bundle ID：当前的排除名单，加上本次录制已经排除的（含「隐藏控制中心」）
+    /// 要排除的 bundle ID：当前的排除名单，加上本次录制已经排除的与系统级排除（控制中心 / 系统通知）
     private var bundleIDs: Set<String> {
         var ids = Set(excluded.map { $0.bundleIdentifier })
+        ids.formUnion(extraBundleIDs)
         if let data = ud.data(forKey: "hiddenApps"),
            let apps = try? JSONDecoder().decode([AppInfo].self, from: data) {
             ids.formUnion(apps.map { $0.bundleID })

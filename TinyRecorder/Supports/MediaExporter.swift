@@ -80,12 +80,12 @@ enum MediaExporter {
 
     /// Returns a human-readable file size string (e.g. "4.2 MB") for a file or package (.qma) on disk.
     static func formattedFileSize(atPath path: String) -> String? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        let resolvedURL = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedURL.path) else { return nil }
         let bytes: Int64
         if (attrs[.type] as? FileAttributeType) == .typeDirectory {
-            let rootURL = URL(fileURLWithPath: path)
             guard let enumerator = FileManager.default.enumerator(
-                at: rootURL,
+                at: resolvedURL,
                 includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
                 options: [.skipsHiddenFiles]
             ) else { return nil }
@@ -405,6 +405,13 @@ enum MediaExporter {
                 return
             }
 
+            if reader.status == .failed, let readerErr = reader.error {
+                reader.cancelReading()
+                try? FileManager.default.removeItem(at: outputURL)
+                finish(.failure(readerErr))
+                return
+            }
+
             reader.cancelReading()
             guard framesWritten > 0, CGImageDestinationFinalize(destination) else {
                 try? FileManager.default.removeItem(at: outputURL)
@@ -718,7 +725,7 @@ enum MediaExporter {
                     let appended = renderAndAppend(srcPB, at: pts)
 
                     if !appended {
-                        if let err = writer.error { setError(err) }
+                        setError(writer.error ?? MediaExportError.failed("Unable to finish video export.".local))
                         lastSourcePB = nil
                         videoDone = true
                         videoInput.markAsFinished()
@@ -759,7 +766,7 @@ enum MediaExporter {
                             return
                         }
                         if !aIn.append(sample) {
-                            if let err = writer.error { setError(err) }
+                            setError(writer.error ?? MediaExportError.failed("Unable to finish video export.".local))
                             audioDone = true
                             aIn.markAsFinished()
                             group.leave()

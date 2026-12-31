@@ -440,7 +440,14 @@ end run" ${A[@]+"${A[@]}"} >/dev/null || exit 1
     elapsed=$((SECONDS - start_sec))
     if [ $((SECONDS - last_poll)) -ge 2 ] && [ "$elapsed" -lt "$duration" ] && [ "$TR_INTERRUPTED" = 0 ]; then
       last_poll=$SECONDS
-      cur_state=$(current_state) || break
+      local state_rc=0
+      cur_state=$(current_state) || state_rc=$?
+      if [ "$state_rc" -ne 0 ]; then
+        if [ "$TR_INTERRUPTED" = 1 ] || [ "$state_rc" -eq 130 ]; then break; fi
+        # Transient AppleScript query hiccup: keep waiting until duration finishes instead of stopping early.
+        elapsed=$((SECONDS - start_sec))
+        continue
+      fi
       case $cur_state in
         recording|paused) ;;
         *) trap - INT TERM; TR_INTERRUPTED=0; die "recording stopped before the ${duration}s duration finished (state: $cur_state)" ;;

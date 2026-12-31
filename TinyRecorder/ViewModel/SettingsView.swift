@@ -139,8 +139,7 @@ struct GeneralView: View {
     }
 
     var body: some View {
-        // Tighter section spacing than the other pages so the whole page fits the
-        // fixed-height window without scrolling.
+        // Tighter section spacing than the other pages (SForm wraps in ScrollView for smaller heights).
         SForm(spacing: 20) {
             SGroupBox(label: "Startup") {
                 SPicker("Language", selection: $language) {

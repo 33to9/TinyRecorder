@@ -20,6 +20,7 @@ DEST_DIR="/Applications"
 OSASCRIPT="${TR_OSASCRIPT:-/usr/bin/osascript}"
 TMP_DIR=""
 STAGE_DIR=""
+BACKUP_DIR=""
 STAGE_SUDO=""
 REL_TAG=""
 REL_URL=""
@@ -29,7 +30,7 @@ DL_ACTUAL=""
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
-cleanup() { [ -n "${TMP_DIR:-}" ] && rm -rf "$TMP_DIR" || true; [ -n "${STAGE_DIR:-}" ] && [ -e "$STAGE_DIR" ] && ${STAGE_SUDO:-} rm -rf "$STAGE_DIR" 2>/dev/null || true; }
+cleanup() { [ -n "${TMP_DIR:-}" ] && rm -rf "$TMP_DIR" || true; if [ -n "${BACKUP_DIR:-}" ] && [ -e "$BACKUP_DIR" ] && [ ! -e "${DEST_DIR:-/Applications}/${APP_NAME:-TinyRecorder.app}" ]; then ${STAGE_SUDO:-} mv "$BACKUP_DIR" "${DEST_DIR:-/Applications}/${APP_NAME:-TinyRecorder.app}" 2>/dev/null || true; fi; [ -n "${STAGE_DIR:-}" ] && [ -e "$STAGE_DIR" ] && ${STAGE_SUDO:-} rm -rf "$STAGE_DIR" 2>/dev/null || true; }
 trap cleanup EXIT
 
 # Fetches and validates release metadata from $1 (optional extra curl header $2).
@@ -200,10 +201,10 @@ main() {
     local stage="$DEST_DIR/.${APP_NAME}.new.$$"
     local backup="$DEST_DIR/.${APP_NAME}.old.$$"
     STAGE_DIR="$stage"
-    STAGE_SUDO="$sudo"
-    $sudo rm -rf "$stage" "$backup"
+    STAGE_SUDO="${sudo:+sudo -n}"
+    $sudo rm -rf "$stage" "$backup" || true
     if ! $sudo ditto "$app" "$stage"; then
-        $sudo rm -rf "$stage"
+        $sudo rm -rf "$stage" || true
         STAGE_DIR=""
         fail "Could not copy ${APP_NAME} to ${DEST_DIR}."
     fi
@@ -211,15 +212,18 @@ main() {
     $sudo xattr -dr com.apple.quarantine "$stage" 2>/dev/null || true
     if [ -e "$DEST_DIR/$APP_NAME" ]; then
         $sudo mv "$DEST_DIR/$APP_NAME" "$backup"
+        BACKUP_DIR="$backup"
     fi
     if ! $sudo mv "$stage" "$DEST_DIR/$APP_NAME"; then
         [ -e "$backup" ] && $sudo mv "$backup" "$DEST_DIR/$APP_NAME" || true
-        $sudo rm -rf "$stage"
+        BACKUP_DIR=""
+        $sudo rm -rf "$stage" || true
         STAGE_DIR=""
         fail "Could not install ${APP_NAME} into ${DEST_DIR}."
     fi
     STAGE_DIR=""
-    $sudo rm -rf "$backup"
+    BACKUP_DIR=""
+    $sudo rm -rf "$backup" || true
 
     link_cli
 
@@ -235,6 +239,12 @@ link_cli() {
     local cli="$DEST_DIR/$APP_NAME/Contents/Resources/tinyrecorder"
     local link="/usr/local/bin/tinyrecorder"
     [ -x "$cli" ] || return 0
+    local existing_cmd=""
+    existing_cmd=$(command -v tinyrecorder 2>/dev/null || true)
+    if [ -n "$existing_cmd" ] && [ -L "$existing_cmd" ] && [ "$(readlink "$existing_cmd" 2>/dev/null || true)" = "$cli" ]; then
+        say "Command-line tool: tinyrecorder (run 'tinyrecorder help')."
+        return 0
+    fi
     local target="" is_ours=0
     if [ -L "$link" ]; then
         target="$(readlink "$link" 2>/dev/null || true)"
@@ -250,8 +260,10 @@ link_cli() {
         if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
             ln -sf "$cli" "$link" && { say "Command-line tool: tinyrecorder (run 'tinyrecorder help')."; return 0; }
         fi
+        say "Command-line tool (optional): sudo mkdir -p /usr/local/bin && sudo ln -sf \"$cli\" $link"
+    else
+        say "Command-line tool: ${link} already exists and was left untouched; run \"$cli\" directly or choose TinyRecorder → Install Command-Line Tool…"
     fi
-    say "Command-line tool (optional): sudo mkdir -p /usr/local/bin && sudo ln -sf \"$cli\" $link"
 }
 
 main "$@"

@@ -220,13 +220,18 @@ struct VideoTrimmerView: View {
         }
         .padding(.top, -22)
         .background(WindowAccessor(onWindowOpen: { window in
+            let stdURL = videoURL.standardizedFileURL
             window?.styleMask.insert(.resizable)
+            window?.representedURL = stdURL
             playerViewModel.nsWindow = window
-            SCContext.trimingList.append(videoURL)
+            if !SCContext.trimingList.contains(stdURL) {
+                SCContext.trimingList.append(stdURL)
+            }
         }, onWindowClose: {
+            let stdURL = videoURL.standardizedFileURL
             playerViewModel.cleanup()
             playerViewModel.nsWindow = nil
-            SCContext.trimingList.removeAll(where: { $0 == videoURL })
+            SCContext.trimingList.removeAll(where: { $0 == stdURL })
         }))
         //.navigationTitle(videoURL.lastPathComponent)
         //.preferredColorScheme(.dark)

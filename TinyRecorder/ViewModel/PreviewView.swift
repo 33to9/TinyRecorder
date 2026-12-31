@@ -51,7 +51,9 @@ struct PreviewView: View {
     @State private var exportProgress: Double = 0
     @State private var exportCancellation: ExportCancellation? = nil
     @State private var dismissWorkItem: DispatchWorkItem?
+    @State private var closeWorkItem: DispatchWorkItem?
     @State private var copiedWorkItem: DispatchWorkItem?
+    @State private var isClosed: Bool = false
     @State private var nsWindow: NSWindow?
     @State private var opacity: Double = 0.0
     @AppStorage("trimAfterRecord") private var trimAfterRecord: Bool = false
@@ -112,7 +114,7 @@ struct PreviewView: View {
                     .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
             )
 
-            if isHovered && !isExporting {
+            if isHovered && !isExporting && !isCheckingDuration {
                 HoverButton(color: .buttonRed, secondaryColor: .buttonRedDark,
                             action: { closeWindow() }, label: {
                     ZStack {
@@ -152,7 +154,7 @@ struct PreviewView: View {
                 revealActiveFile()
                 closeWindow()
             }
-            .disabled(isExporting)
+            .disabled(isExporting || isCheckingDuration)
             Button("Copy") {
                 copyActiveFile()
             }
@@ -161,7 +163,7 @@ struct PreviewView: View {
                 guard fd.fileExists(atPath: activePath) else { closeWindow(); return }
                 showSharingServicePicker(for: activePath.url)
             }
-            .disabled(isExporting)
+            .disabled(isExporting || isCheckingDuration)
             if isOriginalVideo {
                 Divider()
                 if !trimAfterRecord {
@@ -185,16 +187,16 @@ struct PreviewView: View {
                         NSWorkspace.shared.open([filePath.url], withApplicationAt: gifskiURL, configuration: NSWorkspace.OpenConfiguration())
                         closeWindow()
                     }
-                    .disabled(isExporting)
+                    .disabled(isExporting || isCheckingDuration)
                 }
             }
             Divider()
             Button("Move to Trash") {
                 confirmAndTrashActiveFile()
             }
-            .disabled(isExporting)
+            .disabled(isExporting || isCheckingDuration)
             Button("Close") { closeWindow() }
-                .disabled(isExporting)
+                .disabled(isExporting || isCheckingDuration)
         }
     }
 
@@ -454,10 +456,15 @@ struct PreviewView: View {
     }
 
     private func openTrimmer() {
+        guard !isClosed else { return }
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
-        let url = filePath.url
+        let url = filePath.url.standardizedFileURL
         if SCContext.trimingList.contains(url) {
-            if let existing = NSApp.windows.first(where: { $0.isVisible && $0.title == filePath.lastPathComponent }) {
+            if let existing = NSApp.windows.first(where: {
+                ($0.isVisible || $0.isMiniaturized)
+                    && ($0.representedURL?.standardizedFileURL == url || $0.title == filePath.lastPathComponent)
+            }) {
+                if existing.isMiniaturized { existing.deminiaturize(nil) }
                 existing.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
             }
@@ -470,14 +477,14 @@ struct PreviewView: View {
     }
 
     private func startGIFExport() {
-        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .gif else { return }
+        guard !isClosed, !isExporting, !isCheckingDuration, activeDerivativeKind != .gif else { return }
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         isCheckingDuration = true
         cancelDismiss()
         let url = filePath.url
         MediaExporter.loadVideoDuration(at: url) { duration in
             isCheckingDuration = false
-            guard isCurrent else { return }
+            guard isCurrent, !isClosed else { return }
             guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
             if duration > 60 {
                 cancelDismiss()
@@ -493,7 +500,7 @@ struct PreviewView: View {
                 alert.addButton(withTitle: "Cancel".local)
                 let response = alert.runModal()
                 isSharing = false
-                guard isCurrent else { return }
+                guard isCurrent, !isClosed else { return }
                 switch response {
                 case .alertFirstButtonReturn:
                     openTrimmer()
@@ -511,7 +518,7 @@ struct PreviewView: View {
     }
 
     private func startCompactExport() {
-        guard !isExporting, !isCheckingDuration, activeDerivativeKind != .compact else { return }
+        guard !isClosed, !isExporting, !isCheckingDuration, activeDerivativeKind != .compact else { return }
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         runExport(kind: .compact)
     }
@@ -613,6 +620,7 @@ struct PreviewView: View {
                                 button1: "Cancel", button2: "Move to Trash")
         let response = alert.runModal()
         isSharing = false
+        guard isCurrent, !isClosed else { return }
         guard response == .alertSecondButtonReturn else {
             updateAutoDismiss()
             return
@@ -624,7 +632,7 @@ struct PreviewView: View {
         } catch {
             print("Failed to move file to Trash: \(error.localizedDescription)")
             SCContext.showNotification(
-                title: "Failed to save file".local,
+                title: "Failed to move file to Trash".local,
                 body: error.localizedDescription,
                 id: "quickrecorder.trash.error.\(UUID().uuidString)"
             )
@@ -653,6 +661,11 @@ struct PreviewView: View {
     private func cancelDismiss() {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
+        if let pendingClose = closeWorkItem {
+            pendingClose.cancel()
+            closeWorkItem = nil
+            withAnimation(.easeOut(duration: 0.12)) { opacity = 1.0 }
+        }
     }
 
     private func updateAutoDismiss() {
@@ -673,15 +686,21 @@ struct PreviewView: View {
     }
 
     private func closeWindow() {
-        cancelDismiss()
-        guard isCurrent else { return }
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
+        guard isCurrent, !isClosed else { return }
+        closeWorkItem?.cancel()
         withAnimation(.easeIn(duration: 0.2)) { opacity = 0.0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if isCurrent {
-                nsWindow?.close()
-                nsWindow?.contentView = nil
-            }
+        let work = DispatchWorkItem {
+            closeWorkItem = nil
+            guard isCurrent, !isExporting, !isCheckingDuration else { return }
+            isClosed = true
+            PreviewView.activeGeneration += 1
+            nsWindow?.close()
+            nsWindow?.contentView = nil
         }
+        closeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
 
     private func showSharingServicePicker(for url: URL) {
