@@ -50,7 +50,7 @@ let camWindow = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 200, height: 
 let deviceWindow = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 200, height: 200), styleMask: [.fullSizeContentView, .resizable], backing: .buffered, defer: false)
 let controlPanel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
 let countdownPanel = AppDelegate.CountdownPanel(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
-let previewWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 266, height: 156), styleMask: [.fullSizeContentView], backing: .buffered, defer: false)
+let previewWindow = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 292, height: 210), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
 var updaterController: SPUStandardUpdaterController!
 
 @main
@@ -508,6 +508,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         previewWindow.titleVisibility = .hidden
         previewWindow.isReleasedWhenClosed = false
         previewWindow.backgroundColor = .clear
+        previewWindow.hidesOnDeactivate = false
+        previewWindow.isFloatingPanel = true
+        previewWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
     @MainActor

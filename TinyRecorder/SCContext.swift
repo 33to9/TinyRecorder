@@ -1130,18 +1130,32 @@ class SCContext {
     
     static func showPreview(path: String, image: NSImage? = nil) {
         if !ud.bool(forKey: "showPreview") { return }
-        var previewImage: NSImage?
-        let previewURL = fd.temporaryDirectory.appendingPathComponent("qr-preview.jpg")
-        if image == nil { firstFrame?.nsImage?.saveToFile(previewURL, type: .jpeg) }
-        
-        if let i = image { previewImage = i } else { previewImage = NSImage(contentsOf: previewURL) }
-        if let previewImage = previewImage, let screen = getScreenWithMouse() {
-            PreviewView.activeGeneration += 1
-            let contentView = NSHostingView(rootView: PreviewView(frame: previewImage, filePath: path, generation: PreviewView.activeGeneration))
-            previewWindow.contentView = contentView
-            let vf = screen.visibleFrame
-            previewWindow.setFrameOrigin(NSPoint(x: vf.maxX - 280, y: vf.minY + 20))
-            previewWindow.orderFront(self)
+        let present: (NSImage) -> Void = { previewImage in
+            let show = {
+                guard let screen = getScreenWithMouse() else { return }
+                PreviewView.activeGeneration += 1
+                let contentView = NSHostingView(rootView: PreviewView(frame: previewImage, filePath: path, generation: PreviewView.activeGeneration))
+                previewWindow.setContentSize(NSSize(width: 292, height: 210))
+                previewWindow.contentView = contentView
+                let vf = screen.visibleFrame
+                previewWindow.setFrameOrigin(NSPoint(x: vf.maxX - 292 - 16, y: vf.minY + 20))
+                previewWindow.orderFrontRegardless()
+            }
+            if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
+        }
+
+        if let provided = image {
+            present(provided)
+            return
+        }
+        if let first = firstFrame?.nsImage {
+            present(first)
+            return
+        }
+        let targetURL = path.url
+        MediaExporter.loadThumbnail(for: targetURL) { loaded in
+            let fallback = loaded ?? NSWorkspace.shared.icon(forFile: path)
+            present(fallback)
         }
     }
     

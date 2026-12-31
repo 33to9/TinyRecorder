@@ -5,201 +5,580 @@
 //  Created by apple on 2024/12/10.
 //
 
-import SwiftUI
+import AppKit
 import Combine
+import SwiftUI
 
 struct PreviewView: View {
-    /// 共享的 previewWindow 每显示一次新预览就递增；旧预览的定时关闭据此失效，避免误关新预览
+    /// Incremented each time the shared previewWindow presents a new file so older timers
+    /// and background callbacks never clobber a newer preview.
     static var activeGeneration = 0
-    
+
+    private enum ExportKind {
+        case gif
+        case compact
+
+        var progressTitle: String {
+            switch self {
+            case .gif: return "Exporting GIF…".local
+            case .compact: return "Compressing…".local
+            }
+        }
+
+        var doneNotificationTitle: String {
+            switch self {
+            case .gif: return "GIF Saved".local
+            case .compact: return "Compact Video Saved".local
+            }
+        }
+    }
+
     let frame: NSImage
     let filePath: String
     var generation: Int = 0
     private let sharingDelegate = SharingServicePickerDelegate()
+
+    @State private var activePath: String
+    @State private var activeSize: String = ""
     @State private var isHovered: Bool = false
-    @State private var isHovered2: Bool = false
+    @State private var isThumbHovered: Bool = false
+    @State private var isDragging: Bool = false
     @State private var isSharing: Bool = false
+    @State private var copiedFeedback: Bool = false
+    @State private var exportKind: ExportKind? = nil
+    @State private var exportProgress: Double = 0
+    @State private var exportCancellation: ExportCancellation? = nil
     @State private var dismissWorkItem: DispatchWorkItem?
+    @State private var copiedWorkItem: DispatchWorkItem?
     @State private var nsWindow: NSWindow?
     @State private var opacity: Double = 0.0
-    @AppStorage("trimAfterRecord")  private var trimAfterRecord: Bool = false
+    @AppStorage("trimAfterRecord") private var trimAfterRecord: Bool = false
+    @AppStorage("copyToClipboard") private var copyToClipboard: Bool = false
 
-    private var isVideoFile: Bool {
+    init(frame: NSImage, filePath: String, generation: Int = 0) {
+        self.frame = frame
+        self.filePath = filePath
+        self.generation = generation
+        self._activePath = State(initialValue: filePath)
+    }
+
+    private var isOriginalVideo: Bool {
         ["mp4", "mov"].contains(filePath.pathExtension.lowercased())
     }
-    
+
+    private var isExporting: Bool {
+        exportKind != nil
+    }
+
+    private var isShowingDerivative: Bool {
+        activePath != filePath
+    }
+
+    private var badgeText: String {
+        let ext = activePath.pathExtension.uppercased()
+        if activeSize.isEmpty { return ext }
+        return "\(ext) · \(activeSize)"
+    }
+
+    private var gifskiAppURL: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.sindresorhus.Gifski")
+    }
+
     var body: some View {
         ZStack(alignment: Alignment(horizontal: .leading, vertical: .top)) {
-            ZStack {
+            VStack(spacing: 0) {
+                thumbnailArea
+                Divider().opacity(0.45)
+                actionBar
+            }
+            .background(
                 Color.clear
                     .background(.ultraThickMaterial)
                     .environment(\.controlActiveState, .active)
-                    .cornerRadius(6)
-                ZStack {
-                    Image(nsImage: frame)
-                        .resizable().scaledToFit()
-                        .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
-                    if isHovered2 {
-                        Button(action: {
-                            if fd.fileExists(atPath: filePath) {
-                                NSWorkspace.shared.open(filePath.url)
-                                closeWindow()
-                            }
-                        }, label: {
-                            ZStack {
-                                Image(systemName: "circle.fill")
-                                    .font(.system(size: 49))
-                                    .foregroundStyle(.black)
-                                    .opacity(0.5)
-                                Image(systemName: "play.circle")
-                                    .font(.system(size: 50))
-                                    .foregroundStyle(.white)
-                                    .shadow(radius: 4)
-                            }
-                        }).buttonStyle(.plain)
-                    }
-                }
-                .onHover(perform: { isHovered2 = $0 })
-                .padding(8)
-            }
-            if isHovered {
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+            )
+
+            if isHovered && !isExporting {
                 HoverButton(color: .buttonRed, secondaryColor: .buttonRedDark,
                             action: { closeWindow() }, label: {
                     ZStack {
                         Image(systemName: "circle.fill")
-                            .font(.title)
+                            .font(.system(size: 18))
                             .foregroundStyle(.white)
                         Image(systemName: "circle.fill")
-                            .font(.title2)
+                            .font(.system(size: 16))
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .black))
+                            .font(.system(size: 8.5, weight: .black))
                             .foregroundStyle(.white)
                     }
-                }).padding(4)
+                })
+                .padding(6)
+                .help("Close")
             }
         }
+        .frame(width: 292, height: 210)
         .opacity(opacity)
-        .onHover(perform: { isHovered = $0 })
+        .onHover { hovering in
+            isHovered = hovering
+            updateAutoDismiss()
+        }
         .background(WindowAccessor(onWindowOpen: { w in nsWindow = w }))
         .onAppear {
-            withAnimation(.easeIn(duration: 0.3)) { opacity = 1.0 }
-            scheduleDismiss()
+            refreshFileSize()
+            withAnimation(.easeIn(duration: 0.25)) { opacity = 1.0 }
+            updateAutoDismiss()
         }
         .onDisappear {
             cancelDismiss()
-        }
-        .onChange(of: isHovered) { newValue in
-            if newValue {
-                cancelDismiss()
-            } else {
-                scheduleDismiss()
-            }
+            copiedWorkItem?.cancel()
+            copiedWorkItem = nil
         }
         .contextMenu {
             Button("Show in Finder") {
-                if fd.fileExists(atPath: filePath) {
-                    NSWorkspace.shared.activateFileViewerSelecting([filePath.url])
-                }
+                revealActiveFile()
                 closeWindow()
             }
-            Button("Move to Trash") {
-                guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
-                cancelDismiss()
-                isSharing = true
-                // 先确认，再移到废纸篓（可在访达中恢复）；默认按钮为“取消”以防误按回车删除
-                let alert = createAlert(level: .warning, title: "Move this recording to the Trash?",
-                                        message: filePath.lastPathComponent,
-                                        button1: "Cancel", button2: "Move to Trash")
-                let response = alert.runModal()
-                isSharing = false
-                guard response == .alertSecondButtonReturn else {
-                    scheduleDismiss()
-                    return
-                }
-                do {
-                    try fd.trashItem(at: filePath.url, resultingItemURL: nil)
-                } catch {
-                    print("Failed to move file to Trash: \(error.localizedDescription)")
-                }
-                closeWindow()
-            }
-            Divider()
             Button("Copy") {
-                if fd.fileExists(atPath: filePath) {
-                    let pasteboard = NSPasteboard.general
-                    pasteboard.clearContents()
-                    pasteboard.writeObjects([filePath.url as NSURL])
-                }
-                closeWindow()
+                copyActiveFile()
             }
             Button("Share…") {
-                guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
-                showSharingServicePicker(for: filePath.url)
+                guard fd.fileExists(atPath: activePath) else { closeWindow(); return }
+                showSharingServicePicker(for: activePath.url)
+            }
+            if isOriginalVideo {
+                Divider()
+                if !trimAfterRecord {
+                    Button("Trim") {
+                        openTrimmer()
+                    }
+                }
+                Button("Make GIF") {
+                    startGIFExport()
+                }
+                Button("Compress for Sharing") {
+                    startCompactExport()
+                }
+                if let gifskiURL = gifskiAppURL {
+                    Button("Open in Gifski") {
+                        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+                        NSWorkspace.shared.open([filePath.url], withApplicationAt: gifskiURL, configuration: NSWorkspace.OpenConfiguration())
+                        closeWindow()
+                    }
+                }
             }
             Divider()
-            if !trimAfterRecord && isVideoFile {
-                Button("Trim") {
-                    if fd.fileExists(atPath: filePath) {
-                        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: filePath.url), title: filePath.lastPathComponent, only: false)
-                    }
-                    closeWindow()
-                }
-            }
-            if #available(macOS 13, *) {
-                if isVideoFile {
-                    Button("Make GIF") {
-                        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
-                        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.sindresorhus.Gifski") {
-                            makeGif(appURL: appURL)
-                            closeWindow()
-                        } else {
-                            cancelDismiss()
-                            isSharing = true
-                            let alert = createAlert(title: "Gifski not found",
-                                                    message: "Please install \"Gifski\" first to make GIF!",
-                                                    button1: "Open App Store", button2: "Cancel").runModal()
-                            isSharing = false
-                            if alert == .alertFirstButtonReturn {
-                                openURL("https://apps.apple.com/app/id1351639930")
-                                closeWindow()
-                            } else {
-                                scheduleDismiss()
-                            }
-                        }
-                    }
-                    Divider()
-                }
+            Button("Move to Trash") {
+                confirmAndTrashActiveFile()
             }
             Button("Close") { closeWindow() }
         }
     }
-    
-    func openURL(_ urlString: String) {
-        if let url = URL(string: urlString) {
-            NSWorkspace.shared.open(url)
+
+    private var thumbnailArea: some View {
+        ZStack {
+            Image(nsImage: frame)
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .shadow(color: .black.opacity(0.22), radius: 3, y: 1.5)
+
+            if isThumbHovered && !isExporting && !isDragging {
+                ZStack {
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.black)
+                        .opacity(0.5)
+                    Image(systemName: "play.circle")
+                        .font(.system(size: 41))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 4)
+                }
+                .allowsHitTesting(false)
+            }
+
+            if !isExporting {
+                DraggableFileOverlay(
+                    filePath: activePath,
+                    dragImage: frame,
+                    onClick: { openActiveFile() },
+                    onHoverChange: { hovering in
+                        isThumbHovered = hovering
+                        if hovering {
+                            isHovered = true
+                            updateAutoDismiss()
+                        }
+                    },
+                    onDraggingChange: { dragging in
+                        isDragging = dragging
+                        updateAutoDismiss()
+                    }
+                )
+            }
+
+            // Top-right switch back to original after creating a GIF / Compact copy.
+            if isShowingDerivative && !isExporting {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button(action: {
+                            activePath = filePath
+                            refreshFileSize()
+                        }) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text("Original")
+                                    .font(.system(size: 10, weight: .medium))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.black.opacity(0.68))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+                .padding(5)
+            }
+
+            // Bottom-right format + file size pill.
+            if !isExporting && !badgeText.isEmpty {
+                VStack {
+                    Spacer()
+                    HStack {
+                        if isThumbHovered && !isDragging {
+                            Text("Drag to share")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(Color.black.opacity(0.62))
+                                .clipShape(Capsule())
+                        }
+                        Spacer()
+                        Text(verbatim: badgeText)
+                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2.5)
+                            .background(isShowingDerivative ? Color.accentColor.opacity(0.88) : Color.black.opacity(0.65))
+                            .clipShape(Capsule())
+                    }
+                }
+                .padding(5)
+                .allowsHitTesting(false)
+            }
+
+            // Inline export progress overlay.
+            if let kind = exportKind {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.black.opacity(0.72))
+                    VStack(spacing: 8) {
+                        Text(verbatim: kind.progressTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        ProgressView(value: exportProgress, total: 1.0)
+                            .progressViewStyle(.linear)
+                            .tint(.white)
+                            .frame(width: 170)
+                        HStack(spacing: 12) {
+                            Text(verbatim: "\(Int((exportProgress * 100).rounded()))%")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.85))
+                            Button("Cancel") {
+                                exportCancellation?.cancel()
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .onHover { isThumbHovered = $0 }
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 4) {
+            PreviewIconButton(
+                systemName: copiedFeedback ? "checkmark" : "doc.on.doc",
+                tint: copiedFeedback ? .green : .primary,
+                disabled: isExporting,
+                helpText: (copiedFeedback ? "Copied" : "Copy").local,
+                action: { copyActiveFile() }
+            )
+
+            if isOriginalVideo {
+                if !trimAfterRecord {
+                    PreviewIconButton(
+                        systemName: "scissors",
+                        disabled: isExporting,
+                        helpText: "Trim".local,
+                        action: { openTrimmer() }
+                    )
+                }
+
+                Button(action: { startGIFExport() }) {
+                    Text(verbatim: "GIF")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isExporting)
+                .opacity(isExporting ? 0.4 : 1.0)
+                .help("Make GIF")
+
+                PreviewIconButton(
+                    systemName: "arrow.down.right.and.arrow.up.left",
+                    disabled: isExporting,
+                    helpText: "Compress for Sharing".local,
+                    action: { startCompactExport() }
+                )
+            } else {
+                PreviewIconButton(
+                    systemName: "square.and.arrow.up",
+                    disabled: isExporting,
+                    helpText: "Share…".local,
+                    action: {
+                        guard fd.fileExists(atPath: activePath) else { closeWindow(); return }
+                        showSharingServicePicker(for: activePath.url)
+                    }
+                )
+            }
+
+            PreviewIconButton(
+                systemName: "folder",
+                disabled: isExporting,
+                helpText: "Show in Finder".local,
+                action: {
+                    revealActiveFile()
+                    closeWindow()
+                }
+            )
+
+            Spacer()
+
+            PreviewIconButton(
+                systemName: "trash",
+                tint: .secondary,
+                disabled: isExporting,
+                helpText: "Move to Trash".local,
+                action: { confirmAndTrashActiveFile() }
+            )
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 36)
+    }
+
+    // MARK: - Actions
+
+    private func refreshFileSize() {
+        activeSize = MediaExporter.formattedFileSize(atPath: activePath) ?? ""
+    }
+
+    private func openActiveFile() {
+        if fd.fileExists(atPath: activePath) {
+            NSWorkspace.shared.open(activePath.url)
+            closeWindow()
         }
     }
-    
-    /// 本预览是否仍是共享窗口当前显示的那一个
+
+    private func revealActiveFile() {
+        if fd.fileExists(atPath: activePath) {
+            NSWorkspace.shared.activateFileViewerSelecting([activePath.url])
+        }
+    }
+
+    private func copyActiveFile() {
+        guard fd.fileExists(atPath: activePath) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([activePath.url as NSURL])
+        copiedFeedback = true
+        copiedWorkItem?.cancel()
+        let item = DispatchWorkItem {
+            copiedFeedback = false
+        }
+        copiedWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: item)
+    }
+
+    private func openTrimmer() {
+        guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
+        AppDelegate.shared.createNewWindow(view: VideoTrimmerView(videoURL: filePath.url), title: filePath.lastPathComponent, only: false)
+        closeWindow()
+    }
+
+    private func startGIFExport() {
+        guard !isExporting, fd.fileExists(atPath: filePath) else { return }
+        let duration = MediaExporter.videoDuration(at: filePath.url)
+        if duration > 60 {
+            cancelDismiss()
+            isSharing = true
+            let alert = createAlert(
+                level: .informational,
+                title: "Long Video for GIF",
+                message: "GIFs work best for short clips under 60 seconds. You can trim the video first, or export the full clip as a GIF.",
+                button1: "Trim First",
+                button2: "Export GIF"
+            )
+            alert.addButton(withTitle: "Cancel".local)
+            let response = alert.runModal()
+            isSharing = false
+            switch response {
+            case .alertFirstButtonReturn:
+                openTrimmer()
+                return
+            case .alertSecondButtonReturn:
+                break
+            default:
+                updateAutoDismiss()
+                return
+            }
+        }
+        runExport(kind: .gif)
+    }
+
+    private func startCompactExport() {
+        guard !isExporting, fd.fileExists(atPath: filePath) else { return }
+        runExport(kind: .compact)
+    }
+
+    private func runExport(kind: ExportKind) {
+        let token = ExportCancellation()
+        exportKind = kind
+        exportProgress = 0
+        exportCancellation = token
+        cancelDismiss()
+
+        let sourceURL = filePath.url
+        let onProgress: (Double) -> Void = { p in
+            guard isCurrent else { return }
+            exportProgress = p
+        }
+        let onComplete: (Result<URL, Error>) -> Void = { result in
+            if isCurrent {
+                exportKind = nil
+                exportCancellation = nil
+            }
+            switch result {
+            case .success(let outputURL):
+                if copyToClipboard {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.writeObjects([outputURL as NSURL])
+                }
+                if isCurrent && nsWindow?.isVisible == true {
+                    activePath = outputURL.path
+                    refreshFileSize()
+                    updateAutoDismiss()
+                } else {
+                    SCContext.showNotification(
+                        title: kind.doneNotificationTitle,
+                        body: String(format: "File saved to: %@".local, outputURL.path),
+                        id: "quickrecorder.export.\(UUID().uuidString)"
+                    )
+                }
+            case .failure(let error):
+                if case MediaExportError.cancelled = error {
+                    if isCurrent { updateAutoDismiss() }
+                    return
+                }
+                SCContext.showNotification(
+                    title: "Failed to save file".local,
+                    body: error.localizedDescription,
+                    id: "quickrecorder.error.\(UUID().uuidString)"
+                )
+                if isCurrent { updateAutoDismiss() }
+            }
+        }
+
+        switch kind {
+        case .gif:
+            MediaExporter.exportGIF(from: sourceURL, cancellation: token, progress: onProgress, completion: onComplete)
+        case .compact:
+            MediaExporter.exportCompactMP4(from: sourceURL, cancellation: token, progress: onProgress, completion: onComplete)
+        }
+    }
+
+    private func confirmAndTrashActiveFile() {
+        let targetPath = activePath
+        guard fd.fileExists(atPath: targetPath) else { closeWindow(); return }
+        cancelDismiss()
+        isSharing = true
+        // Default button is Cancel so pressing Return by accident never deletes a recording.
+        let alert = createAlert(level: .warning, title: "Move this recording to the Trash?",
+                                message: targetPath.lastPathComponent,
+                                button1: "Cancel", button2: "Move to Trash")
+        let response = alert.runModal()
+        isSharing = false
+        guard response == .alertSecondButtonReturn else {
+            updateAutoDismiss()
+            return
+        }
+        do {
+            try fd.trashItem(at: targetPath.url, resultingItemURL: nil)
+        } catch {
+            print("Failed to move file to Trash: \(error.localizedDescription)")
+        }
+        // If user trashed an exported GIF/Compact copy, return cleanly to the untouched original.
+        if targetPath != filePath && fd.fileExists(atPath: filePath) {
+            activePath = filePath
+            refreshFileSize()
+            updateAutoDismiss()
+        } else {
+            closeWindow()
+        }
+    }
+
+    // MARK: - Window Lifecycle
+
     private var isCurrent: Bool { generation == PreviewView.activeGeneration }
+
+    private var shouldPauseDismiss: Bool {
+        isHovered || isDragging || isSharing || isExporting
+    }
 
     private func cancelDismiss() {
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
     }
 
+    private func updateAutoDismiss() {
+        if shouldPauseDismiss {
+            cancelDismiss()
+        } else {
+            scheduleDismiss()
+        }
+    }
+
     private func scheduleDismiss() {
         cancelDismiss()
         let item = DispatchWorkItem {
-            if isCurrent && !isHovered && !isSharing { closeWindow() }
+            if isCurrent && !shouldPauseDismiss { closeWindow() }
         }
         dismissWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: item)
     }
-    
+
     private func closeWindow() {
         cancelDismiss()
-        // 已被更新的预览替换：不要关闭共享窗口
         guard isCurrent else { return }
         withAnimation(.easeIn(duration: 0.2)) { opacity = 0.0 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -209,11 +588,7 @@ struct PreviewView: View {
             }
         }
     }
-    
-    private func makeGif(appURL: URL) {
-        NSWorkspace.shared.open([filePath.url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
-    }
-    
+
     private func showSharingServicePicker(for url: URL) {
         if let window = nsWindow, let contentView = window.contentView {
             cancelDismiss()
@@ -223,7 +598,7 @@ struct PreviewView: View {
                 if service != nil {
                     DispatchQueue.main.async { closeWindow() }
                 } else {
-                    DispatchQueue.main.async { scheduleDismiss() }
+                    DispatchQueue.main.async { updateAutoDismiss() }
                 }
             }
             let sharingPicker = NSSharingServicePicker(items: [url])
@@ -233,10 +608,166 @@ struct PreviewView: View {
     }
 }
 
-// 自定义 NSSharingServicePickerDelegate
+private struct PreviewIconButton: View {
+    let systemName: String
+    var tint: Color = .primary
+    var disabled: Bool = false
+    let helpText: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 24)
+                .background(hovered && !disabled ? Color.primary.opacity(0.1) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1.0)
+        .onHover { hovered = $0 }
+        .help(Text(verbatim: helpText))
+    }
+}
+
+// MARK: - Native AppKit File Drag Source
+
+private struct DraggableFileOverlay: NSViewRepresentable {
+    let filePath: String
+    let dragImage: NSImage
+    let onClick: () -> Void
+    let onHoverChange: (Bool) -> Void
+    let onDraggingChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> DraggableFileNSView {
+        let view = DraggableFileNSView()
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ nsView: DraggableFileNSView, context: Context) {
+        nsView.filePath = filePath
+        nsView.dragThumbnail = dragImage
+        nsView.onClick = onClick
+        nsView.onHoverChange = onHoverChange
+        nsView.onDraggingChange = onDraggingChange
+    }
+}
+
+private final class DraggableFileNSView: NSView, NSDraggingSource {
+    var filePath: String = ""
+    var dragThumbnail: NSImage?
+    var onClick: (() -> Void)?
+    var onHoverChange: ((Bool) -> Void)?
+    var onDraggingChange: ((Bool) -> Void)?
+
+    private var mouseDownPoint: NSPoint?
+    private var didBeginDrag = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChange?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChange?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        didBeginDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !didBeginDrag, let start = mouseDownPoint else { return }
+        let current = convert(event.locationInWindow, from: nil)
+        guard hypot(current.x - start.x, current.y - start.y) >= 4 else { return }
+        guard FileManager.default.fileExists(atPath: filePath) else { return }
+
+        didBeginDrag = true
+        let fileURL = URL(fileURLWithPath: filePath) as NSURL
+        let item = NSDraggingItem(pasteboardWriter: fileURL)
+
+        let badge = makeDragBadgeImage()
+        let badgeSize = badge.size
+        let frame = NSRect(
+            x: current.x - badgeSize.width / 2,
+            y: current.y - badgeSize.height / 2,
+            width: badgeSize.width,
+            height: badgeSize.height
+        )
+        item.setDraggingFrame(frame, contents: badge)
+        onDraggingChange?(true)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let shouldClick = !didBeginDrag && mouseDownPoint != nil
+        mouseDownPoint = nil
+        didBeginDrag = false
+        if shouldClick {
+            onClick?()
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        super.rightMouseDown(with: event)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        return .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        didBeginDrag = false
+        mouseDownPoint = nil
+        onDraggingChange?(false)
+    }
+
+    private func makeDragBadgeImage() -> NSImage {
+        guard let src = dragThumbnail, src.size.width > 0, src.size.height > 0 else {
+            return NSWorkspace.shared.icon(forFile: filePath)
+        }
+        let maxW: CGFloat = 176
+        let maxH: CGFloat = 112
+        let ratio = min(maxW / src.size.width, maxH / src.size.height, 1.0)
+        let size = NSSize(width: max(48, (src.size.width * ratio).rounded()),
+                          height: max(36, (src.size.height * ratio).rounded()))
+        let img = NSImage(size: size)
+        img.lockFocus()
+        let rect = NSRect(origin: .zero, size: size)
+        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).addClip()
+        src.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.92)
+        img.unlockFocus()
+        return img
+    }
+}
+
 class SharingServicePickerDelegate: NSObject, NSSharingServicePickerDelegate {
     var onDidChooseService: ((NSSharingService?) -> Void)?
-    
+
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
         onDidChooseService?(service)
     }

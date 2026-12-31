@@ -141,14 +141,20 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                         SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
                     } else {
                         print("Trimmed video exported successfully.")
-                        let content = UNMutableNotificationContent()
-                        content.title = "Clip Saved".local
-                        content.body = String(format: "File saved to: %@".local, filePath)
-                        content.sound = UNNotificationSound.default
-                        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-                        let request = UNNotificationRequest(identifier: "quickrecorder.completed.\(UUID().uuidString)", content: content, trigger: trigger)
-                        UNUserNotificationCenter.current().add(request) { error in
-                            if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
+                        if ud.bool(forKey: "showPreview") {
+                            DispatchQueue.main.async {
+                                SCContext.showPreview(path: filePath)
+                            }
+                        } else {
+                            let content = UNMutableNotificationContent()
+                            content.title = "Clip Saved".local
+                            content.body = String(format: "File saved to: %@".local, filePath)
+                            content.sound = UNNotificationSound.default
+                            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+                            let request = UNNotificationRequest(identifier: "quickrecorder.completed.\(UUID().uuidString)", content: content, trigger: trigger)
+                            UNUserNotificationCenter.current().add(request) { error in
+                                if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
+                            }
                         }
                     }
                 }
