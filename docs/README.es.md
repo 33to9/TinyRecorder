@@ -3,7 +3,7 @@
 </p>
 <h3 align="center">Grabador de pantalla y audio del sistema gratuito, ligero y de código abierto para macOS (12.3–27)</h3>
 <p align="center">
-<a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a>
+<a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a> <a href="https://buymeacoffee.com/tinyrecorder"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 <p align="center">
 <a href="https://www.tinyrecorder.app/es/"><b>Sitio web: www.tinyrecorder.app</b></a> · <a href="https://www.tinyrecorder.app/es/#video"><b>▶ Vídeo de inicio rápido (en inglés)</b></a>
@@ -248,6 +248,10 @@ open TinyRecorder.xcodeproj
 ```
 
 La integración continua compila con GitHub Actions (`.github/workflows/build.yml`): sube una etiqueta `v*` para publicar una versión.
+
+## Apoyar a TinyRecorder
+
+TinyRecorder es 100 % gratuito y de código abierto: sin cuentas, sin marcas de agua y sin anuncios. Si te resulta útil, puedes [invitarme a un café](https://buymeacoffee.com/tinyrecorder) para ayudar a cubrir la tarifa anual de notarización de Apple ($99/año) y el mantenimiento para nuevas versiones de macOS.
 
 ## Licencia y créditos
 
