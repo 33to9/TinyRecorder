@@ -438,9 +438,11 @@
 "Shortcut name" = "ショートカット名を入力";
 "Switched to Default Microphone" = "デフォルトのマイクに切り替えました";
 "The macOS Shortcuts command-line tool is unavailable." = "macOS のショートカット用コマンドラインツールを利用できません。";
-"The selected file is not executable. Run \"chmod +x\" on the script first, then select it again." = "選択したファイルは実行できません。先にスクリプトへ \"chmod +x\" を実行してから選び直してください。";
+"The selected file is not executable. Run \"chmod +x\" on the script first, then select it again." = "選択したファイルは実行できません。先にスクリプトへ「chmod +x」を実行してから選び直してください。";
 "The selected microphone disconnected. Recording continues with the default microphone." = "選択していたマイクが切断されました。デフォルトのマイクで録音を続行します。";
 "The selected script is missing or not executable." = "選択したスクリプトが見つからないか、実行権限がありません。";
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "このウインドウはサイズ変更できません（固定サイズまたはフルスクリーンのウインドウなど）。";
 "Unable to Resize Window" = "ウインドウのサイズを変更できませんでした";
 "macOS Shortcut" = "macOS ショートカット";
+"Loading…" = "読み込み中…";
+"Window Size" = "サイズ";

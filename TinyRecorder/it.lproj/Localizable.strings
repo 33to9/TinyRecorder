@@ -438,7 +438,7 @@
 "Enable \"Allow URL Scheme Automation\" in Preferences → General to use tinyrecorder:// links." = "Attiva \"Consenti automazione tramite schema URL\" in Preferenze → Generali per usare i link tinyrecorder://.";
 "Accessibility Permission Required" = "Permesso Accessibilità richiesto";
 "After Recording" = "Dopo la registrazione";
-"Boosts microphone volume during recording (up to 200%) with soft limiting to prevent clipping. Useful for quiet built-in microphones." = "Aumenta il volume del microfono durante la registrazione (fino al 200%) con limitazione morbida per evitare distorsioni. Utile per i microfoni integrati dal volume basso.";
+"Boosts microphone volume during recording (up to 200%) with soft limiting to prevent clipping. Useful for quiet built-in microphones." = "Aumenta il volume del microfono durante la registrazione (fino al 200%) con limitazione graduale per evitare distorsioni. Utile per i microfoni integrati dal volume basso.";
 "Custom Script" = "Script personalizzato";
 "Exit code %d" = "Codice di uscita %d";
 "Live microphone input level" = "Livello di ingresso del microfono in tempo reale";
@@ -462,3 +462,5 @@
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "Impossibile ridimensionare questa finestra (ad esempio è a dimensione fissa o a tutto schermo).";
 "Unable to Resize Window" = "Impossibile ridimensionare la finestra";
 "macOS Shortcut" = "Comando rapido di macOS";
+"Loading…" = "Caricamento…";
+"Window Size" = "Dimensione";

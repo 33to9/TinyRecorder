@@ -74,7 +74,7 @@ struct SItem<Content: View>: View {
     
     var body: some View {
         HStack(spacing: spacing) {
-            if let label = label { Text(label) }
+            if let label = label { Text(label).layoutPriority(1) }
             Spacer()
             content()
         }.frame(minHeight: 22)

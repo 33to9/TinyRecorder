@@ -328,6 +328,8 @@ var areaSelectionGeneration = 0
 var areaSelectorLocalScreenMonitor: Any?
 /// The open picker window's willClose observer, which reports leaving the picker (main thread).
 private var pickerWindowCloseObserver: NSObjectProtocol?
+/// Stops pre-record mic preview when a picker window is minimized into the Dock.
+private var pickerWindowMiniaturizeObserver: NSObjectProtocol?
 
 struct CountdownView: View {
     @State var countdownValue: Int = 00
@@ -377,6 +379,11 @@ struct CountdownView: View {
                     timer.invalidate()
                     // Does nothing if the Cancel button or a script already reported it
                     let replaced = generation != countdownGeneration || SCContext.streamType != nil
+                    if !replaced {
+                        SCContext.nextOutputBase = nil
+                        SCContext.nextQuiet = false
+                        SCContext.nextCopyToClipboard = false
+                    }
                     Analytics.recordingCancelled(step: "countdown", reason: replaced ? "superseded" : "closed", id: attemptID)
                     PopoverState.shared.isCountingDown = countdownPanel.isVisible
                     refreshRecordingMainMenu()
@@ -407,9 +414,11 @@ extension AppDelegate {
     /// Shows the area selector on the display under the pointer and keeps it following the
     /// pointer when it moves to another display until the user adjusts the area. Must be called
     /// on the main thread with up-to-date `SCContext.availableContent`.
-    func startAreaSelection(size: NSSize = NSSize(width: 600, height: 450)) {
+    func startAreaSelection(size: NSSize = NSSize(width: 600, height: 450), copyToClipboard: Bool = false, quiet: Bool = false) {
         stopAreaSelectorScreenMonitor()
         areaSelectionGeneration += 1
+        areaSelectionCopyToClipboard = copyToClipboard
+        areaSelectionQuiet = quiet
         showAreaSelector(size: size)
         areaSelectorDisplay = SCContext.getSCDisplayWithMouse()
         if areaSelectorDisplay != nil { Analytics.pickerOpened("area") }
@@ -462,10 +471,8 @@ extension AppDelegate {
     func closeAreaSelection() {
         // Left without starting (after Start the session has already ended)
         Analytics.pickerClosed("area")
-        if SCContext.streamType == nil && !countdownPanel.isVisible {
-            SCContext.nextQuiet = false
-            SCContext.nextCopyToClipboard = false
-        }
+        areaSelectionCopyToClipboard = false
+        areaSelectionQuiet = false
         for w in NSApp.windows.filter({ $0.title == "Area Selector".local || $0.title == "Start Recording".local }) {
             if w.isVisible { w.close() }
             w.contentView = nil
@@ -494,7 +501,12 @@ extension AppDelegate {
                 wX = saved.x
                 wY = saved.y
             }
-            let contentView = NSHostingView(rootView: AreaSelector(screen: scDisplay, generation: areaSelectionGeneration))
+            let contentView = NSHostingView(rootView: AreaSelector(
+                screen: scDisplay,
+                generation: areaSelectionGeneration,
+                copyToClipboard: areaSelectionCopyToClipboard,
+                quiet: areaSelectionQuiet
+            ))
             contentView.frame = NSRect(x: wX, y: wY, width: 790, height: 90)
             contentView.focusRingType = .none
             let areaPanel = NSPanel(contentRect: contentView.frame, styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -587,8 +599,16 @@ extension AppDelegate {
             // One picker window at a time: the previous one's observer isn't needed any more
             // (opening this picker already ended its session)
             if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
+            if let oldMin = pickerWindowMiniaturizeObserver { NotificationCenter.default.removeObserver(oldMin) }
+            pickerWindowMiniaturizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willMiniaturizeNotification, object: window, queue: .main) { _ in
+                MicPreviewMonitor.shared.stopAll()
+            }
             pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
+                if let minObs = pickerWindowMiniaturizeObserver {
+                    NotificationCenter.default.removeObserver(minObs)
+                    pickerWindowMiniaturizeObserver = nil
+                }
                 // Release the NSHostingView on close so SwiftUI reliably fires .onDisappear
                 // and tears down thumbnail capture streams even with isReleasedWhenClosed = false.
                 DispatchQueue.main.async { window.contentView = nil }

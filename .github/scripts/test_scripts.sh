@@ -404,7 +404,9 @@ else
   fail "cli doctor --json failed: $doc_json"
 fi
 
-if run_cli skill | grep -q "tinyrecorder frames" && run_cli skill show | grep -q -- "--quiet"; then
+skill_out=$(run_cli skill)
+skill_show_out=$(run_cli skill show)
+if printf '%s\n' "$skill_out" | grep -q "tinyrecorder frames" && printf '%s\n' "$skill_show_out" | grep -q -- "--quiet"; then
   pass "cli skill and skill show print AI agent guide"
 else
   fail "cli skill output missing expected guidance"
@@ -424,22 +426,55 @@ else
 fi
 
 rc=0; run_cli skill bogus >/dev/null 2>&1 || rc=$?
-if [ "$rc" -eq 2 ]; then pass "cli skill bogus exits 2"; else fail "cli skill bogus exited $rc"; fi
+rc2=0; run_cli skill show extra >/dev/null 2>&1 || rc2=$?
+if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ]; then
+  pass "cli skill invalid args exit 2"
+else
+  fail "cli skill invalid args exited $rc / $rc2"
+fi
 
-if run_cli completion zsh | grep -q '^#compdef tinyrecorder$'; then
-  pass "cli completion zsh emits compdef script"
+zsh_out=$(run_cli completion zsh)
+if printf '%s\n' "$zsh_out" | grep -q '^#compdef tinyrecorder$' \
+  && ! printf '%s\n' "$zsh_out" | grep -q "screenshot_targets=.*'app'"; then
+  if command -v zsh >/dev/null 2>&1; then
+    if printf '%s\n' "$zsh_out" | zsh -n; then
+      pass "cli completion zsh emits valid zsh compdef script"
+    else
+      fail "cli completion zsh failed zsh -n"
+    fi
+  else
+    pass "cli completion zsh emits compdef script"
+  fi
 else
   fail "cli completion zsh invalid"
 fi
 
-if run_cli completion bash | bash -n; then
-  pass "cli completion bash emits valid bash syntax"
+bash_out=$(run_cli completion bash)
+if printf '%s\n' "$bash_out" | bash -n && bash -c '
+  shopt -s compat32 2>/dev/null || true
+  eval "$1"
+  COMP_WORDS=(tinyrecorder screenshot ""); COMP_CWORD=2; _tinyrecorder_completions
+  for w in "${COMPREPLY[@]}"; do [ "$w" != "app" ] || exit 11; done
+  COMP_WORDS=(tinyrecorder screenshot "--"); COMP_CWORD=2; _tinyrecorder_completions
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx -- "--output" || exit 12
+  COMP_WORDS=(tinyrecorder record audio --mic ""); COMP_CWORD=4; _tinyrecorder_completions
+  for w in "${COMPREPLY[@]}"; do [ "$w" != "on" ] && [ "$w" != "off" ] || exit 13; done
+  COMP_WORDS=(tinyrecorder config --mic ""); COMP_CWORD=3; _tinyrecorder_completions
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx "on" || exit 14
+' _ "$bash_out"; then
+  pass "cli completion bash emits valid bash syntax and accurate replies"
 else
-  fail "cli completion bash syntax error"
+  fail "cli completion bash syntax or reply assertion failed"
 fi
 
 rc=0; run_cli completion fish >/dev/null 2>&1 || rc=$?
-if [ "$rc" -eq 2 ]; then pass "cli completion unknown shell exits 2"; else fail "cli completion fish exited $rc"; fi
+rc2=0; run_cli completion >/dev/null 2>&1 || rc2=$?
+rc3=0; run_cli completion zsh bash >/dev/null 2>&1 || rc3=$?
+if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ]; then
+  pass "cli completion invalid args exit 2"
+else
+  fail "cli completion invalid args exited $rc / $rc2 / $rc3"
+fi
 
 echo "== 5. Static localization & hardcoded string checks =="
 if perl "$REPO_ROOT/.github/scripts/check_hardcoded_strings.pl" "$REPO_ROOT/TinyRecorder" >/dev/null; then

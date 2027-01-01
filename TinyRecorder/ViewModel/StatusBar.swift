@@ -414,16 +414,43 @@ func updateStatusBar() {
     }
 }
 
-/// Isolated 12 Hz microphone mute toggle and mini level meter so voice redraws never
-/// trigger re-layout of the enclosing StatusBarItem.
+/// Isolated 12 Hz microphone mute toggle and mini level meter backed by TimelineView so
+/// parent timer redraws never thrash RunLoop timers and muted/paused states use zero wakeups.
 private struct LiveMicControlView: View {
     let isMuted: Bool
     let isPaused: Bool
     let showBars: Bool
-    @State private var level: Float = 0
-    private let meterTimer = Timer.publish(every: 1.0 / 12.0, on: .main, in: .common).autoconnect()
 
     private var isActive: Bool { !isMuted && !isPaused }
+
+    var body: some View {
+        if isActive {
+            TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { _ in
+                LiveMicControlBody(
+                    isMuted: false,
+                    showBars: showBars,
+                    litBars: quantizedBars(AudioLevelMonitor.shared.readLiveLevel()),
+                    isHot: AudioLevelMonitor.shared.readLiveLevel() > 0.85
+                )
+            }
+        } else {
+            LiveMicControlBody(isMuted: isMuted, showBars: showBars, litBars: 0, isHot: false)
+        }
+    }
+
+    private func quantizedBars(_ level: Float) -> Int {
+        if level >= 0.66 { return 3 }
+        if level >= 0.36 { return 2 }
+        if level >= 0.06 { return 1 }
+        return 0
+    }
+}
+
+private struct LiveMicControlBody: View, Equatable {
+    let isMuted: Bool
+    let showBars: Bool
+    let litBars: Int
+    let isHot: Bool
 
     var body: some View {
         HStack(spacing: 3) {
@@ -432,7 +459,7 @@ private struct LiveMicControlView: View {
             }, label: {
                 Image(systemName: isMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
                     .font(.system(size: 16))
-                    .foregroundStyle(isMuted ? .red : (!showBars && level > 0.14 ? .green : .white))
+                    .foregroundStyle(isMuted ? .red : (!showBars && litBars > 0 ? .green : .white))
                     .frame(width: 16, alignment: .center)
             })
             .buttonStyle(.plain)
@@ -441,10 +468,9 @@ private struct LiveMicControlView: View {
             if showBars {
                 HStack(alignment: .bottom, spacing: 1.5) {
                     ForEach(0..<3, id: \.self) { idx in
-                        let threshold = Float(idx) * 0.30 + 0.06
-                        let lit = isActive && level >= threshold
+                        let lit = idx < litBars
                         let barHeight: CGFloat = CGFloat(4 + idx * 3)
-                        let activeColor: Color = (idx == 2 && level > 0.85) ? .yellow : .green
+                        let activeColor: Color = (idx == 2 && isHot) ? .yellow : .green
                         RoundedRectangle(cornerRadius: 1)
                             .fill(lit ? activeColor : Color.white.opacity(0.28))
                             .frame(width: 2.5, height: barHeight)
@@ -453,15 +479,6 @@ private struct LiveMicControlView: View {
                 .frame(width: 10, height: 12, alignment: .bottom)
                 .accessibilityHidden(true)
             }
-        }
-        .onReceive(meterTimer) { _ in
-            let next: Float = isActive ? AudioLevelMonitor.shared.readLiveLevel() : 0
-            if abs(next - level) > 0.02 || (next == 0 && level != 0) {
-                level = next
-            }
-        }
-        .onChange(of: isActive) { active in
-            if !active { level = 0 }
         }
     }
 }

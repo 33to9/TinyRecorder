@@ -684,12 +684,9 @@ SETTINGS
 
 # Path of the TinyRecorder.app that contains this script (resolving symlinks), or nothing.
 own_app() {
-  local src=$0 t
-  while [ -L "$src" ]; do
-    t=$(readlink "$src")
-    case $t in /*) src=$t ;; *) src=$(dirname "$src")/$t ;; esac
-  done
-  case $src in */Contents/Resources/tinyrecorder) printf '%s' "${src%/Contents/Resources/tinyrecorder}" ;; esac
+  local self
+  self=$(resolve_self_path)
+  case $self in */Contents/Resources/tinyrecorder) printf '%s' "${self%/Contents/Resources/tinyrecorder}" ;; esac
 }
 
 # Checks that TinyRecorder can be driven from here: the app, this command on the PATH,
@@ -812,13 +809,14 @@ end run" "${A[@]}") || exit 1
 
 resolve_self_path() {
   # This script lives in TinyRecorder.app/Contents/Resources (possibly behind a symlink).
-  local src=$0 t dir
-  while [ -L "$src" ]; do
+  local src=$0 t dir hops=0
+  while [ -L "$src" ] && [ "$hops" -lt 40 ]; do
     t=$(readlink "$src")
-    case $t in /*) src=$t ;; *) src=$(dirname "$src")/$t ;; esac
+    case $t in /*) src=$t ;; *) src=$(dirname -- "$src")/$t ;; esac
+    hops=$((hops + 1))
   done
-  dir=$(cd "$(dirname "$src")" 2>/dev/null && pwd) || dir=$(dirname "$src")
-  printf '%s/%s' "$dir" "$(basename "$src")"
+  dir=$(CDPATH= cd -P -- "$(dirname -- "$src")" 2>/dev/null && pwd -P) || dir=$(dirname -- "$src")
+  printf '%s/%s' "$dir" "$(basename -- "$src")"
 }
 
 cmd_skill() {
@@ -894,7 +892,7 @@ _tinyrecorder() {
   )
   list_targets=('displays' 'windows' 'apps')
   record_targets=('screen' 'window' 'app' 'area' 'audio')
-  screenshot_targets=('screen' 'window' 'app' 'area')
+  screenshot_targets=('screen' 'window' 'area')
   shells=('zsh' 'bash')
 
   if (( CURRENT == 2 )); then
@@ -902,16 +900,20 @@ _tinyrecorder() {
     return
   fi
 
-  case "${words[2]}" in
+  local subcmd="${words[2]}"
+  shift words
+  (( CURRENT-- ))
+
+  case "$subcmd" in
     list|ls)
-      if (( CURRENT == 3 )); then
+      if (( CURRENT == 2 )); then
         _values 'target' $list_targets
       else
         _arguments '--app[Filter windows by app name]:app:' '--json[Output JSON]'
       fi
       ;;
     record)
-      if (( CURRENT == 3 )); then
+      if (( CURRENT == 2 )); then
         _values 'target' $record_targets
       else
         _arguments \
@@ -936,7 +938,7 @@ _tinyrecorder() {
       _arguments '--no-wait[Return immediately]' '--json[Output JSON]'
       ;;
     screenshot|shot)
-      if (( CURRENT == 3 )); then
+      if (( CURRENT == 2 )) && [[ "${words[CURRENT]}" != -* ]]; then
         _values 'target' $screenshot_targets
       else
         _arguments \
@@ -978,10 +980,16 @@ _tinyrecorder() {
         '--json[Output JSON]'
       ;;
     skill)
-      (( CURRENT == 3 )) && _values 'subcommand' 'show' || _arguments '--json[Output JSON]'
+      if (( CURRENT == 2 )) && [[ "${words[CURRENT]}" != -* ]]; then
+        _values 'subcommand' 'show' '--json'
+      else
+        _arguments '--json[Output JSON]'
+      fi
       ;;
     completion)
-      (( CURRENT == 3 )) && _values 'shell' $shells
+      if (( CURRENT == 2 )); then
+        _values 'shell' $shells
+      fi
       ;;
     doctor|status|pause|resume|discard|version)
       _arguments '--json[Output JSON]'
@@ -990,7 +998,9 @@ _tinyrecorder() {
 }
 
 if [ -n "${ZSH_VERSION:-}" ]; then
-  if (( $+functions[compdef] )); then
+  if [[ "${funcstack[1]:-}" == _tinyrecorder ]]; then
+    _tinyrecorder "$@"
+  elif (( $+functions[compdef] )); then
     compdef _tinyrecorder tinyrecorder
   fi
 fi
@@ -1012,14 +1022,31 @@ _tinyrecorder_completions() {
     return 0
   fi
 
+  if [ "$cmd" = "config" ] || [ "$cmd" = "configure" ]; then
+    case "$prev" in
+      --format) COMPREPLY=( $(compgen -W "mp4 mov" -- "$cur") ); return 0 ;;
+      --codec) COMPREPLY=( $(compgen -W "h264 h265" -- "$cur") ); return 0 ;;
+      --preview|--hires|--cursor|--sound|--mic|--hdr) COMPREPLY=( $(compgen -W "on off" -- "$cur") ); return 0 ;;
+      --fps) COMPREPLY=( $(compgen -W "10 15 24 30 60 90 120 144 240" -- "$cur") ); return 0 ;;
+      --quality) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
+      --folder)
+        local IFS=$'\n'
+        COMPREPLY=( $(compgen -d -- "$cur") )
+        return 0
+        ;;
+    esac
+  fi
+
   case "$prev" in
-    --format) COMPREPLY=( $(compgen -W "mp4 mov" -- "$cur") ); return 0 ;;
-    --codec) COMPREPLY=( $(compgen -W "h264 h265" -- "$cur") ); return 0 ;;
-    --preview|--hires|--cursor|--sound|--mic|--hdr) COMPREPLY=( $(compgen -W "on off" -- "$cur") ); return 0 ;;
-    --fps) COMPREPLY=( $(compgen -W "10 15 24 30 60 90 120 144 240" -- "$cur") ); return 0 ;;
-    --quality) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
-    --folder) COMPREPLY=( $(compgen -d -- "$cur") ); return 0 ;;
-    --output|-o) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
+    --output|-o)
+      local IFS=$'\n'
+      if [ "$cmd" = "frames" ]; then
+        COMPREPLY=( $(compgen -d -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -f -- "$cur") )
+      fi
+      return 0
+      ;;
   esac
 
   case "$cmd" in
@@ -1034,23 +1061,26 @@ _tinyrecorder_completions() {
       if [ "$COMP_CWORD" -eq 2 ]; then
         COMPREPLY=( $(compgen -W "screen window app area audio" -- "$cur") )
       else
-        COMPREPLY=( $(compgen -W "--app --id --display --mic --no-mic --output --quiet --no-countdown --countdown --no-preview --duration --no-wait --json" -- "$cur") )
+        COMPREPLY=( $(compgen -W "--app --id --display --mic --no-mic --output -o --quiet -q --no-countdown --countdown --no-preview --duration --no-wait --json" -- "$cur") )
       fi
       ;;
     stop)
       COMPREPLY=( $(compgen -W "--no-wait --json" -- "$cur") )
       ;;
     screenshot|shot)
-      if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=( $(compgen -W "screen window app area" -- "$cur") )
+      if [ "$COMP_CWORD" -eq 2 ] && [ "${cur#-}" = "$cur" ]; then
+        COMPREPLY=( $(compgen -W "screen window area" -- "$cur") )
       else
-        COMPREPLY=( $(compgen -W "--app --id --display --output --json" -- "$cur") )
+        COMPREPLY=( $(compgen -W "--app --id --display --output -o --json" -- "$cur") )
       fi
       ;;
     frames)
       case "$cur" in
-        -*) COMPREPLY=( $(compgen -W "--every --count --sheet --width --output --json" -- "$cur") ) ;;
-        *) COMPREPLY=( $(compgen -f -- "$cur") ) ;;
+        -*) COMPREPLY=( $(compgen -W "--every --count --sheet --width --output -o --json" -- "$cur") ) ;;
+        *)
+          local IFS=$'\n'
+          COMPREPLY=( $(compgen -f -- "$cur") )
+          ;;
       esac
       ;;
     config|configure)
@@ -1060,7 +1090,9 @@ _tinyrecorder_completions() {
       COMPREPLY=( $(compgen -W "show --json" -- "$cur") )
       ;;
     completion)
-      COMPREPLY=( $(compgen -W "zsh bash" -- "$cur") )
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=( $(compgen -W "zsh bash" -- "$cur") )
+      fi
       ;;
     doctor|status|pause|resume|discard|version)
       COMPREPLY=( $(compgen -W "--json" -- "$cur") )

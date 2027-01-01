@@ -87,7 +87,7 @@ Use **Check for Updates…** inside the app: no download, no Gatekeeper warning,
 | Screen Recording | Recording screen / window / app / system audio |
 | Microphone | Recording your voice |
 | Camera | Camera overlay / Presenter Overlay / recording an iPhone or iPad |
-| Accessibility (optional) | Only needed if you use the window resize presets (720p / 1080p) in Window Selector |
+| Accessibility (optional) | Only needed if you use the window resize presets (e.g. 720p / 1080p) in Window Selector |
 
 ### First-launch setup
 
@@ -110,7 +110,7 @@ If TinyRecorder's toggle is already on, won't stay on, or every button still ope
 
 ## Privacy
 
-Your recordings never leave your Mac. To help improve the app, TinyRecorder sends anonymous usage statistics through [TelemetryDeck](https://telemetrydeck.com/privacy/): the app and macOS version, language and Mac model, and for each recording its type (screen, window, area, audio and so on), format, encoder, frame rate, whether the microphone was on, its length, whether it was saved and, if it failed, an error code. Each recording gets its own random ID so these can be linked; it isn't tied to you or the file. Opening a recording picker, selecting a target or closing it without starting is also recorded with its own random selection ID, and if the app quits or crashes while recording or saving, the next launch reports that the attempt did not finish (using only that random ID, type, source and last phase). It also reports which steps of the first-launch setup you reached or skipped, and whether screen recording and microphone access were requested and granted. For each recording it also notes where you started it (toolbar, menu bar, shortcut, script or command-line tool) and whether it was your first. It never sends your recordings, file names, folders, window or app titles, or error messages. There is no account or user ID: the app creates a random identifier that is hashed before it is sent, and TelemetryDeck doesn't store IP addresses. To turn this off, open Preferences › General › Privacy and switch off “Share Anonymous Usage Data”.
+Your recordings never leave your Mac. To help improve the app, TinyRecorder sends anonymous usage statistics through [TelemetryDeck](https://telemetrydeck.com/privacy/): the app and macOS version, language and Mac model, and for each recording its type (screen, window, area, audio and so on), format, encoder, frame rate, whether the microphone was on, its length, whether it was saved and, if it failed, an error code. Each recording gets its own random ID so these can be linked; it isn't tied to you or the file. Opening a recording picker, selecting a target or closing it without starting is also recorded with its own random selection ID, and if the app quits or crashes while recording or saving, the next launch reports that the attempt did not finish (using only that random ID, type, source and last phase). It also reports which steps of the first-launch setup you reached or skipped, and whether screen recording and microphone access were requested and granted. For each recording it also notes where you started it (toolbar, menu bar, shortcut, script, URL link or command-line tool) and whether it was your first. It never sends your recordings, file names, folders, window or app titles, or error messages. There is no account or user ID: the app creates a random identifier that is hashed before it is sent, and TelemetryDeck doesn't store IP addresses. To turn this off, open Preferences › General › Privacy and switch off “Share Anonymous Usage Data”.
 
 Usage statistics are on by default. Full details: [privacy page](https://www.tinyrecorder.app/privacy).
 
@@ -151,7 +151,7 @@ Run `tinyrecorder help` for all commands and options. `list`, `screenshot`, `rec
 
 ### Use with AI agents
 
-Coding agents such as Claude Code, Codex or Cursor run terminal commands, so they can record your screen with `tinyrecorder`: for example a bug they reproduce, or a demo of a feature they just built. To tell an agent about it, add this to your project's `CLAUDE.md` or `AGENTS.md`:
+Coding agents such as Claude Code, Codex or Cursor run terminal commands, so they can record your screen with `tinyrecorder`: for example a bug they reproduce, or a demo of a feature they just built. Run `tinyrecorder skill` to print the latest guide, or add this to your project's `CLAUDE.md` or `AGENTS.md`:
 
 ```markdown
 ## Screen recording
@@ -174,12 +174,12 @@ For Raycast, Alfred, Shortcuts, and Stream Deck, TinyRecorder also supports `tin
 
 - `tinyrecorder://toggle` — start recording the last used (or active) screen, or stop the current recording
 - `tinyrecorder://toggle-copy` — toggle recording and copy the finished file to the clipboard
-- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — start recording or open a picker (supports `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — start recording or open a picker (`?display=N` for `screen`/`toggle`, `?copy=1` and `?quiet=1` for `screen`/`area`/`audio`/`toggle`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — control an active recording or open the save folder
 
 ## Post-Recording Actions
 
-In **Preferences → Recorder → After Recording**, you can optionally run a **macOS Shortcut** or an executable **Custom Script** in the background every time a recording finishes saving. TinyRecorder passes the saved file path as Shortcut input or as `$1` and `TINYRECORDER_FILE` (with `TINYRECORDER_TYPE`) to your script.
+In **Preferences → Recorder → After Recording** (version 1.8.57 and later), you can optionally run a **macOS Shortcut** or an executable **Custom Script** in the background every time a recording finishes saving (skipped for `--quiet` / `?quiet=1` recordings). TinyRecorder passes the saved file path as Shortcut input or as `$1` and `TINYRECORDER_FILE` (with `TINYRECORDER_TYPE`) to your script.
 
 ## Automation (AppleScript)
 

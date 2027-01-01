@@ -327,7 +327,11 @@ class WindowHighlighter {
         // A leftover toolbar goes, but not the highlight of the window just clicked
         startBarObservers.forEach { NotificationCenter.default.removeObserver($0) }
         startBarObservers.removeAll()
-        if let old = startBar { startBar = nil; old.close() }
+        if let old = startBar {
+            startBar = nil
+            old.close()
+            DispatchQueue.main.async { old.contentView = nil }
+        }
         let size = WindowStartBar.size
         let panel = EscPanel(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -378,9 +382,11 @@ class WindowHighlighter {
         // Does nothing after Start: that already ended the session
         Analytics.pickerClosed(pickerKind)
         if bar !== closing, bar.isVisible { bar.close() }
+        DispatchQueue.main.async { bar.contentView = nil }
         if let m = mask {
             mask = nil
             if m !== closing, m.isVisible { m.close() }
+            DispatchQueue.main.async { m.contentView = nil }
         }
     }
 

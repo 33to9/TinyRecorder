@@ -426,10 +426,10 @@
 "Live microphone input level" = "Aktueller Mikrofon-Eingangspegel";
 "Microphone Gain" = "Mikrofonverstärkung";
 "No Shortcuts Found" = "Keine Kurzbefehle gefunden";
-"None" = "Ohne";
+"None" = "Keins";
 "Optionally run a macOS Shortcut or executable script in the background whenever a recording is saved. The saved file path is passed as input ($1 and TINYRECORDER_FILE)." = "Führt nach jedem Speichern einer Aufnahme optional einen macOS-Kurzbefehl oder ein ausführbares Skript im Hintergrund aus. Der Dateipfad wird als Eingabe übergeben ($1 und TINYRECORDER_FILE).";
 "Post-Recording Action Failed" = "Aktion nach der Aufnahme fehlgeschlagen";
-"Resize Selected Window" = "Ausgewähltes Fenster skalieren";
+"Resize Selected Window" = "Fenstergröße ändern";
 "Resizing another app's window requires macOS Accessibility permission. TinyRecorder only uses this when you pick a window size preset." = "Zum Ändern der Fenstergröße einer anderen App ist die macOS-Berechtigung für Bedienungshilfen erforderlich. TinyRecorder nutzt sie nur, wenn Sie eine Fenstergrößen-Vorgabe wählen.";
 "Run After Saving" = "Nach dem Speichern ausführen";
 "Script" = "Skript";
@@ -444,3 +444,5 @@
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "Die Größe dieses Fensters lässt sich nicht ändern (z. B. feste Größe oder Vollbild).";
 "Unable to Resize Window" = "Fenstergröße konnte nicht geändert werden";
 "macOS Shortcut" = "macOS-Kurzbefehl";
+"Loading…" = "Laden …";
+"Window Size" = "Größe";

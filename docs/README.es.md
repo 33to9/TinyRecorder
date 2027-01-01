@@ -87,7 +87,7 @@ Usa **Buscar actualizaciones…** en la app: no tienes que descargar nada, no ap
 | Grabación de pantalla | Grabar la pantalla / una ventana / una app / el audio del sistema |
 | Micrófono | Grabar tu voz |
 | Cámara | Superposición de cámara / Superposición del presentador / grabación de un iPhone o iPad |
-| Accesibilidad (opcional) | Solo necesario si usas los tamaños predefinidos de ventana (720p / 1080p) en el selector de ventanas |
+| Accesibilidad (opcional) | Solo necesario si usas los tamaños predefinidos de ventana (p. ej. 720p / 1080p) en el selector de ventanas |
 
 ### Configuración en el primer inicio
 
@@ -110,7 +110,7 @@ Si el interruptor de TinyRecorder ya está activado, no se mantiene activado o t
 
 ## Privacidad
 
-Tus grabaciones nunca salen de tu Mac. Para mejorar la app, TinyRecorder envía estadísticas de uso anónimas a través de [TelemetryDeck](https://telemetrydeck.com/privacy/): la versión de la app y de macOS, el idioma, el modelo de Mac y, de cada grabación, el tipo (pantalla, ventana, área, audio, etc.), el formato, el codificador, la frecuencia de fotogramas, si el micrófono estaba activado, la duración, si se guardó y, si falló, un código de error. Cada grabación recibe su propio ID aleatorio para relacionar estos datos; no está vinculado a ti ni al archivo. También se registra con su propio ID aleatorio cuándo se abre un selector de grabación, se elige un objetivo o se cierra sin empezar, y si la app se cierra o falla durante una grabación o guardado, el siguiente inicio informa del intento incompleto (usando solo ese ID aleatorio, el tipo, el origen y la última fase). También indica qué pasos de la configuración inicial alcanzaste u omitiste, y si se solicitó y concedió el acceso a la grabación de pantalla y al micrófono. De cada grabación indica además desde dónde la iniciaste (barra de herramientas, barra de menús, atajo, script o línea de comandos) y si fue la primera. Nunca envía tus grabaciones, nombres de archivo, carpetas, títulos de ventanas o apps ni mensajes de error. No hay cuentas ni ID de usuario: la app crea un identificador aleatorio que se cifra con hash antes de enviarse, y TelemetryDeck no guarda direcciones IP. Para desactivarlo, abre Ajustes › General › Privacidad y desactiva «Compartir datos de uso anónimos».
+Tus grabaciones nunca salen de tu Mac. Para mejorar la app, TinyRecorder envía estadísticas de uso anónimas a través de [TelemetryDeck](https://telemetrydeck.com/privacy/): la versión de la app y de macOS, el idioma, el modelo de Mac y, de cada grabación, el tipo (pantalla, ventana, área, audio, etc.), el formato, el codificador, la frecuencia de fotogramas, si el micrófono estaba activado, la duración, si se guardó y, si falló, un código de error. Cada grabación recibe su propio ID aleatorio para relacionar estos datos; no está vinculado a ti ni al archivo. También se registra con su propio ID aleatorio cuándo se abre un selector de grabación, se elige un objetivo o se cierra sin empezar, y si la app se cierra o falla durante una grabación o guardado, el siguiente inicio informa del intento incompleto (usando solo ese ID aleatorio, el tipo, el origen y la última fase). También indica qué pasos de la configuración inicial alcanzaste u omitiste, y si se solicitó y concedió el acceso a la grabación de pantalla y al micrófono. De cada grabación indica además desde dónde la iniciaste (barra de herramientas, barra de menús, atajo, script, enlace URL o línea de comandos) y si fue la primera. Nunca envía tus grabaciones, nombres de archivo, carpetas, títulos de ventanas o apps ni mensajes de error. No hay cuentas ni ID de usuario: la app crea un identificador aleatorio que se cifra con hash antes de enviarse, y TelemetryDeck no guarda direcciones IP. Para desactivarlo, abre Ajustes › General › Privacidad y desactiva «Compartir datos de uso anónimos».
 
 Las estadísticas de uso están activadas de forma predeterminada. Todos los detalles: [página de privacidad](https://www.tinyrecorder.app/es/privacy).
 
@@ -151,7 +151,7 @@ Ejecuta `tinyrecorder help` para ver todos los comandos y opciones. `list`, `scr
 
 ### Uso con agentes de IA
 
-Los agentes de programación como Claude Code, Codex o Cursor ejecutan comandos de terminal, así que pueden grabar la pantalla con `tinyrecorder`: por ejemplo, un error que reproducen o una demo de una función que acaban de crear. Para que un agente lo sepa, añade esto al `CLAUDE.md` o `AGENTS.md` de tu proyecto:
+Los agentes de programación como Claude Code, Codex o Cursor ejecutan comandos de terminal, así que pueden grabar la pantalla con `tinyrecorder`: por ejemplo, un error que reproducen o una demo de una función que acaban de crear. Ejecuta `tinyrecorder skill` para imprimir la guía actualizada, o añade esto al `CLAUDE.md` o `AGENTS.md` de tu proyecto:
 
 ```markdown
 ## Grabación de pantalla
@@ -174,12 +174,12 @@ Para Raycast, Alfred, Atajos y Stream Deck, TinyRecorder también admite enlaces
 
 - `tinyrecorder://toggle` — inicia la grabación de la última pantalla usada (o la activa), o detiene la grabación actual
 - `tinyrecorder://toggle-copy` — inicia o detiene la grabación y copia el archivo terminado al portapapeles
-- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — inicia una grabación o abre un selector (admite `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — inicia una grabación o abre un selector (`?display=N` para `screen`/`toggle`, `?copy=1` y `?quiet=1` para `screen`/`area`/`audio`/`toggle`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — controla la grabación activa o abre la carpeta de guardado
 
 ## Acciones tras grabar
 
-En **Ajustes → Grabación → Después de grabar**, puedes ejecutar opcionalmente un **atajo de macOS** o un **script personalizado** ejecutable en segundo plano cada vez que se guarda una grabación. TinyRecorder pasa la ruta del archivo guardado como entrada del atajo o como `$1` y `TINYRECORDER_FILE` (junto con `TINYRECORDER_TYPE`).
+En **Ajustes → Grabación → Después de grabar** (versión 1.8.57 o posterior), puedes ejecutar opcionalmente un **atajo de macOS** o un **script personalizado** ejecutable en segundo plano cada vez que se guarda una grabación (se omite en grabaciones con `--quiet` / `?quiet=1`). TinyRecorder pasa la ruta del archivo guardado como entrada del atajo o como `$1` y `TINYRECORDER_FILE` (junto con `TINYRECORDER_TYPE`).
 
 ## Automatización (AppleScript)
 

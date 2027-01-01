@@ -360,7 +360,10 @@ class SCContext {
         let prompted = AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
         let granted = await AVCaptureDevice.requestAccess(for: .audio)
         if prompted || !granted { Analytics.microphonePermission(granted: granted, context: "recording") }
-        if granted { return }
+        if granted {
+            MicPreviewMonitor.shared.refreshDevice()
+            return
+        }
 
         ud.setValue(false, forKey: "recordMic")
         DispatchQueue.main.async {
@@ -645,6 +648,9 @@ class SCContext {
             guard let conv = AVAudioConverter(from: format, to: target) else {
                 throw RecordingError("Unable to convert microphone audio format.", code: "micConverter")
             }
+            if format.channelCount > target.channelCount {
+                conv.channelMap = (0..<Int(target.channelCount)).map { NSNumber(value: $0) }
+            }
             converter = conv
         }
         if micTapInstalled { input.removeTap(onBus: 0) }
@@ -679,13 +685,14 @@ class SCContext {
         }
         if micConfigObserver == nil {
             micConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { _ in
-                guard micTapInstalled, streamType != nil else { return }
+                guard micTapInstalled, streamType != nil, streamQueue.sync(execute: { !isStopping }) else { return }
                 audioEngine.inputNode.removeTap(onBus: 0)
                 micTapInstalled = false
                 audioEngine.reset()
                 do {
                     try startMicTap()
                 } catch {
+                    AudioLevelMonitor.shared.resetLive()
                     showNotification(title: "Microphone Unavailable".local,
                                      body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
                                      id: "quickrecorder.error.\(UUID().uuidString)")
@@ -795,7 +802,7 @@ class SCContext {
 
     /// Called once a recording file is saved: reports it and optionally copies it to the
     /// clipboard (#289). `recordingID` is the one captured when the recording stopped.
-    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false) {
+    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false, quiet: Bool = false) {
         let exists = fd.fileExists(atPath: url.path)
         // Counted as saved only once the file is really there
         if exists {
@@ -805,7 +812,7 @@ class SCContext {
         }
         savingFinished(recordingID: recordingID, file: url, error: nil)
         copyRecordingToClipboard(url, force: copyToClipboard)
-        if exists {
+        if exists && !quiet {
             PostRecordAction.runIfConfigured(for: url, type: type)
         }
     }
@@ -923,6 +930,7 @@ class SCContext {
         startTime = nil
         streamType = nil
         firstFrame = nil
+        MicPreviewMonitor.shared.setRecordingSuspended(false)
         let closeOverlays = {
             closeRecordingController()
             if camWindow.isVisible { camWindow.close() }
@@ -960,7 +968,7 @@ class SCContext {
                         if !hasSpaceToMix(videoPath: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
                             Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: nil, reason: "lowDiskSpace", id: recordingID)
-                            recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                            recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                             let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, finalURL.path)
                             showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                             DispatchQueue.main.async {
@@ -979,7 +987,7 @@ class SCContext {
                                 switch result {
                                 case .success(let url):
                                     finalURL = url
-                                    recordingSaved(url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                                    recordingSaved(url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                                     print("Exported video to \(String(describing: url.path))")
                                     if !quiet && !ud.bool(forKey: "showPreview") {
                                         showNotification(title: "Recording Completed".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.completed.\(UUID().uuidString)")
@@ -989,7 +997,7 @@ class SCContext {
                                     finalURL = recoverUnmixedRecording(videoURL: path.url)
                                     // The recording is kept, only without the mixed audio
                                     Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
-                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                                     let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
                                     showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                                 }
@@ -1006,7 +1014,7 @@ class SCContext {
                             }
                         }
                     } else {
-                        recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                        recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                         DispatchQueue.main.async {
                             endFinalization()
                             if !quiet && !ud.bool(forKey: "showPreview") {
@@ -1051,7 +1059,7 @@ class SCContext {
                     let outPutUrl = path.hasSuffix(".mp3") ? path.url : (String(path.dropLast(4)) + ".mp3").url
                     do {
                         try await m4a2mp3(inputUrl: path1.url, outputUrl: outPutUrl)
-                        recordingSaved(outPutUrl, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                        recordingSaved(outPutUrl, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                         if !quiet && !ud.bool(forKey: "showPreview") {
                             let title = "Recording Completed".local
                             let body = String(format: "File saved to: %@".local, outPutUrl.path)
@@ -1067,7 +1075,7 @@ class SCContext {
                     }
                 }
             } else {
-                recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
+                recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                 if !quiet && !ud.bool(forKey: "showPreview") {
                     let title = "Recording Completed".local
                     let body = String(format: "File saved to: %@".local, path)
@@ -1119,7 +1127,7 @@ class SCContext {
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
                         copyRecordingToClipboard(exportedURL, force: copyToClipboard)
-                        if fd.fileExists(atPath: exportedURL.path) {
+                        if !quiet && fd.fileExists(atPath: exportedURL.path) {
                             PostRecordAction.runIfConfigured(for: exportedURL, type: .systemaudio)
                         }
                     } else {
@@ -1127,7 +1135,7 @@ class SCContext {
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: fileURL, error: nil)
                         copyRecordingToClipboard(fileURL, force: copyToClipboard)
-                        if fd.fileExists(atPath: fileURL.path) {
+                        if !quiet && fd.fileExists(atPath: fileURL.path) {
                             PostRecordAction.runIfConfigured(for: fileURL, type: .systemaudio)
                         }
                         if let exportError {
@@ -1140,7 +1148,7 @@ class SCContext {
                 Analytics.recordingSaved(.systemaudio, id: recordingID)
                 savingFinished(recordingID: recordingID, file: path.url, error: nil)
                 copyRecordingToClipboard(path.url, force: copyToClipboard)
-                if fd.fileExists(atPath: path) {
+                if !quiet && fd.fileExists(atPath: path) {
                     PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
                 }
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
@@ -1151,7 +1159,7 @@ class SCContext {
             Analytics.recordingSaved(.systemaudio, id: recordingID)
             savingFinished(recordingID: recordingID, file: path.url, error: nil)
             copyRecordingToClipboard(path.url, force: copyToClipboard)
-            if fd.fileExists(atPath: path) {
+            if !quiet && fd.fileExists(atPath: path) {
                 PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
             }
             if !quiet && !ud.bool(forKey: "showPreview") {
@@ -1686,14 +1694,24 @@ class SCContext {
 }
 
 /// Asynchronous post-recording automation hook: optionally invokes a macOS Shortcut
-/// (`/usr/bin/shortcuts run <name> -i <file>`) or an executable user script (`script <file>`)
-/// after a recording finishes saving. Never blocks the UI or affects the saved file.
+/// (`/usr/bin/shortcuts run -i <file> -- <name>`) or an executable user script (`script <file>`)
+/// after a non-quiet recording finishes saving. Never blocks the UI or affects the saved file.
 enum PostRecordAction {
     private static let queue = DispatchQueue(label: "com.33to9.TinyRecorder.postRecord", qos: .utility, attributes: .concurrent)
+    private static let concurrencyLimit = DispatchSemaphore(value: 4)
+
+    /// Returns true only for regular executable files (never directories, `.app` bundles, or
+    /// symlinks resolving to directories, where POSIX `access(X_OK)` returns true for search bit).
+    static func isValidScript(at path: String) -> Bool {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var isDir: ObjCBool = false
+        return fd.fileExists(atPath: trimmed, isDirectory: &isDir) && !isDir.boolValue && fd.isExecutableFile(atPath: trimmed)
+    }
 
     static func listShortcuts(completion: @escaping ([String]) -> Void) {
         queue.async {
-            guard fd.isExecutableFile(atPath: "/usr/bin/shortcuts") else {
+            guard isValidScript(at: "/usr/bin/shortcuts") else {
                 DispatchQueue.main.async { completion([]) }
                 return
             }
@@ -1717,11 +1735,13 @@ enum PostRecordAction {
                 DispatchQueue.main.async { completion([]) }
                 return
             }
-            let names = String(decoding: data, as: UTF8.self)
-                .components(separatedBy: .newlines)
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            let unique = Set(
+                String(decoding: data, as: UTF8.self)
+                    .components(separatedBy: .newlines)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            )
+            let names = unique.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
             DispatchQueue.main.async { completion(names) }
         }
     }
@@ -1734,16 +1754,23 @@ enum PostRecordAction {
         let typeLabel = type.map { String(describing: $0) } ?? "unknown"
 
         queue.async {
+            concurrencyLimit.wait()
+            defer { concurrencyLimit.signal() }
+
             let task = Process()
             task.standardInput = FileHandle.nullDevice
             task.standardOutput = FileHandle.nullDevice
             let errPipe = Pipe()
             task.standardError = errPipe
-            defer { errPipe.fileHandleForReading.closeFile() }
+            let errHandle = errPipe.fileHandleForReading
 
             if mode == "shortcut" {
-                guard !shortcutName.isEmpty else { return }
-                guard fd.isExecutableFile(atPath: "/usr/bin/shortcuts") else {
+                guard !shortcutName.isEmpty else {
+                    try? errHandle.close()
+                    return
+                }
+                guard isValidScript(at: "/usr/bin/shortcuts") else {
+                    try? errHandle.close()
                     SCContext.showNotification(
                         title: "Post-Recording Action Failed".local,
                         body: "The macOS Shortcuts command-line tool is unavailable.".local,
@@ -1752,10 +1779,14 @@ enum PostRecordAction {
                     return
                 }
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
-                task.arguments = ["run", shortcutName, "-i", url.path]
+                task.arguments = ["run", "-i", url.path, "--", shortcutName]
             } else {
-                guard !scriptPath.isEmpty else { return }
-                guard fd.isExecutableFile(atPath: scriptPath) else {
+                guard !scriptPath.isEmpty else {
+                    try? errHandle.close()
+                    return
+                }
+                guard isValidScript(at: scriptPath) else {
+                    try? errHandle.close()
                     SCContext.showNotification(
                         title: "Post-Recording Action Failed".local,
                         body: "The selected script is missing or not executable.".local,
@@ -1765,15 +1796,36 @@ enum PostRecordAction {
                 }
                 task.executableURL = URL(fileURLWithPath: scriptPath)
                 task.arguments = [url.path]
+                task.currentDirectoryURL = url.deletingLastPathComponent()
                 var env = ProcessInfo.processInfo.environment
+                let basePath = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+                let extras = ["/opt/homebrew/bin", "/usr/local/bin"].filter { !basePath.split(separator: ":").contains(Substring($0)) }
+                env["PATH"] = extras.isEmpty ? basePath : (basePath + ":" + extras.joined(separator: ":"))
                 env["TINYRECORDER_FILE"] = url.path
                 env["TINYRECORDER_TYPE"] = typeLabel
                 task.environment = env
             }
 
+            let errLock = NSLock()
+            var capturedErr = Data()
+            errHandle.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                errLock.lock()
+                if capturedErr.count < 4096 {
+                    capturedErr.append(chunk.prefix(4096 - capturedErr.count))
+                }
+                errLock.unlock()
+            }
+
             do {
                 try task.run()
             } catch {
+                errHandle.readabilityHandler = nil
+                try? errHandle.close()
                 SCContext.showNotification(
                     title: "Post-Recording Action Failed".local,
                     body: error.localizedDescription,
@@ -1782,14 +1834,16 @@ enum PostRecordAction {
                 return
             }
 
-            // Cap captured stderr at 4 KB so noisy scripts never consume excessive memory.
-            let errData = errPipe.fileHandleForReading.readData(ofLength: 4096)
-            // Drain any remaining stderr bytes so the child never blocks on a full pipe buffer.
-            while true {
-                let chunk = errPipe.fileHandleForReading.readData(ofLength: 4096)
-                if chunk.isEmpty { break }
-            }
+            // Close the parent's write end so reading ends promptly when the direct child exits;
+            // waitUntilExit() avoids blocking forever on detached grandchild processes.
+            try? errPipe.fileHandleForWriting.close()
             task.waitUntilExit()
+            errHandle.readabilityHandler = nil
+            try? errHandle.close()
+            errLock.lock()
+            let errData = capturedErr
+            errLock.unlock()
+
             if task.terminationStatus != 0 {
                 let firstLine = String(decoding: errData, as: UTF8.self)
                     .components(separatedBy: .newlines)

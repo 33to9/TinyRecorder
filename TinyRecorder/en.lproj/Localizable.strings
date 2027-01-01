@@ -446,3 +446,5 @@
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "This window cannot be resized (for example, it is fixed-size or full-screen).";
 "Unable to Resize Window" = "Unable to Resize Window";
 "macOS Shortcut" = "macOS Shortcut";
+"Loading…" = "Loading…";
+"Window Size" = "Window Size";

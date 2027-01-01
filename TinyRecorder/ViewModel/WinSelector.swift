@@ -29,7 +29,8 @@ struct WinSelector: View {
     @State private var resizePopoverShowing = false
     @State private var showAccessibilityAlert = false
     @State private var showResizeFailedAlert = false
-    @State private var preserveTabOnRefresh = false
+    @State private var pendingResizeRestore: (displayID: CGDirectDisplayID, windowID: CGWindowID, token: UUID)?
+    @State private var suppressTabClear = false
     @State private var disableFilter = false
     @State private var donotCapture = false
     @State private var autoStop = 0
@@ -59,27 +60,71 @@ struct WinSelector: View {
     var body: some View {
         ZStack {
             VStack(spacing: 15) {
-                if #available(macOS 15, *) {
-                    Text("Please select the window(s) to record").offset(y: 12)
-                } else {
-                    HStack {
-                        Spacer()
+                ZStack {
+                    if #available(macOS 15, *) {
+                        Text("Please select the window(s) to record").offset(y: 12)
+                    } else {
                         Text("Please select the window(s) to record")
+                    }
+                    HStack(spacing: 8) {
                         Spacer()
-                        HoverButton(action: {
-                            // 与工具栏按钮一致：录制所选窗口本身（mode 2 是录一块固定屏幕区域）
-                            viewModel.invalidate()
-                            WindowHighlighter.shared.registerMouseMonitor()
+                        Button(action: {
+                            resizePopoverShowing = true
                         }, label: {
-                            ZStack {
-                                Color.white.opacity(0.0001)
-                                Image("window.select")
-                                    .resizable().scaledToFit()
-                            }.frame(width: 20, height: 20)
+                            HStack(spacing: 4) {
+                                Image(systemName: "aspectratio")
+                                    .font(.system(size: 12))
+                                Text("Window Size")
+                                    .font(.system(size: 12))
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.14)))
                         })
-                        .help("Select Window Directly")
-                        .padding(.leading, -20)
-                    }.padding(.horizontal, 10)
+                        .buttonStyle(.plain)
+                        .disabled(selectedWindows.count != 1)
+                        .opacity(selectedWindows.count == 1 ? 1.0 : 0.45)
+                        .help("Resize Selected Window".local)
+                        .popover(isPresented: $resizePopoverShowing, arrowEdge: .bottom, content: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let win = selectedWindows.first {
+                                    Text(verbatim: "\(Int(win.frame.width)) × \(Int(win.frame.height))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                    Divider()
+                                    let maxSize = selectedDisplay?.nsScreen?.frame.size
+                                    ForEach(WindowResizer.presets) { preset in
+                                        let fits = maxSize.map {
+                                            CGFloat(preset.width) <= $0.width + 1 && CGFloat(preset.height) <= $0.height + 1
+                                        } ?? true
+                                        WindowPresetRow(label: preset.displayText, enabled: fits) {
+                                            resizePopoverShowing = false
+                                            applyWindowPreset(preset, to: win)
+                                        }
+                                    }
+                                }
+                            }
+                            .frame(width: 175)
+                            .padding(8)
+                        })
+                        if #unavailable(macOS 15) {
+                            HoverButton(action: {
+                                // 与工具栏按钮一致：录制所选窗口本身（mode 2 是录一块固定屏幕区域）
+                                viewModel.invalidate()
+                                WindowHighlighter.shared.registerMouseMonitor()
+                            }, label: {
+                                ZStack {
+                                    Color.white.opacity(0.0001)
+                                    Image("window.select")
+                                        .resizable().scaledToFit()
+                                }.frame(width: 20, height: 20)
+                            })
+                            .help("Select Window Directly")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .offset(y: { if #available(macOS 15, *) { return 12 } else { return 0 } }())
                 }
                 Group {
                     switch viewModel.phase {
@@ -222,19 +267,34 @@ struct WinSelector: View {
                                     .onAppear{ display = screen }
                                 }
                             }
-                            .onChange(of: selectedTab) { _ in selectedIDs.removeAll() }
+                            .onChange(of: selectedTab) { _ in
+                                if !suppressTabClear { selectedIDs.removeAll() }
+                            }
                         }
                     }
                 }
                 .frame(height: 445)
                 .padding(.horizontal, 10)
+                .onChange(of: viewModel.phase) { phase in
+                    if phase != .loading && phase != .ready {
+                        pendingResizeRestore = nil
+                    }
+                }
                 .onReceive(viewModel.$isReady) { isReady in
                     if isReady {
                         let allApps = sortedThumbnails
-                        if preserveTabOnRefresh {
-                            preserveTabOnRefresh = false
-                            if allApps.indices.contains(selectedTab) {
-                                display = allApps[selectedTab].key
+                        if let restore = pendingResizeRestore {
+                            pendingResizeRestore = nil
+                            let targetIndex = allApps.firstIndex(where: { $0.value.contains(where: { $0.window.windowID == restore.windowID }) })
+                                ?? allApps.firstIndex(where: { $0.key.displayID == restore.displayID })
+                            if let targetIndex {
+                                suppressTabClear = true
+                                selectedTab = targetIndex
+                                display = allApps[targetIndex].key
+                                if allApps[targetIndex].value.contains(where: { $0.window.windowID == restore.windowID }) {
+                                    selectedIDs = [restore.windowID]
+                                }
+                                DispatchQueue.main.async { suppressTabClear = false }
                                 return
                             }
                         }
@@ -250,6 +310,7 @@ struct WinSelector: View {
                 }
                 HStack(spacing: 4) {
                     Button(action: {
+                        pendingResizeRestore = nil
                         self.viewModel.setupStreams(filter: !disableFilter, capture: !donotCapture)
                         self.selectedIDs.removeAll()
                     }, label: {
@@ -277,61 +338,20 @@ struct WinSelector: View {
                             Toggle(isOn: $disableFilter) { Text("Show Windows with No Title") }
                                 .toggleStyle(.checkbox)
                                 .onChange(of: disableFilter) { _ in
+                                    pendingResizeRestore = nil
                                     self.viewModel.setupStreams(filter: !disableFilter, capture: !donotCapture)
                                     self.selectedIDs.removeAll()
                                 }
                             Toggle(isOn: $donotCapture) { Text("Don't Create Thumbnails") }
                                 .toggleStyle(.checkbox)
                                 .onChange(of: donotCapture) { _ in
+                                    pendingResizeRestore = nil
                                     self.viewModel.setupStreams(filter: !disableFilter, capture: !donotCapture)
                                     self.selectedIDs.removeAll()
                                 }
                         }
                         .fixedSize()
                         .padding()
-                    })
-                    Button(action: {
-                        resizePopoverShowing = true
-                    }, label: {
-                        VStack {
-                            Image(systemName: "viewfinder.circle.fill")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.blue)
-                            Text("Resize")
-                                .foregroundStyle(.secondary)
-                                .font(.system(size: 12))
-                        }
-                    })
-                    .buttonStyle(.plain)
-                    .disabled(selectedWindows.count != 1)
-                    .help("Resize Selected Window".local)
-                    .popover(isPresented: $resizePopoverShowing, arrowEdge: .bottom, content: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let win = selectedWindows.first {
-                                Text(verbatim: "\(Int(win.frame.width)) × \(Int(win.frame.height))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Divider()
-                                let maxSize = selectedDisplay?.nsScreen?.visibleFrame.size
-                                ForEach(WindowResizer.presets) { preset in
-                                    let fits = maxSize.map {
-                                        CGFloat(preset.width) <= $0.width + 1 && CGFloat(preset.height) <= $0.height + 1
-                                    } ?? true
-                                    Button(action: {
-                                        resizePopoverShowing = false
-                                        applyWindowPreset(preset, to: win)
-                                    }, label: {
-                                        Text(verbatim: preset.displayText)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    })
-                                    .buttonStyle(.plain)
-                                    .padding(.vertical, 2)
-                                    .disabled(!fits)
-                                }
-                            }
-                        }
-                        .frame(width: 170)
-                        .padding(10)
                     })
                     Spacer()
                     OptionsView()
@@ -375,7 +395,7 @@ struct WinSelector: View {
                     })
                     .buttonStyle(.plain)
                     .disabled(selectedWindows.isEmpty)
-                }.padding(.horizontal, 28)
+                }.padding(.horizontal, 40)
                 Spacer()
             }.padding(.top, -5)
         }
@@ -404,10 +424,12 @@ struct WinSelector: View {
         switch WindowResizer.resize(window: window, on: selectedDisplay, to: preset.size) {
         case .resized:
             let keepID = window.windowID
-            preserveTabOnRefresh = true
+            let keepDisplayID = selectedDisplay?.displayID ?? 0
+            let token = UUID()
+            pendingResizeRestore = (displayID: keepDisplayID, windowID: keepID, token: token)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                guard self.pendingResizeRestore?.token == token else { return }
                 self.viewModel.setupStreams(filter: !self.disableFilter, capture: !self.donotCapture)
-                self.selectedIDs = [keepID]
             }
         case .needsPermission:
             showAccessibilityAlert = true
@@ -647,10 +669,14 @@ enum WindowResizer {
         Preset(id: "800",   width: 800,  height: 600,  aspect: "4:3"),
     ]
 
+    private static var hasPromptedAccessibility = false
+
     static func requestAccessibilityPermission() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+        if !hasPromptedAccessibility {
+            hasPromptedAccessibility = true
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -665,7 +691,12 @@ enum WindowResizer {
               let axWindows = windowsValue as? [AXUIElement],
               !axWindows.isEmpty else { return .failed }
 
-        guard let (axWindow, currentPos) = matchAXWindow(in: axWindows, target: window) else {
+        guard let (axWindow, currentPos, currentSize) = matchAXWindow(in: axWindows, target: window) else {
+            return .failed
+        }
+
+        // Reject full-screen windows: AX may report .success while silently ignoring size changes.
+        if boolAttribute("AXFullScreen", on: axWindow) == true {
             return .failed
         }
 
@@ -699,8 +730,9 @@ enum WindowResizer {
         var posSettable = DarwinBoolean(false)
         let canMove = AXUIElementIsAttributeSettable(axWindow, kAXPositionAttribute as CFString, &posSettable) == .success
             && posSettable.boolValue
+        let needsMove = canMove && (abs(targetOrigin.x - currentPos.x) > 1 || abs(targetOrigin.y - currentPos.y) > 1)
 
-        if canMove && (abs(targetOrigin.x - currentPos.x) > 1 || abs(targetOrigin.y - currentPos.y) > 1) {
+        if needsMove {
             var pos = targetOrigin
             if let axPos = AXValueCreate(.cgPoint, &pos) {
                 _ = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, axPos)
@@ -710,24 +742,76 @@ enum WindowResizer {
         var size = targetSize
         guard let axSize = AXValueCreate(.cgSize, &size),
               AXUIElementSetAttributeValue(axWindow, kAXSizeAttribute as CFString, axSize) == .success else {
+            if needsMove {
+                var revert = currentPos
+                if let axPos = AXValueCreate(.cgPoint, &revert) {
+                    _ = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, axPos)
+                }
+            }
             return .failed
         }
 
-        if canMove && (abs(targetOrigin.x - currentPos.x) > 1 || abs(targetOrigin.y - currentPos.y) > 1) {
+        if needsMove {
             var pos = targetOrigin
             if let axPos = AXValueCreate(.cgPoint, &pos) {
                 _ = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, axPos)
             }
         }
+
+        // Read back the actual resulting size so silently-ignored resizes (full-screen or
+        // strict min/max constraints) report failure instead of pretending they succeeded.
+        if let actualSize = sizeAttribute(on: axWindow) {
+            let alreadyAtTarget = abs(currentSize.width - targetSize.width) <= 24 && abs(currentSize.height - targetSize.height) <= 24
+            let reachedTarget = abs(actualSize.width - targetSize.width) <= 24 && abs(actualSize.height - targetSize.height) <= 24
+            let movedAtAll = abs(actualSize.width - currentSize.width) > 4 || abs(actualSize.height - currentSize.height) > 4
+            if !alreadyAtTarget && !reachedTarget && !movedAtAll {
+                if needsMove {
+                    var revert = currentPos
+                    if let axPos = AXValueCreate(.cgPoint, &revert) {
+                        _ = AXUIElementSetAttributeValue(axWindow, kAXPositionAttribute as CFString, axPos)
+                    }
+                }
+                return .failed
+            }
+        }
         return .resized
     }
 
-    private static func matchAXWindow(in candidates: [AXUIElement], target: SCWindow) -> (AXUIElement, CGPoint)? {
+    private static func boolAttribute(_ name: String, on elem: AXUIElement) -> Bool? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(elem, name as CFString, &ref) == .success,
+              let num = ref as? NSNumber else { return nil }
+        return num.boolValue
+    }
+
+    private static func sizeAttribute(on elem: AXUIElement) -> CGSize? {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(elem, kAXSizeAttribute as CFString, &ref) == .success,
+              let val = ref, CFGetTypeID(val) == AXValueGetTypeID() else { return nil }
+        var sz = CGSize.zero
+        return AXValueGetValue(val as! AXValue, .cgSize, &sz) ? sz : nil
+    }
+
+    private static func matchAXWindow(in candidates: [AXUIElement], target: SCWindow) -> (AXUIElement, CGPoint, CGSize)? {
         let targetFrame = target.frame
         let targetTitle = target.title ?? ""
-        var best: (element: AXUIElement, pos: CGPoint, score: CGFloat)?
+        struct Candidate {
+            let element: AXUIElement
+            let pos: CGPoint
+            let size: CGSize
+            let title: String
+            let frameDiff: CGFloat
+        }
+        var parsed = [Candidate]()
 
         for elem in candidates {
+            if boolAttribute(kAXMinimizedAttribute as String, on: elem) == true { continue }
+            var subroleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(elem, kAXSubroleAttribute as CFString, &subroleRef) == .success,
+               let subrole = subroleRef as? String,
+               !subrole.isEmpty && subrole != (kAXStandardWindowSubrole as String) {
+                continue
+            }
             var posRef: CFTypeRef?
             var sizeRef: CFTypeRef?
             guard AXUIElementCopyAttributeValue(elem, kAXPositionAttribute as CFString, &posRef) == .success,
@@ -749,14 +833,50 @@ enum WindowResizer {
                 + abs(pos.y - targetFrame.minY)
                 + abs(size.width - targetFrame.width)
                 + abs(size.height - targetFrame.height)
-            let titlePenalty: CGFloat = (!targetTitle.isEmpty && title != targetTitle) ? 200 : 0
-            let score = frameDiff + titlePenalty
-            if best == nil || score < best!.score {
-                best = (elem, pos, score)
-            }
+            parsed.append(Candidate(element: elem, pos: pos, size: size, title: title, frameDiff: frameDiff))
         }
 
-        guard let winner = best, winner.score < 240 else { return nil }
-        return (winner.element, winner.pos)
+        if !targetTitle.isEmpty {
+            let titleMatches = parsed.filter { $0.title == targetTitle }
+            if titleMatches.count == 1 {
+                let c = titleMatches[0]
+                return (c.element, c.pos, c.size)
+            }
+            if let bestTitle = titleMatches.min(by: { $0.frameDiff < $1.frameDiff }), bestTitle.frameDiff < 40 {
+                return (bestTitle.element, bestTitle.pos, bestTitle.size)
+            }
+            // Allow matching a dynamic title change ONLY when the window frame sits in the exact same spot.
+            if let exactSpot = parsed.min(by: { $0.frameDiff < $1.frameDiff }), exactSpot.frameDiff < 8 {
+                return (exactSpot.element, exactSpot.pos, exactSpot.size)
+            }
+            return nil
+        }
+
+        guard let best = parsed.min(by: { $0.frameDiff < $1.frameDiff }), best.frameDiff < 24 else { return nil }
+        return (best.element, best.pos, best.size)
+    }
+}
+
+private struct WindowPresetRow: View {
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(verbatim: label)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(hovered && enabled ? Color.accentColor.opacity(0.18) : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1.0 : 0.45)
+        .onHover { hovered = $0 }
     }
 }

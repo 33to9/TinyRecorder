@@ -471,3 +471,5 @@
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "无法调整此窗口大小（例如固定尺寸窗口或全屏窗口）。";
 "Unable to Resize Window" = "无法调整窗口大小";
 "macOS Shortcut" = "macOS 快捷指令";
+"Loading…" = "正在加载…";
+"Window Size" = "窗口尺寸";

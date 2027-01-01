@@ -87,7 +87,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 | 屏幕录制 | 录制屏幕 / 窗口 / 应用 / 系统声音 |
 | 麦克风 | 录制人声 |
 | 摄像头 | 摄像头悬浮窗 / 演讲者前置 / 录制 iPhone、iPad |
-| 辅助功能（可选） | 仅在窗口选择器中使用一键尺寸预设（720p / 1080p）时需要 |
+| 辅助功能（可选） | 仅在窗口选择器中使用一键尺寸预设（如 720p / 1080p）时需要 |
 
 ### 首次使用引导
 
@@ -110,7 +110,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 
 ## 隐私
 
-录像只保存在你的 Mac 上，不会上传。为了改进应用，TinyRecorder 会通过 [TelemetryDeck](https://telemetrydeck.com/privacy/) 发送匿名使用统计：应用和 macOS 版本、语言、Mac 机型，以及每次录制的类型（全屏、窗口、区域、音频等）、格式、编码器、帧率、是否开启麦克风、时长、是否保存成功，录制失败时还有错误代码。每次录制会带一个随机 ID，用来关联这些数据，它与你本人和文件都无关。打开录制选择器、选中目标或未开始录制就关闭也会带一个随机选择 ID；若应用在录制或保存途中退出或崩溃，下次启动会补报该次未完成的尝试（仅包含该随机 ID、类型、来源和最后阶段）。此外还会发送首次引导走到了哪一步、是否中途关闭，以及是否请求并获得了录屏和麦克风权限。每次录制还会记录是从哪里开始的（工具栏、菜单栏、快捷键、脚本或命令行工具），以及是不是第一次录制。绝不发送录像内容、文件名、文件夹、窗口或应用标题，也不发送错误信息原文。没有账户或用户 ID：应用会生成一个随机标识符，发送前经过哈希处理，TelemetryDeck 也不保存 IP 地址。如需关闭，请打开 偏好设置 › 一般设置 › 隐私，关闭“共享匿名使用数据”。
+录像只保存在你的 Mac 上，不会上传。为了改进应用，TinyRecorder 会通过 [TelemetryDeck](https://telemetrydeck.com/privacy/) 发送匿名使用统计：应用和 macOS 版本、语言、Mac 机型，以及每次录制的类型（全屏、窗口、区域、音频等）、格式、编码器、帧率、是否开启麦克风、时长、是否保存成功，录制失败时还有错误代码。每次录制会带一个随机 ID，用来关联这些数据，它与你本人和文件都无关。打开录制选择器、选中目标或未开始录制就关闭也会带一个随机选择 ID；若应用在录制或保存途中退出或崩溃，下次启动会补报该次未完成的尝试（仅包含该随机 ID、类型、来源和最后阶段）。此外还会发送首次引导走到了哪一步、是否中途关闭，以及是否请求并获得了录屏和麦克风权限。每次录制还会记录是从哪里开始的（工具栏、菜单栏、快捷键、脚本、URL 链接或命令行工具），以及是不是第一次录制。绝不发送录像内容、文件名、文件夹、窗口或应用标题，也不发送错误信息原文。没有账户或用户 ID：应用会生成一个随机标识符，发送前经过哈希处理，TelemetryDeck 也不保存 IP 地址。如需关闭，请打开 偏好设置 › 一般设置 › 隐私，关闭“共享匿名使用数据”。
 
 使用统计默认开启。详细说明：[隐私页](https://www.tinyrecorder.app/zh-Hans/privacy)。
 
@@ -151,7 +151,7 @@ tinyrecorder doctor                               # 检查权限和保存文件�
 
 ### 配合 AI 智能体使用
 
-Claude Code、Codex、Cursor 等编程智能体能执行终端命令，所以可以用 `tinyrecorder` 录屏，比如录下它复现的 bug，或它刚做好的功能的演示。把下面这段加到项目的 `CLAUDE.md` 或 `AGENTS.md` 里，智能体就知道怎么用：
+Claude Code、Codex、Cursor 等编程智能体能执行终端命令，所以可以用 `tinyrecorder` 录屏，比如录下它复现的 bug，或它刚做好的功能的演示。可直接运行 `tinyrecorder skill` 获取最新说明，或把下面这段加到项目的 `CLAUDE.md` 或 `AGENTS.md` 里：
 
 ```markdown
 ## 录屏
@@ -174,12 +174,12 @@ macOS 仍会请你授权一次屏幕录制，以及允许终端控制 TinyRecord
 
 - `tinyrecorder://toggle` — 开始录制上次选中（或当前鼠标所在）的屏幕，或停止正在进行的录制
 - `tinyrecorder://toggle-copy` — 开始/停止录制，并在保存完成后将文件复制到剪贴板
-- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 开始录制或打开对应选择器（支持 `?display=N`、`?copy=1`、`?quiet=1`）
+- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 开始录制或打开对应选择器（`?display=N` 适用于 `screen`/`toggle`，`?copy=1` 与 `?quiet=1` 适用于 `screen`/`area`/`audio`/`toggle`）
 - `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 控制当前录制或打开保存文件夹
 
 ## 录后自动操作
 
-在 **偏好设置 → 录制设置 → 录制完成后** 中，可按需配置每次保存完成后在后台运行一个 **macOS 快捷指令** 或可执行 **自定义脚本**。TinyRecorder 会把成片路径作为快捷指令输入，或通过 `$1` 和 `TINYRECORDER_FILE`（以及 `TINYRECORDER_TYPE`）传给脚本。
+在 **偏好设置 → 录制设置 → 录制完成后** 中（1.8.57 及以上版本），可按需配置每次保存完成后在后台运行一个 **macOS 快捷指令** 或可执行 **自定义脚本**（`--quiet` / `?quiet=1` 静默录制时自动跳过）。TinyRecorder 会把成片路径作为快捷指令输入，或通过 `$1` 和 `TINYRECORDER_FILE`（以及 `TINYRECORDER_TYPE`）传给脚本。
 
 ## 自动化（AppleScript）
 

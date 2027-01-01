@@ -87,7 +87,7 @@ Verwende **Nach Updates suchen …** in der App: Du musst nichts selbst laden, e
 | Bildschirmaufnahme | Aufnahme von Bildschirm, Fenster, App oder Systemaudio |
 | Mikrofon | Aufnahme deiner Stimme |
 | Kamera | Kameraeinblendung, Moderatorüberlagerung und Aufnahme eines iPhone oder iPad |
-| Bedienungshilfen (optional) | Nur erforderlich, wenn du in der Fensterauswahl Größen-Vorgaben (720p / 1080p) verwendest |
+| Bedienungshilfen (optional) | Nur erforderlich, wenn du in der Fensterauswahl Größen-Vorgaben (z. B. 720p / 1080p) verwendest |
 
 ### Einrichtung beim ersten Start
 
@@ -110,7 +110,7 @@ Ist der Schalter für TinyRecorder bereits aktiviert, bleibt er nicht aktiviert 
 
 ## Datenschutz
 
-Deine Aufnahmen verlassen nie deinen Mac. Um die App zu verbessern, sendet TinyRecorder anonyme Nutzungsstatistiken über [TelemetryDeck](https://telemetrydeck.com/privacy/): App- und macOS-Version, Sprache und Mac-Modell sowie für jede Aufnahme Art (Bildschirm, Fenster, Bereich, Audio usw.), Format, Encoder, Bildrate, ob das Mikrofon an war, Länge, ob sie gespeichert wurde, und bei einem Fehler einen Fehlercode. Jede Aufnahme erhält eine eigene zufällige ID, damit diese Angaben zusammengehören; sie ist weder mit dir noch mit der Datei verknüpft. Das Öffnen einer Aufnahme-Auswahl, das Auswählen eines Ziels oder das Schließen ohne Start wird ebenfalls mit einer eigenen zufälligen Auswahl-ID erfasst; wenn die App während einer Aufnahme oder beim Speichern beendet wird oder abstürzt, meldet der nächste Start den unvollständigen Versuch (nur mit dieser zufälligen ID, Art, Quelle und letzter Phase). Außerdem wird gemeldet, welche Schritte der Ersteinrichtung du erreicht oder übersprungen hast und ob der Zugriff auf Bildschirmaufnahme und Mikrofon angefragt und erteilt wurde. Zu jeder Aufnahme wird außerdem vermerkt, wo du sie gestartet hast (Symbolleiste, Menüleiste, Tastenkürzel, Skript oder Befehlszeile) und ob es deine erste war. Niemals gesendet werden deine Aufnahmen, Dateinamen, Ordner, Fenster- oder App-Titel und Fehlermeldungen. Es gibt kein Konto und keine Benutzer-ID: Die App erzeugt eine zufällige Kennung, die vor dem Senden gehasht wird, und TelemetryDeck speichert keine IP-Adressen. Zum Abschalten öffne Einstellungen › Allgemein › Datenschutz und deaktiviere „Anonyme Nutzungsdaten teilen“.
+Deine Aufnahmen verlassen nie deinen Mac. Um die App zu verbessern, sendet TinyRecorder anonyme Nutzungsstatistiken über [TelemetryDeck](https://telemetrydeck.com/privacy/): App- und macOS-Version, Sprache und Mac-Modell sowie für jede Aufnahme Art (Bildschirm, Fenster, Bereich, Audio usw.), Format, Encoder, Bildrate, ob das Mikrofon an war, Länge, ob sie gespeichert wurde, und bei einem Fehler einen Fehlercode. Jede Aufnahme erhält eine eigene zufällige ID, damit diese Angaben zusammengehören; sie ist weder mit dir noch mit der Datei verknüpft. Das Öffnen einer Aufnahme-Auswahl, das Auswählen eines Ziels oder das Schließen ohne Start wird ebenfalls mit einer eigenen zufälligen Auswahl-ID erfasst; wenn die App während einer Aufnahme oder beim Speichern beendet wird oder abstürzt, meldet der nächste Start den unvollständigen Versuch (nur mit dieser zufälligen ID, Art, Quelle und letzter Phase). Außerdem wird gemeldet, welche Schritte der Ersteinrichtung du erreicht oder übersprungen hast und ob der Zugriff auf Bildschirmaufnahme und Mikrofon angefragt und erteilt wurde. Zu jeder Aufnahme wird außerdem vermerkt, wo du sie gestartet hast (Symbolleiste, Menüleiste, Tastenkürzel, Skript, URL-Link oder Befehlszeile) und ob es deine erste war. Niemals gesendet werden deine Aufnahmen, Dateinamen, Ordner, Fenster- oder App-Titel und Fehlermeldungen. Es gibt kein Konto und keine Benutzer-ID: Die App erzeugt eine zufällige Kennung, die vor dem Senden gehasht wird, und TelemetryDeck speichert keine IP-Adressen. Zum Abschalten öffne Einstellungen › Allgemein › Datenschutz und deaktiviere „Anonyme Nutzungsdaten teilen“.
 
 Die Nutzungsstatistik ist standardmäßig eingeschaltet. Alle Details: [Datenschutzseite](https://www.tinyrecorder.app/de/privacy).
 
@@ -151,7 +151,7 @@ Alle Befehle und Optionen zeigt `tinyrecorder help`. `list`, `screenshot`, `reco
 
 ### Mit KI-Agenten nutzen
 
-Coding-Agenten wie Claude Code, Codex oder Cursor führen Terminalbefehle aus und können deshalb mit `tinyrecorder` den Bildschirm aufnehmen, etwa einen nachgestellten Fehler oder eine Demo einer gerade gebauten Funktion. Damit ein Agent davon weiß, füge Folgendes in die `CLAUDE.md` oder `AGENTS.md` deines Projekts ein:
+Coding-Agenten wie Claude Code, Codex oder Cursor führen Terminalbefehle aus und können deshalb mit `tinyrecorder` den Bildschirm aufnehmen, etwa einen nachgestellten Fehler oder eine Demo einer gerade gebauten Funktion. Führe `tinyrecorder skill` aus, um die aktuelle Anleitung auszugeben, oder füge Folgendes in die `CLAUDE.md` oder `AGENTS.md` deines Projekts ein:
 
 ```markdown
 ## Bildschirmaufnahme
@@ -174,12 +174,12 @@ Für Raycast, Alfred, Kurzbefehle und Stream Deck unterstützt TinyRecorder auch
 
 - `tinyrecorder://toggle` – startet die Aufnahme des zuletzt gewählten (oder aktiven) Bildschirms oder stoppt die laufende Aufnahme
 - `tinyrecorder://toggle-copy` – startet/stoppt die Aufnahme und kopiert die fertige Datei in die Zwischenablage
-- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` – startet eine Aufnahme oder öffnet die Auswahl (unterstützt `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` – startet eine Aufnahme oder öffnet die Auswahl (`?display=N` für `screen`/`toggle`, `?copy=1` und `?quiet=1` für `screen`/`area`/`audio`/`toggle`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` – steuert eine laufende Aufnahme oder öffnet den Speicherordner
 
 ## Aktionen nach der Aufnahme
 
-Unter **Einstellungen → Aufnahme → Nach der Aufnahme** kannst du nach jedem Speichern optional einen **macOS-Kurzbefehl** oder ein ausführbares **eigenes Skript** im Hintergrund starten. TinyRecorder übergibt den Dateipfad als Kurzbefehl-Eingabe bzw. als `$1` und `TINYRECORDER_FILE` (samt `TINYRECORDER_TYPE`).
+Unter **Einstellungen → Aufnahme → Nach der Aufnahme** (ab Version 1.8.57) kannst du nach jedem Speichern optional einen **macOS-Kurzbefehl** oder ein ausführbares **eigenes Skript** im Hintergrund starten (bei `--quiet` / `?quiet=1` übersprungen). TinyRecorder übergibt den Dateipfad als Kurzbefehl-Eingabe bzw. als `$1` und `TINYRECORDER_FILE` (samt `TINYRECORDER_TYPE`).
 
 ## Automatisierung (AppleScript)
 

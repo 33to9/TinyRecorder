@@ -368,6 +368,8 @@ struct RecorderView: View {
     @State private var userColor: Color = Color.black
     @State private var cameras = SCContext.getCameras()
     @State private var availableShortcuts = [String]()
+    @State private var isLoadingShortcuts = false
+    @State private var scriptValidationTick = 0
     @State private var showScriptNotExecutableAlert = false
 
     var body: some View {
@@ -412,8 +414,8 @@ struct RecorderView: View {
                     Text("Custom Script").tag("script")
                 }
                 .onChange(of: postRecordAction) { mode in
-                    if mode == "shortcut" && availableShortcuts.isEmpty {
-                        PostRecordAction.listShortcuts { availableShortcuts = $0 }
+                    if mode == "shortcut" && availableShortcuts.isEmpty && !isLoadingShortcuts {
+                        loadShortcuts()
                     }
                 }
                 if postRecordAction == "shortcut" {
@@ -423,7 +425,9 @@ struct RecorderView: View {
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 190)
                         Menu {
-                            if availableShortcuts.isEmpty {
+                            if isLoadingShortcuts {
+                                Text("Loading…")
+                            } else if availableShortcuts.isEmpty {
                                 Text("No Shortcuts Found")
                             } else {
                                 ForEach(availableShortcuts, id: \.self) { name in
@@ -431,27 +435,28 @@ struct RecorderView: View {
                                 }
                             }
                             Divider()
-                            Button("Refresh") {
-                                PostRecordAction.listShortcuts { availableShortcuts = $0 }
-                            }
+                            Button("Refresh") { loadShortcuts() }
                         } label: {
                             Image(systemName: "chevron.down")
                         }
                         .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
                         .fixedSize()
                     }
                 } else if postRecordAction == "script" {
                     SDivider()
+                    let _ = scriptValidationTick
                     SItem(label: "Script") {
                         Text(postRecordScript.isEmpty ? "None".local : postRecordScript.lastPathComponent)
                             .font(.footnote)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .frame(maxWidth: 160, alignment: .trailing)
                             .help(postRecordScript)
                         Button("Select...") { choosePostRecordScript() }
                     }
-                    if !postRecordScript.isEmpty && !fd.isExecutableFile(atPath: postRecordScript) {
+                    if !postRecordScript.isEmpty && !PostRecordAction.isValidScript(at: postRecordScript) {
                         Label("The selected script is missing or not executable.".local,
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
@@ -500,9 +505,13 @@ struct RecorderView: View {
         .onAppear {
             userColor = ud.color(forKey: "userColor") ?? Color.black
             cameras = SCContext.getCameras()
-            if postRecordAction == "shortcut" && availableShortcuts.isEmpty {
-                PostRecordAction.listShortcuts { availableShortcuts = $0 }
+            scriptValidationTick &+= 1
+            if postRecordAction == "shortcut" && availableShortcuts.isEmpty && !isLoadingShortcuts {
+                loadShortcuts()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            scriptValidationTick &+= 1
         }
         .alert("Script Not Executable", isPresented: $showScriptNotExecutableAlert) {
             Button("OK", role: .cancel) {}
@@ -517,16 +526,25 @@ struct RecorderView: View {
         }
     }
 
+    private func loadShortcuts() {
+        isLoadingShortcuts = true
+        PostRecordAction.listShortcuts { list in
+            availableShortcuts = list
+            isLoadingShortcuts = false
+        }
+    }
+
     private func choosePostRecordScript() {
         let openPanel = NSOpenPanel()
         openPanel.canChooseFiles = true
         openPanel.canChooseDirectories = false
+        openPanel.treatsFilePackagesAsDirectories = true
         openPanel.allowsMultipleSelection = false
         if !postRecordScript.isEmpty {
             openPanel.directoryURL = URL(fileURLWithPath: postRecordScript).deletingLastPathComponent()
         }
         if openPanel.runModal() == .OK, let path = openPanel.urls.first?.path {
-            guard fd.isExecutableFile(atPath: path) else {
+            guard PostRecordAction.isValidScript(at: path) else {
                 showScriptNotExecutableAlert = true
                 return
             }
@@ -589,7 +607,7 @@ struct OutputView: View {
                 SItem(label: "Microphone Gain") {
                     SInfoButton(tips: "Boosts microphone volume during recording (up to 200%) with soft limiting to prevent clipping. Useful for quiet built-in microphones.")
                     Slider(value: $micGain, in: 1.0...2.0, step: 0.05)
-                        .frame(width: 150)
+                        .frame(width: 130)
                         .onChange(of: micGain) { newValue in
                             AudioLevelMonitor.shared.setGain(newValue)
                         }

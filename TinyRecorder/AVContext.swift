@@ -183,9 +183,11 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         // Reserve finalization synchronously on caller (main thread during applicationShouldTerminate)
         // so macOS waits for AVCaptureMovieFileOutput to flush before terminating the process.
         let startedFinalization = (SCContext.streamType == .idevice)
-        let copyOnSave = SCContext.recCopyToClipboard
-        SCContext.recCopyToClipboard = false
-        if startedFinalization { SCContext.beginFinalization() }
+        let copyOnSave = startedFinalization ? SCContext.recCopyToClipboard : false
+        if startedFinalization {
+            SCContext.recCopyToClipboard = false
+            SCContext.beginFinalization()
+        }
         sessionQueue.async {
             let wasRunning = SCContext.captureSession?.isRunning == true
             let activeID = self.currentRecordingID ?? Analytics.recordingID

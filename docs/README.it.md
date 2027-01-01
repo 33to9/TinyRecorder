@@ -87,7 +87,7 @@ Usa **Verifica aggiornamenti…** nell'app: non devi scaricare nulla, non compar
 | Registrazione schermo | Registrare schermo / finestra / app / audio di sistema |
 | Microfono | Registrare la tua voce |
 | Fotocamera | Sovrapposizione fotocamera / Sovrapposizione relatore / registrazione di iPhone o iPad |
-| Accessibilità (facoltativo) | Necessario solo se usi i formati predefiniti di ridimensionamento finestra (720p / 1080p) nel selettore finestre |
+| Accessibilità (facoltativo) | Necessario solo se usi i formati predefiniti di ridimensionamento finestra (es. 720p / 1080p) nel selettore finestre |
 
 ### Configurazione al primo avvio
 
@@ -110,7 +110,7 @@ Se l'interruttore di TinyRecorder è già attivo, non resta attivo, oppure ogni 
 
 ## Privacy
 
-Le registrazioni non lasciano mai il tuo Mac. Per migliorare l'app, TinyRecorder invia statistiche d'uso anonime tramite [TelemetryDeck](https://telemetrydeck.com/privacy/): la versione dell'app e di macOS, la lingua, il modello di Mac e, per ogni registrazione, il tipo (schermo, finestra, area, audio e così via), il formato, il codificatore, la frequenza dei fotogrammi, se il microfono era attivo, la durata, se è stata salvata e, in caso di errore, un codice di errore. Ogni registrazione riceve un proprio ID casuale per collegare questi dati; non è legato a te né al file. Anche l'apertura di un selettore di registrazione, la scelta di una destinazione o la chiusura senza avviare vengono registrate con un proprio ID casuale, e se l'app si chiude o si arresta in modo anomalo durante la registrazione o il salvataggio, all'avvio successivo viene segnalato il tentativo non completato (usando solo quell'ID casuale, il tipo, l'origine e l'ultima fase). Indica inoltre quali passaggi della configurazione iniziale hai raggiunto o saltato e se l'accesso alla registrazione dello schermo e al microfono è stato richiesto e concesso. Per ogni registrazione indica anche da dove l'hai avviata (barra degli strumenti, barra dei menu, scorciatoia, script o riga di comando) e se era la prima. Non invia mai le registrazioni, i nomi dei file, le cartelle, i titoli di finestre o app né i messaggi di errore. Non ci sono account né ID utente: l'app crea un identificatore casuale che viene sottoposto a hash prima dell'invio, e TelemetryDeck non memorizza gli indirizzi IP. Per disattivarle, apri Preferenze › Generali › Privacy e disattiva “Condividi dati di utilizzo anonimi”.
+Le registrazioni non lasciano mai il tuo Mac. Per migliorare l'app, TinyRecorder invia statistiche d'uso anonime tramite [TelemetryDeck](https://telemetrydeck.com/privacy/): la versione dell'app e di macOS, la lingua, il modello di Mac e, per ogni registrazione, il tipo (schermo, finestra, area, audio e così via), il formato, il codificatore, la frequenza dei fotogrammi, se il microfono era attivo, la durata, se è stata salvata e, in caso di errore, un codice di errore. Ogni registrazione riceve un proprio ID casuale per collegare questi dati; non è legato a te né al file. Anche l'apertura di un selettore di registrazione, la scelta di una destinazione o la chiusura senza avviare vengono registrate con un proprio ID casuale, e se l'app si chiude o si arresta in modo anomalo durante la registrazione o il salvataggio, all'avvio successivo viene segnalato il tentativo non completato (usando solo quell'ID casuale, il tipo, l'origine e l'ultima fase). Indica inoltre quali passaggi della configurazione iniziale hai raggiunto o saltato e se l'accesso alla registrazione dello schermo e al microfono è stato richiesto e concesso. Per ogni registrazione indica anche da dove l'hai avviata (barra degli strumenti, barra dei menu, scorciatoia, script, link URL o riga di comando) e se era la prima. Non invia mai le registrazioni, i nomi dei file, le cartelle, i titoli di finestre o app né i messaggi di errore. Non ci sono account né ID utente: l'app crea un identificatore casuale che viene sottoposto a hash prima dell'invio, e TelemetryDeck non memorizza gli indirizzi IP. Per disattivarle, apri Preferenze › Generali › Privacy e disattiva “Condividi dati di utilizzo anonimi”.
 
 Le statistiche d'uso sono attive per impostazione predefinita. Tutti i dettagli: [pagina sulla privacy](https://www.tinyrecorder.app/it/privacy).
 
@@ -151,7 +151,7 @@ Esegui `tinyrecorder help` per vedere tutti i comandi e le opzioni. `list`, `scr
 
 ### Uso con gli agenti IA
 
-Gli agenti di programmazione come Claude Code, Codex o Cursor eseguono comandi da terminale, quindi possono registrare lo schermo con `tinyrecorder`: per esempio un bug che riproducono o una demo di una funzione appena creata. Perché un agente lo sappia, aggiungi questo al `CLAUDE.md` o all'`AGENTS.md` del progetto:
+Gli agenti di programmazione come Claude Code, Codex o Cursor eseguono comandi da terminale, quindi possono registrare lo schermo con `tinyrecorder`: per esempio un bug che riproducono o una demo di una funzione appena creata. Esegui `tinyrecorder skill` per stampare la guida aggiornata, oppure aggiungi questo al `CLAUDE.md` o all'`AGENTS.md` del progetto:
 
 ```markdown
 ## Registrazione dello schermo
@@ -174,12 +174,12 @@ Per Raycast, Alfred, Comandi Rapidi e Stream Deck, TinyRecorder supporta anche i
 
 - `tinyrecorder://toggle` — avvia la registrazione dell'ultimo schermo usato (o di quello attivo), oppure ferma la registrazione corrente
 - `tinyrecorder://toggle-copy` — avvia o ferma la registrazione e copia il file salvato negli appunti
-- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — avvia una registrazione o apre un selettore (supporta `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — avvia una registrazione o apre un selettore (`?display=N` per `screen`/`toggle`, `?copy=1` e `?quiet=1` per `screen`/`area`/`audio`/`toggle`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — controlla una registrazione attiva o apre la cartella di salvataggio
 
 ## Azioni dopo la registrazione
 
-In **Preferenze → Registrazione → Dopo la registrazione**, puoi eseguire facoltativamente un **comando rapido di macOS** o uno **script personalizzato** eseguibile in background ogni volta che una registrazione viene salvata. TinyRecorder passa il percorso del file salvato come input del comando rapido oppure come `$1` e `TINYRECORDER_FILE` (insieme a `TINYRECORDER_TYPE`).
+In **Preferenze → Registrazione → Dopo la registrazione** (versione 1.8.57 o successiva), puoi eseguire facoltativamente un **comando rapido di macOS** o uno **script personalizzato** eseguibile in background ogni volta che una registrazione viene salvata (saltato per registrazioni `--quiet` / `?quiet=1`). TinyRecorder passa il percorso del file salvato come input del comando rapido oppure come `$1` e `TINYRECORDER_FILE` (insieme a `TINYRECORDER_TYPE`).
 
 ## Automazione (AppleScript)
 

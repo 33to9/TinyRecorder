@@ -439,9 +439,11 @@
 "Shortcut name" = "Nombre del atajo";
 "Switched to Default Microphone" = "Cambiado al micrófono predeterminado";
 "The macOS Shortcuts command-line tool is unavailable." = "La herramienta de línea de comandos de Atajos de macOS no está disponible.";
-"The selected file is not executable. Run \"chmod +x\" on the script first, then select it again." = "El archivo seleccionado no es ejecutable. Ejecuta primero \"chmod +x\" en el script y vuelve a seleccionarlo.";
+"The selected file is not executable. Run \"chmod +x\" on the script first, then select it again." = "El archivo seleccionado no es ejecutable. Ejecuta primero «chmod +x» en el script y vuelve a seleccionarlo.";
 "The selected microphone disconnected. Recording continues with the default microphone." = "El micrófono seleccionado se desconectó. La grabación continúa con el micrófono predeterminado.";
 "The selected script is missing or not executable." = "El script seleccionado no existe o no es ejecutable.";
 "This window cannot be resized (for example, it is fixed-size or full-screen)." = "No se puede cambiar el tamaño de esta ventana (por ejemplo, es de tamaño fijo o está en pantalla completa).";
 "Unable to Resize Window" = "No se pudo redimensionar la ventana";
 "macOS Shortcut" = "Atajo de macOS";
+"Loading…" = "Cargando…";
+"Window Size" = "Tamaño";

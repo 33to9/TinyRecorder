@@ -87,7 +87,7 @@ brew install --cask 33to9/tap/tinyrecorder
 | 螢幕錄製 | 錄製螢幕／視窗／應用程式／系統聲音 |
 | 麥克風 | 錄下你的聲音 |
 | 相機 | 攝影機懸浮視窗／發表人置前／錄製 iPhone 或 iPad |
-| 輔助使用（選用） | 僅在視窗選擇器中使用一鍵尺寸預設（720p／1080p）時需要 |
+| 輔助使用（選用） | 僅在視窗選擇器中使用一鍵預設尺寸（例如 720p／1080p）時需要 |
 
 ### 首次啟動設定
 
@@ -110,7 +110,7 @@ brew install --cask 33to9/tap/tinyrecorder
 
 ## 隱私權
 
-錄影只保存在你的 Mac 上，不會上傳。為了改善應用程式，TinyRecorder 會透過 [TelemetryDeck](https://telemetrydeck.com/privacy/) 傳送匿名使用統計：應用程式與 macOS 版本、語言、Mac 機型，以及每次錄製的類型（全螢幕、視窗、區域、音訊等）、格式、編碼器、影格速率、是否開啟麥克風、長度、是否儲存成功，錄製失敗時還有錯誤代碼。每次錄製會帶一個隨機 ID，用來關聯這些資料，它與你本人和檔案都無關。開啟錄製選擇器、選取目標或未開始錄製就關閉也會帶一個隨機選擇 ID；若應用程式在錄製或儲存途中結束或當機，下次啟動會補報該次未完成的嘗試（僅包含該隨機 ID、類型、來源與最後階段）。此外還會傳送首次引導走到了哪一步、是否中途關閉，以及是否請求並取得了螢幕錄製和麥克風權限。每次錄製還會記錄是從哪裡開始的（工具列、選單列、快速鍵、腳本或命令列工具），以及是不是第一次錄製。絕不傳送錄影內容、檔案名稱、檔案夾、視窗或應用程式標題，也不傳送錯誤訊息原文。沒有帳號或使用者 ID：應用程式會產生一個隨機識別碼，傳送前經過雜湊處理，TelemetryDeck 也不保存 IP 位址。如需關閉，請打開 偏好設定 › 一般設定 › 隱私，關閉「分享匿名使用資料」。
+錄影只保存在你的 Mac 上，不會上傳。為了改善應用程式，TinyRecorder 會透過 [TelemetryDeck](https://telemetrydeck.com/privacy/) 傳送匿名使用統計：應用程式與 macOS 版本、語言、Mac 機型，以及每次錄製的類型（全螢幕、視窗、區域、音訊等）、格式、編碼器、影格速率、是否開啟麥克風、長度、是否儲存成功，錄製失敗時還有錯誤代碼。每次錄製會帶一個隨機 ID，用來關聯這些資料，它與你本人和檔案都無關。開啟錄製選擇器、選取目標或未開始錄製就關閉也會帶一個隨機選擇 ID；若應用程式在錄製或儲存途中結束或當機，下次啟動會補報該次未完成的嘗試（僅包含該隨機 ID、類型、來源與最後階段）。此外還會傳送首次引導走到了哪一步、是否中途關閉，以及是否請求並取得了螢幕錄製和麥克風權限。每次錄製還會記錄是從哪裡開始的（工具列、選單列、快速鍵、腳本、URL 連結或命令列工具），以及是不是第一次錄製。絕不傳送錄影內容、檔案名稱、檔案夾、視窗或應用程式標題，也不傳送錯誤訊息原文。沒有帳號或使用者 ID：應用程式會產生一個隨機識別碼，傳送前經過雜湊處理，TelemetryDeck 也不保存 IP 位址。如需關閉，請打開 偏好設定 › 一般設定 › 隱私，關閉「分享匿名使用資料」。
 
 使用統計預設為開啟。詳細說明：[隱私權頁面](https://www.tinyrecorder.app/zh-Hant/privacy)。
 
@@ -151,7 +151,7 @@ tinyrecorder doctor                               # 檢查權限和儲存檔案�
 
 ### 搭配 AI 代理使用
 
-Claude Code、Codex、Cursor 等程式設計代理能執行終端機指令，所以可以用 `tinyrecorder` 錄製螢幕，例如錄下它重現的 bug，或它剛完成的功能的示範。把下面這段加到專案的 `CLAUDE.md` 或 `AGENTS.md` 裡，代理就知道怎麼使用：
+Claude Code、Codex、Cursor 等程式設計代理能執行終端機指令，所以可以用 `tinyrecorder` 錄製螢幕，例如錄下它重現的 bug，或它剛完成的功能的示範。可直接執行 `tinyrecorder skill` 取得最新指南，或把下面這段加到專案的 `CLAUDE.md` 或 `AGENTS.md` 裡：
 
 ```markdown
 ## 錄製螢幕
@@ -170,16 +170,16 @@ macOS 仍會請你授權一次螢幕錄製，以及允許終端機控制 TinyRec
 
 ## URL Scheme
 
-針對 Raycast、Alfred、捷徑與 Stream Deck，TinyRecorder 支援透過 `tinyrecorder://` 連結快速控制（1.8.57 及以上版本）。使用前請先在 **偏好設定 → 一般設定** 中開啟 **允許 URL Scheme 自動化**（預設關閉，防止網頁連結意外觸發錄影）。
+針對 Raycast、Alfred、捷徑與 Stream Deck，TinyRecorder 支援透過 `tinyrecorder://` 連結快速控制（1.8.57 及以上版本）。使用前請先在 **偏好設定 → 一般設定** 中開啟 **允許 URL Scheme 自動化**（預設關閉，防止網頁連結意外觸發錄製）。
 
 - `tinyrecorder://toggle` — 開始錄製上次選取（或目前游標所在）的螢幕，或停止進行中的錄製
 - `tinyrecorder://toggle-copy` — 開始／停止錄製，並在儲存完成後將檔案複製到剪貼簿
-- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 開始錄製或打開對應選擇器（支援 `?display=N`、`?copy=1`、`?quiet=1`）
+- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 開始錄製或打開對應選擇器（`?display=N` 適用於 `screen`/`toggle`，`?copy=1` 與 `?quiet=1` 適用於 `screen`/`area`/`audio`/`toggle`）
 - `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 控制目前錄製或打開儲存檔案夾
 
-## 錄後自動動作
+## 錄製後自動動作
 
-在 **偏好設定 → 錄製設定 → 錄影完成後** 中，可依需求設定每次儲存完成後在背景執行一個 **macOS 捷徑** 或可執行 **自訂指令碼**。TinyRecorder 會將儲存的檔案路徑作為捷徑輸入，或透過 `$1` 與 `TINYRECORDER_FILE`（及 `TINYRECORDER_TYPE`）傳入指令碼。
+在 **偏好設定 → 錄製設定 → 錄製完成後** 中（1.8.57 及以上版本），可依需求設定每次儲存完成後在背景執行一個 **macOS 捷徑** 或可執行 **自訂指令碼**（`--quiet`／`?quiet=1` 靜默錄製時會自動略過）。TinyRecorder 會將儲存的檔案路徑作為捷徑輸入，或透過 `$1` 與 `TINYRECORDER_FILE`（及 `TINYRECORDER_TYPE`）傳入指令碼。
 
 ## 自動化（AppleScript）
 

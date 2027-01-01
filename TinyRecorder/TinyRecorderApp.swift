@@ -128,6 +128,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var qmaWindows: [URL: NSWindow] = [:]
     private var qmaWindowCloseObservers: [URL: NSObjectProtocol] = [:]
     private var pendingSchemeURLs: [URL] = []
+    private var urlSchemeGeneration = 0
+    private var urlSchemeStartInFlight = false
+    var areaSelectionCopyToClipboard = false
+    var areaSelectionQuiet = false
     var filter: SCContentFilter?
     var isResizing = false
 
@@ -388,18 +392,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         switch action {
         case "toggle", "toggle-copy":
             let copy = wantCopy || (action == "toggle-copy")
+            if urlSchemeStartInFlight {
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = false
+                return
+            }
             if SCContext.streamType != nil || countdownPanel.isVisible {
                 if copy && SCContext.streamType != nil {
                     SCContext.recCopyToClipboard = true
+                }
+                if SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.stream == nil {
+                    SCContext.streamQueue.sync { SCContext.isStopping = true }
                 }
                 dockStopRecording()
             } else {
                 startSchemeScreenRecording(displayNumber: displayNumber, copy: copy, quiet: wantQuiet)
             }
         case "stop":
+            if urlSchemeStartInFlight {
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = false
+            }
             if SCContext.streamType != nil || countdownPanel.isVisible {
                 if wantCopy && SCContext.streamType != nil {
                     SCContext.recCopyToClipboard = true
+                }
+                if SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.stream == nil {
+                    SCContext.streamQueue.sync { SCContext.isStopping = true }
                 }
                 dockStopRecording()
             }
@@ -418,7 +437,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         case "mute", "toggle-mic":
             SCContext.toggleMicrophoneMute()
         case "discard":
-            if SCContext.stream != nil {
+            if urlSchemeStartInFlight {
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = false
+            }
+            if countdownPanel.isVisible {
+                cancelActiveCountdown()
+            } else if SCContext.stream != nil {
                 SCContext.discardRecording()
             }
         case "open-folder", "open-recordings":
@@ -429,7 +454,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 _ = fd.fileExists(atPath: dir, isDirectory: &isDir)
             }
             if isDir.boolValue {
-                NSWorkspace.shared.open(URL(fileURLWithPath: dir, isDirectory: true))
+                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: dir)
             }
         case "record", "start":
             guard SCContext.streamType == nil && !countdownPanel.isVisible else { return }
@@ -438,22 +463,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             case "screen", "display":
                 startSchemeScreenRecording(displayNumber: displayNumber, copy: wantCopy, quiet: wantQuiet)
             case "area":
-                withFreshScreenContent {
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = true
+                let gen = urlSchemeGeneration
+                withFreshScreenContent(onFailure: { _ in
+                    if self.urlSchemeGeneration == gen { self.urlSchemeStartInFlight = false }
+                }) {
+                    guard self.urlSchemeGeneration == gen else { return }
+                    self.urlSchemeStartInFlight = false
                     guard SCContext.streamType == nil && !countdownPanel.isVisible else { return }
                     closeAllWindow()
                     Analytics.recordingSource = "url"
-                    SCContext.nextCopyToClipboard = wantCopy
-                    SCContext.nextQuiet = wantQuiet
-                    AppDelegate.shared.startAreaSelection()
+                    AppDelegate.shared.startAreaSelection(copyToClipboard: wantCopy, quiet: wantQuiet)
                 }
             case "window":
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = false
                 closeAllWindow()
                 Analytics.recordingSource = "url"
                 createNewWindow(view: WinSelector(), title: "Window Selector".local)
+                NSApp.activate(ignoringOtherApps: true)
             case "app", "application":
+                urlSchemeGeneration += 1
+                urlSchemeStartInFlight = false
                 closeAllWindow()
                 Analytics.recordingSource = "url"
                 createNewWindow(view: AppSelector(), title: "App Selector".local)
+                NSApp.activate(ignoringOtherApps: true)
             case "audio", "system-audio":
                 guard #available(macOS 13, *) else { return }
                 startSchemeAudioRecording(copy: wantCopy, quiet: wantQuiet)
@@ -466,11 +502,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     private func startSchemeScreenRecording(displayNumber: Int?, copy: Bool, quiet: Bool) {
+        urlSchemeGeneration += 1
+        urlSchemeStartInFlight = true
+        let gen = urlSchemeGeneration
         Analytics.recordingSource = "url"
         let requestID = Analytics.recordingRequested(.screen)
         withFreshScreenContent(onFailure: { step in
+            if self.urlSchemeGeneration == gen { self.urlSchemeStartInFlight = false }
             Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError, id: requestID)
         }) {
+            guard self.urlSchemeGeneration == gen else {
+                Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
+                return
+            }
+            self.urlSchemeStartInFlight = false
             guard requestID == Analytics.pendingRequestID else { return }
             if SCContext.streamType != nil || countdownPanel.isVisible {
                 Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
@@ -502,11 +547,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @available(macOS 13, *)
     private func startSchemeAudioRecording(copy: Bool, quiet: Bool) {
+        urlSchemeGeneration += 1
+        urlSchemeStartInFlight = true
+        let gen = urlSchemeGeneration
         Analytics.recordingSource = "url"
         let requestID = Analytics.recordingRequested(.systemaudio)
         withFreshScreenContent(onFailure: { step in
+            if self.urlSchemeGeneration == gen { self.urlSchemeStartInFlight = false }
             Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID)
         }) {
+            guard self.urlSchemeGeneration == gen else {
+                Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
+                return
+            }
+            self.urlSchemeStartInFlight = false
             guard requestID == Analytics.pendingRequestID else { return }
             if SCContext.streamType != nil || countdownPanel.isVisible {
                 Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
@@ -870,11 +924,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             // 无录屏权限时不显示底部工具栏：工具栏在悬浮层，小屏幕上会盖住引导窗的
             // 「点击授权」按钮。引导完成授权并重启后，下次启动正常显示工具栏。
             showScreenPermissionGuide()
-        } else if !pendingSchemeURLs.isEmpty {
-            let queued = pendingSchemeURLs
+        } else if let finalURL = pendingSchemeURLs.last {
             pendingSchemeURLs.removeAll()
-            for url in queued {
-                handleSchemeURL(url)
+            handleSchemeURL(finalURL)
+            if !ud.bool(forKey: allowURLSchemeKey) && !showOnDock && !showMenubar {
+                Analytics.toolbarWillOpen(from: "launch")
+                _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
             }
         } else if showOnDock || !showMenubar {
             // Dock 图标和菜单栏图标都关掉时，启动后也要显示录制工具栏，否则看起来像没打开

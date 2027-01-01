@@ -83,7 +83,6 @@ struct ScreenSelector: View {
                                                     let isSelected = selectedDisplayID == item.screen.displayID
                                                     Button(action: {
                                                         selectedDisplayID = item.screen.displayID
-                                                        ud.set(Int(item.screen.displayID), forKey: lastDisplayIDKey)
                                                         Analytics.pickerTargetSelected("screen")
                                                     }, label: {
                                                         ZStack {

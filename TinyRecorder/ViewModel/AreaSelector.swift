@@ -127,6 +127,8 @@ struct AreaSelector: View {
     
     var screen: SCDisplay!
     var generation: Int = 0
+    var copyToClipboard: Bool = false
+    var quiet: Bool = false
     var appDelegate = AppDelegate.shared
     
     var body: some View {
@@ -282,8 +284,10 @@ struct AreaSelector: View {
         window.backgroundColor = NSColor.clear
         window.contentView = NSHostingView(rootView: DashWindow())
         window.orderFront(self)
-        appDelegate.createCountdownPanel(screen: screen) {
+        appDelegate.createCountdownPanel(screen: screen, seconds: quiet ? 0 : nil) {
             SCContext.autoStop = autoStop
+            SCContext.nextQuiet = quiet
+            SCContext.nextCopyToClipboard = copyToClipboard
             appDelegate.prepRecord(type: "area", screens: screen, windows: nil, applications: nil)
         }
     }
