@@ -536,7 +536,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10863;
+				CURRENT_PROJECT_VERSION = 10864;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"TinyRecorder/Preview Content\"";
 				DEVELOPMENT_TEAM = "";
@@ -556,7 +556,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.3;
-				MARKETING_VERSION = 1.8.63;
+				MARKETING_VERSION = 1.8.64;
 				PRODUCT_BUNDLE_IDENTIFIER = com.33to9.TinyRecorder;
 				PRODUCT_NAME = TinyRecorder;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -574,7 +574,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 10863;
+				CURRENT_PROJECT_VERSION = 10864;
 				DEAD_CODE_STRIPPING = YES;
 				DEPLOYMENT_POSTPROCESSING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"TinyRecorder/Preview Content\"";
@@ -595,7 +595,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.3;
-				MARKETING_VERSION = 1.8.63;
+				MARKETING_VERSION = 1.8.64;
 				PRODUCT_BUNDLE_IDENTIFIER = com.33to9.TinyRecorder;
 				PRODUCT_NAME = TinyRecorder;
 				PROVISIONING_PROFILE_SPECIFIER = "";
