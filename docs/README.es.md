@@ -87,6 +87,7 @@ Usa **Buscar actualizaciones…** en la app: no tienes que descargar nada, no ap
 | Grabación de pantalla | Grabar la pantalla / una ventana / una app / el audio del sistema |
 | Micrófono | Grabar tu voz |
 | Cámara | Superposición de cámara / Superposición del presentador / grabación de un iPhone o iPad |
+| Accesibilidad (opcional) | Solo necesario si usas los tamaños predefinidos de ventana (720p / 1080p) en el selector de ventanas |
 
 ### Configuración en el primer inicio
 
@@ -175,6 +176,10 @@ Para Raycast, Alfred, Atajos y Stream Deck, TinyRecorder también admite enlaces
 - `tinyrecorder://toggle-copy` — inicia o detiene la grabación y copia el archivo terminado al portapapeles
 - `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — inicia una grabación o abre un selector (admite `?display=N`, `?copy=1`, `?quiet=1`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — controla la grabación activa o abre la carpeta de guardado
+
+## Acciones tras grabar
+
+En **Ajustes → Grabación → Después de grabar**, puedes ejecutar opcionalmente un **atajo de macOS** o un **script personalizado** ejecutable en segundo plano cada vez que se guarda una grabación. TinyRecorder pasa la ruta del archivo guardado como entrada del atajo o como `$1` y `TINYRECORDER_FILE` (junto con `TINYRECORDER_TYPE`).
 
 ## Automatización (AppleScript)
 

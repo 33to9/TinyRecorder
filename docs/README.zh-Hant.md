@@ -87,6 +87,7 @@ brew install --cask 33to9/tap/tinyrecorder
 | 螢幕錄製 | 錄製螢幕／視窗／應用程式／系統聲音 |
 | 麥克風 | 錄下你的聲音 |
 | 相機 | 攝影機懸浮視窗／發表人置前／錄製 iPhone 或 iPad |
+| 輔助使用（選用） | 僅在視窗選擇器中使用一鍵尺寸預設（720p／1080p）時需要 |
 
 ### 首次啟動設定
 
@@ -175,6 +176,10 @@ macOS 仍會請你授權一次螢幕錄製，以及允許終端機控制 TinyRec
 - `tinyrecorder://toggle-copy` — 開始／停止錄製，並在儲存完成後將檔案複製到剪貼簿
 - `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 開始錄製或打開對應選擇器（支援 `?display=N`、`?copy=1`、`?quiet=1`）
 - `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 控制目前錄製或打開儲存檔案夾
+
+## 錄後自動動作
+
+在 **偏好設定 → 錄製設定 → 錄影完成後** 中，可依需求設定每次儲存完成後在背景執行一個 **macOS 捷徑** 或可執行 **自訂指令碼**。TinyRecorder 會將儲存的檔案路徑作為捷徑輸入，或透過 `$1` 與 `TINYRECORDER_FILE`（及 `TINYRECORDER_TYPE`）傳入指令碼。
 
 ## 自動化（AppleScript）
 

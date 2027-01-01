@@ -322,6 +322,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func applicationWillTerminate(_ aNotification: Notification) {
+        MicPreviewMonitor.shared.stopAll()
         stopActiveRecording(reason: "appQuit")
         Analytics.appWillTerminate()
     }
@@ -651,7 +652,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 "autoCamera": "",
                 "cameraShape": "rounded",
                 "savedArea": [String: [String: CGFloat]](),
-                allowURLSchemeKey: false
+                allowURLSchemeKey: false,
+                micGainKey: 1.0,
+                postRecordActionKey: "none",
+                postRecordShortcutKey: "",
+                postRecordScriptKey: ""
             ]
         )
         
@@ -1976,6 +1981,14 @@ let windowStartBarOriginKey = "windowStartBarOrigin"
 let lastDisplayIDKey = "lastDisplayID"
 /// UserDefaults key enabling tinyrecorder:// URL scheme automation (opt-in, off by default)
 let allowURLSchemeKey = "allowURLScheme"
+/// UserDefaults key for microphone gain multiplier (1.0...2.0, default 1.0)
+let micGainKey = "micGain"
+/// UserDefaults key for post-recording action mode ("none", "shortcut", "script")
+let postRecordActionKey = "postRecordAction"
+/// UserDefaults key for the macOS Shortcuts name to run after recording
+let postRecordShortcutKey = "postRecordShortcut"
+/// UserDefaults key for the executable script path to run after recording
+let postRecordScriptKey = "postRecordScript"
 /// Title of the Start toolbar shown after clicking a window (Window Area / click to select)
 let windowStartBarTitle = "Window Start Bar"
 
@@ -2063,7 +2076,7 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     default: width = mini ? 78.0 : 158.0
     }
     if SCContext.streamType != nil && SCContext.recMic && SCContext.streamType != .idevice {
-        width += 20.0
+        width += mini ? 20.0 : 32.0
     }
     return width
 }

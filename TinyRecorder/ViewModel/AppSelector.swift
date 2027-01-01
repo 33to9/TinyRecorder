@@ -294,6 +294,7 @@ class AppSelectorViewModel: ObservableObject {
 
 struct OptionsView: View {
     @State private var micList = SCContext.getMicrophone()
+    @State private var previewToken = UUID()
     
     @AppStorage("frameRate")      private var frameRate: Int = 60
     @AppStorage("videoQuality")   private var videoQuality: Double = 1.0
@@ -420,8 +421,13 @@ struct OptionsView: View {
                         }
                         .fixedSize()
                         .toggleStyle(.checkbox)
-                        .onChange(of: recordMic) { _ in
-                            Task { await SCContext.performMicCheck() }
+                        .onChange(of: recordMic) { newValue in
+                            Task {
+                                await SCContext.performMicCheck()
+                                await MainActor.run {
+                                    MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
+                                }
+                            }
                         }
                         .onAppear{ if micList.isEmpty { recordMic = false } }
                         .disabled(micList.isEmpty)
@@ -439,6 +445,13 @@ struct OptionsView: View {
                             let list = micList.map({ $0.localizedName })
                             if !list.contains(micDevice) { micDevice = "default" }
                         }
+                        .onChange(of: micDevice) { _ in
+                            if recordMic { MicPreviewMonitor.shared.refreshDevice() }
+                        }
+                        if recordMic {
+                            PreRecordMicMeterView(enabled: recordMic)
+                                .padding(.leading, 3)
+                        }
                         Spacer().frame(width: 5)
                         if micDevice != "default" && enableAEC && recordMic {
                             Button("⚠️", action: {
@@ -455,13 +468,57 @@ struct OptionsView: View {
                 }.padding(.trailing, isMacOS12 ? 0 : -17)
             }
         }
+        .onAppear {
+            if recordMic {
+                MicPreviewMonitor.shared.setClient(previewToken, active: true)
+            }
+        }
+        .onDisappear {
+            MicPreviewMonitor.shared.setClient(previewToken, active: false)
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
+            if recordMic { MicPreviewMonitor.shared.refreshDevice() }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
             if micList.isEmpty { recordMic = false }
             if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
+            MicPreviewMonitor.shared.setClient(previewToken, active: recordMic)
+            if recordMic { MicPreviewMonitor.shared.refreshDevice() }
+        }
+    }
+}
+
+/// Isolated 12 Hz pre-record microphone meter inside picker toolbars.
+private struct PreRecordMicMeterView: View {
+    let enabled: Bool
+    @State private var level: Float = 0
+    private let meterTimer = Timer.publish(every: 1.0 / 12.0, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 1.5) {
+            ForEach(0..<4, id: \.self) { idx in
+                let threshold = Float(idx) * 0.22 + 0.05
+                let lit = enabled && level >= threshold
+                let barHeight: CGFloat = CGFloat(4 + idx * 2)
+                let color: Color = (idx == 3 && level > 0.85) ? .orange : .green
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(lit ? color : Color.secondary.opacity(0.28))
+                    .frame(width: 2.5, height: barHeight)
+            }
+        }
+        .frame(width: 15, height: 11, alignment: .bottom)
+        .help("Live microphone input level".local)
+        .accessibilityHidden(true)
+        .onReceive(meterTimer) { _ in
+            let next: Float = enabled ? AudioLevelMonitor.shared.readPreviewLevel() : 0
+            if abs(next - level) > 0.02 || (next == 0 && level != 0) {
+                level = next
+            }
+        }
+        .onChange(of: enabled) { isOn in
+            if !isOn { level = 0 }
         }
     }
 }

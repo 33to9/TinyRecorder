@@ -361,9 +361,14 @@ struct RecorderView: View {
     @AppStorage("copyToClipboard")  private var copyToClipboard: Bool = false
     @AppStorage("autoCamera")       private var autoCamera: String = ""
     @AppStorage("cameraShape")      private var cameraShape: String = "rounded"
+    @AppStorage(postRecordActionKey)   private var postRecordAction: String = "none"
+    @AppStorage(postRecordShortcutKey) private var postRecordShortcut: String = ""
+    @AppStorage(postRecordScriptKey)   private var postRecordScript: String = ""
     
     @State private var userColor: Color = Color.black
     @State private var cameras = SCContext.getCameras()
+    @State private var availableShortcuts = [String]()
+    @State private var showScriptNotExecutableAlert = false
 
     var body: some View {
         SForm(spacing: 10) {
@@ -398,6 +403,63 @@ struct RecorderView: View {
                 SToggle("Copy the recording to the clipboard", isOn: $copyToClipboard)
                 SDivider()
                 SToggle("Show on-screen controller when the menu bar icon is hidden", isOn: $showFloatingController, tips: "When the menu bar icon can't be seen (e.g. behind the notch or hidden by a menu bar manager), a small controller with the timer appears at the top of the screen. Turn this off to never show it; use the hotkeys to stop or pause.")
+            }
+            SGroupBox(label: "After Recording") {
+                SPicker("Run After Saving", selection: $postRecordAction,
+                        tips: "Optionally run a macOS Shortcut or executable script in the background whenever a recording is saved. The saved file path is passed as input ($1 and TINYRECORDER_FILE).") {
+                    Text("Off").tag("none")
+                    Text("macOS Shortcut").tag("shortcut")
+                    Text("Custom Script").tag("script")
+                }
+                .onChange(of: postRecordAction) { mode in
+                    if mode == "shortcut" && availableShortcuts.isEmpty {
+                        PostRecordAction.listShortcuts { availableShortcuts = $0 }
+                    }
+                }
+                if postRecordAction == "shortcut" {
+                    SDivider()
+                    SItem(label: "Shortcut Name") {
+                        TextField("Shortcut name", text: $postRecordShortcut)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 190)
+                        Menu {
+                            if availableShortcuts.isEmpty {
+                                Text("No Shortcuts Found")
+                            } else {
+                                ForEach(availableShortcuts, id: \.self) { name in
+                                    Button(name) { postRecordShortcut = name }
+                                }
+                            }
+                            Divider()
+                            Button("Refresh") {
+                                PostRecordAction.listShortcuts { availableShortcuts = $0 }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+                } else if postRecordAction == "script" {
+                    SDivider()
+                    SItem(label: "Script") {
+                        Text(postRecordScript.isEmpty ? "None".local : postRecordScript.lastPathComponent)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(postRecordScript)
+                        Button("Select...") { choosePostRecordScript() }
+                    }
+                    if !postRecordScript.isEmpty && !fd.isExecutableFile(atPath: postRecordScript) {
+                        Label("The selected script is missing or not executable.".local,
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             SGroupBox(label: "Camera") {
                 SPicker("Open Camera When Recording Starts", selection: $autoCamera) {
@@ -438,12 +500,37 @@ struct RecorderView: View {
         .onAppear {
             userColor = ud.color(forKey: "userColor") ?? Color.black
             cameras = SCContext.getCameras()
+            if postRecordAction == "shortcut" && availableShortcuts.isEmpty {
+                PostRecordAction.listShortcuts { availableShortcuts = $0 }
+            }
+        }
+        .alert("Script Not Executable", isPresented: $showScriptNotExecutableAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The selected file is not executable. Run \"chmod +x\" on the script first, then select it again.")
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
             cameras = SCContext.getCameras()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
             cameras = SCContext.getCameras()
+        }
+    }
+
+    private func choosePostRecordScript() {
+        let openPanel = NSOpenPanel()
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = false
+        openPanel.allowsMultipleSelection = false
+        if !postRecordScript.isEmpty {
+            openPanel.directoryURL = URL(fileURLWithPath: postRecordScript).deletingLastPathComponent()
+        }
+        if openPanel.runModal() == .OK, let path = openPanel.urls.first?.path {
+            guard fd.isExecutableFile(atPath: path) else {
+                showScriptNotExecutableAlert = true
+                return
+            }
+            postRecordScript = path
         }
     }
 }
@@ -457,6 +544,7 @@ struct OutputView: View {
     @AppStorage("remuxAudio")       private var remuxAudio: Bool = true
     @AppStorage("enableAEC")        private var enableAEC: Bool = false
     @AppStorage("AECLevel")         private var AECLevel: String = "mid"
+    @AppStorage(micGainKey)         private var micGain: Double = 1.0
     @AppStorage("withAlpha")        private var withAlpha: Bool = false
     @AppStorage("allowBFrames")     private var allowBFrames: Bool = false
     @AppStorage("saveDirectory")    private var saveDirectory: String?
@@ -496,6 +584,19 @@ struct OutputView: View {
                         Text("Mid").tag("mid")
                         Text("Max").tag("max")
                     }.disabled(!enableAEC)
+                }
+                SDivider()
+                SItem(label: "Microphone Gain") {
+                    SInfoButton(tips: "Boosts microphone volume during recording (up to 200%) with soft limiting to prevent clipping. Useful for quiet built-in microphones.")
+                    Slider(value: $micGain, in: 1.0...2.0, step: 0.05)
+                        .frame(width: 150)
+                        .onChange(of: micGain) { newValue in
+                            AudioLevelMonitor.shared.setGain(newValue)
+                        }
+                    Text(verbatim: "\(Int(round(micGain * 100)))%")
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                        .frame(width: 40, alignment: .trailing)
                 }
             }
             SGroupBox(label: "Video") {

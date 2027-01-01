@@ -87,6 +87,7 @@ Use **Check for Updates…** inside the app: no download, no Gatekeeper warning,
 | Screen Recording | Recording screen / window / app / system audio |
 | Microphone | Recording your voice |
 | Camera | Camera overlay / Presenter Overlay / recording an iPhone or iPad |
+| Accessibility (optional) | Only needed if you use the window resize presets (720p / 1080p) in Window Selector |
 
 ### First-launch setup
 
@@ -175,6 +176,10 @@ For Raycast, Alfred, Shortcuts, and Stream Deck, TinyRecorder also supports `tin
 - `tinyrecorder://toggle-copy` — toggle recording and copy the finished file to the clipboard
 - `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — start recording or open a picker (supports `?display=N`, `?copy=1`, `?quiet=1`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — control an active recording or open the save folder
+
+## Post-Recording Actions
+
+In **Preferences → Recorder → After Recording**, you can optionally run a **macOS Shortcut** or an executable **Custom Script** in the background every time a recording finishes saving. TinyRecorder passes the saved file path as Shortcut input or as `$1` and `TINYRECORDER_FILE` (with `TINYRECORDER_TYPE`) to your script.
 
 ## Automation (AppleScript)
 

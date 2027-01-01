@@ -148,16 +148,7 @@ struct StatusBarItem: View {
                                         .help((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local)
                                         .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
-                                        Button(action: {
-                                            SCContext.toggleMicrophoneMute()
-                                        }, label: {
-                                            Image(systemName: popoverState.isMicMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
-                                                .font(.system(size: 16))
-                                                .foregroundStyle(popoverState.isMicMuted ? .red : .white)
-                                                .frame(width: 16, alignment: .center)
-                                        }).buttonStyle(.plain)
-                                            .help((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local)
-                                            .accessibilityLabel(Text((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local))
+                                        LiveMicControlView(isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused, showBars: false)
                                     }
                                 } else {
                                     Button(action:{
@@ -223,16 +214,7 @@ struct StatusBarItem: View {
                                         .help((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local)
                                         .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
-                                        Button(action: {
-                                            SCContext.toggleMicrophoneMute()
-                                        }, label: {
-                                            Image(systemName: popoverState.isMicMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
-                                                .font(.system(size: 16))
-                                                .foregroundStyle(popoverState.isMicMuted ? .red : .white)
-                                                .frame(width: 16, alignment: .center)
-                                        }).buttonStyle(.plain)
-                                            .help((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local)
-                                            .accessibilityLabel(Text((popoverState.isMicMuted ? "Unmute Microphone" : "Mute Microphone").local))
+                                        LiveMicControlView(isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused, showBars: true)
                                     }
                                 }
                                 Text(recordingLength)
@@ -429,5 +411,57 @@ func updateStatusBar() {
         button.frame = iconView.frame
         button.setAccessibilityLabel("TinyRecorder")
         statusBarItem.isVisible = true
+    }
+}
+
+/// Isolated 12 Hz microphone mute toggle and mini level meter so voice redraws never
+/// trigger re-layout of the enclosing StatusBarItem.
+private struct LiveMicControlView: View {
+    let isMuted: Bool
+    let isPaused: Bool
+    let showBars: Bool
+    @State private var level: Float = 0
+    private let meterTimer = Timer.publish(every: 1.0 / 12.0, on: .main, in: .common).autoconnect()
+
+    private var isActive: Bool { !isMuted && !isPaused }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Button(action: {
+                SCContext.toggleMicrophoneMute()
+            }, label: {
+                Image(systemName: isMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(isMuted ? .red : (!showBars && level > 0.14 ? .green : .white))
+                    .frame(width: 16, alignment: .center)
+            })
+            .buttonStyle(.plain)
+            .help((isMuted ? "Unmute Microphone" : "Mute Microphone").local)
+            .accessibilityLabel(Text((isMuted ? "Unmute Microphone" : "Mute Microphone").local))
+            if showBars {
+                HStack(alignment: .bottom, spacing: 1.5) {
+                    ForEach(0..<3, id: \.self) { idx in
+                        let threshold = Float(idx) * 0.30 + 0.06
+                        let lit = isActive && level >= threshold
+                        let barHeight: CGFloat = CGFloat(4 + idx * 3)
+                        let activeColor: Color = (idx == 2 && level > 0.85) ? .yellow : .green
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(lit ? activeColor : Color.white.opacity(0.28))
+                            .frame(width: 2.5, height: barHeight)
+                    }
+                }
+                .frame(width: 10, height: 12, alignment: .bottom)
+                .accessibilityHidden(true)
+            }
+        }
+        .onReceive(meterTimer) { _ in
+            let next: Float = isActive ? AudioLevelMonitor.shared.readLiveLevel() : 0
+            if abs(next - level) > 0.02 || (next == 0 && level != 0) {
+                level = next
+            }
+        }
+        .onChange(of: isActive) { active in
+            if !active { level = 0 }
+        }
     }
 }

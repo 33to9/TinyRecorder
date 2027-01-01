@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os.lock
 import UserNotifications
 import ScreenCaptureKit
 import AVFoundation
@@ -93,6 +94,9 @@ extension AppDelegate {
             SCContext.nextCopyToClipboard = false
             return
         }
+        // Stop any picker mic preview before capture opens the microphone hardware.
+        MicPreviewMonitor.shared.stopAll()
+        AudioLevelMonitor.shared.syncGainFromDefaults()
         // A script's output path belongs to this recording only.
         SCContext.recOutputBase = SCContext.nextOutputBase
         SCContext.nextOutputBase = nil
@@ -1276,6 +1280,8 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private var audioInput: AVCaptureDeviceInput?
     private var audioDataOutput: AVCaptureAudioDataOutput?
     private var disconnectObserver: NSObjectProtocol?
+    /// Incremented whenever recording stops cleanly so a queued disconnect fallback is cancelled.
+    private var fallbackGeneration = 0
 
     @discardableResult
     func setupAudioCapture() -> Bool {
@@ -1307,19 +1313,27 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
 
         // Create audio data output
         let output = AVCaptureAudioDataOutput()
-        // Interfaces with more than 2 inputs: the microphone track is stereo, and appending
-        // their native multi-channel buffers failed and stopped the recording (#133).
-        // Ask for the first two channels as 32-bit float PCM instead.
+        // Normalize external microphones (including multi-channel interfaces #133 and 24-bit USB mics)
+        // to at most stereo 32-bit float PCM and record that target format in SCContext.micTapFormat.
+        // If this microphone disconnects mid-recording, SCContext.startMicTap() converts the fallback
+        // default microphone into the exact same format so AVAssetWriterInput keeps recording seamlessly.
         if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(audioDevice.activeFormat.formatDescription)?.pointee,
-           asbd.mChannelsPerFrame > 2 {
+           asbd.mSampleRate > 0, asbd.mChannelsPerFrame > 0 {
+            let channels = min(max(1, Int(asbd.mChannelsPerFrame)), 2)
             output.audioSettings = [
                 AVFormatIDKey: kAudioFormatLinearPCM,
                 AVSampleRateKey: asbd.mSampleRate,
-                AVNumberOfChannelsKey: 2,
+                AVNumberOfChannelsKey: channels,
                 AVLinearPCMBitDepthKey: 32,
                 AVLinearPCMIsFloatKey: true,
                 AVLinearPCMIsNonInterleaved: false,
             ]
+            SCContext.micTapFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: asbd.mSampleRate,
+                channels: AVAudioChannelCount(channels),
+                interleaved: true
+            )
         }
         // 与 SCStream 回调共用串行队列，避免与停止流程竞争
         output.setSampleBufferDelegate(self, queue: SCContext.streamQueue)
@@ -1334,14 +1348,31 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         captureSession = session
         audioInput = input
         audioDataOutput = output
+        let generation = fallbackGeneration
         disconnectObserver = NotificationCenter.default.addObserver(forName: .AVCaptureDeviceWasDisconnected, object: audioDevice, queue: .main) { [weak self] _ in
             guard let self, self.captureSession === session else { return }
-            self.stop()
-            SCContext.showNotification(
-                title: "Microphone Unavailable".local,
-                body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
-                id: "quickrecorder.error.\(UUID().uuidString)"
-            )
+            self.stopCaptureOnly()
+            AudioLevelMonitor.shared.resetLive()
+            // Give CoreAudio a brief moment to settle the system default input after unplugging.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self, self.fallbackGeneration == generation else { return }
+                let stillRecording = SCContext.streamType != nil && SCContext.streamQueue.sync { !SCContext.isStopping }
+                guard stillRecording else { return }
+                do {
+                    try SCContext.startMicTap()
+                    SCContext.showNotification(
+                        title: "Switched to Default Microphone".local,
+                        body: "The selected microphone disconnected. Recording continues with the default microphone.".local,
+                        id: "quickrecorder.mic.fallback"
+                    )
+                } catch {
+                    SCContext.showNotification(
+                        title: "Microphone Unavailable".local,
+                        body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
+                        id: "quickrecorder.error.\(UUID().uuidString)"
+                    )
+                }
+            }
         }
         return true
     }
@@ -1351,8 +1382,8 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             session.startRunning()
         }
     }
-    
-    func stop() {
+
+    private func stopCaptureOnly() {
         if let observer = disconnectObserver {
             NotificationCenter.default.removeObserver(observer)
             disconnectObserver = nil
@@ -1363,6 +1394,11 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         captureSession = nil
         audioInput = nil
         audioDataOutput = nil
+    }
+    
+    func stop() {
+        fallbackGeneration += 1
+        stopCaptureOnly()
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -1467,5 +1503,469 @@ extension AVAudioPCMBuffer {
         ) == noErr else { return nil }
 
         return sampleBuffer
+    }
+}
+
+// MARK: - Microphone Level Meter, Soft-Clip Gain & Pre-Record Preview
+
+/// Lock-protected scalar store bridging real-time audio callbacks to low-frequency (12 Hz)
+/// SwiftUI meters without touching MainActor or dispatching per audio buffer.
+final class AudioLevelMonitor {
+    static let shared = AudioLevelMonitor()
+
+    private let lock: os_unfair_lock_t
+    private var liveLevel: Float = 0
+    private var liveUpdatedAt: CFAbsoluteTime = 0
+    private var previewLevel: Float = 0
+    private var previewUpdatedAt: CFAbsoluteTime = 0
+    private var _gain: Float = 1.0
+
+    private init() {
+        lock = .allocate(capacity: 1)
+        lock.initialize(to: os_unfair_lock())
+        syncGainFromDefaults()
+    }
+
+    deinit {
+        lock.deinitialize(count: 1)
+        lock.deallocate()
+    }
+
+    var currentGain: Float {
+        os_unfair_lock_lock(lock)
+        let g = _gain
+        os_unfair_lock_unlock(lock)
+        return g
+    }
+
+    func setGain(_ value: Double) {
+        let clamped = Float(min(max(value, 1.0), 2.0))
+        os_unfair_lock_lock(lock)
+        _gain = clamped
+        os_unfair_lock_unlock(lock)
+    }
+
+    func syncGainFromDefaults() {
+        let stored = ud.object(forKey: micGainKey) as? Double ?? 1.0
+        setGain(stored)
+    }
+
+    func pushLiveLevel(_ level: Float) {
+        let clamped = min(max(level, 0), 1)
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        let age = now - liveUpdatedAt
+        let decayed: Float = (age >= 0 && age < 0.35) ? liveLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        liveLevel = max(clamped, decayed * 0.8)
+        liveUpdatedAt = now
+        os_unfair_lock_unlock(lock)
+    }
+
+    func readLiveLevel() -> Float {
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        let age = now - liveUpdatedAt
+        let val: Float = (age >= 0 && age < 0.35) ? liveLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        os_unfair_lock_unlock(lock)
+        return val
+    }
+
+    func resetLive() {
+        os_unfair_lock_lock(lock)
+        liveLevel = 0
+        liveUpdatedAt = 0
+        os_unfair_lock_unlock(lock)
+    }
+
+    func pushPreviewLevel(_ level: Float) {
+        let clamped = min(max(level, 0), 1)
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        let age = now - previewUpdatedAt
+        let decayed: Float = (age >= 0 && age < 0.35) ? previewLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        previewLevel = max(clamped, decayed * 0.8)
+        previewUpdatedAt = now
+        os_unfair_lock_unlock(lock)
+    }
+
+    func readPreviewLevel() -> Float {
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        let age = now - previewUpdatedAt
+        let val: Float = (age >= 0 && age < 0.35) ? previewLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        os_unfair_lock_unlock(lock)
+        return val
+    }
+
+    func resetPreview() {
+        os_unfair_lock_lock(lock)
+        previewLevel = 0
+        previewUpdatedAt = 0
+        os_unfair_lock_unlock(lock)
+    }
+}
+
+/// Zero-allocation PCM peak meter supporting 16-bit, 24-bit packed, 32-bit int, and
+/// 32/64-bit float buffers (both interleaved and non-interleaved, little or big endian).
+enum AudioMeter {
+    @inline(__always)
+    static func softClip(_ x: Float) -> Float {
+        let ax = abs(x)
+        let knee: Float = 0.7
+        if ax <= knee { return x }
+        let ceiling: Float = 1.0 - knee
+        let compressed = knee + ceiling * tanhf((ax - knee) / ceiling)
+        return x >= 0 ? compressed : -compressed
+    }
+
+    static func measureLevel(from sample: CMSampleBuffer, gain: Float = 1.0) -> Float {
+        guard let desc = CMSampleBufferGetFormatDescription(sample),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee,
+              asbd.mFormatID == kAudioFormatLinearPCM else { return 0 }
+        let flags = asbd.mFormatFlags
+        let isFloat = (flags & kAudioFormatFlagIsFloat) != 0
+        let isSignedInt = (flags & kAudioFormatFlagIsSignedInteger) != 0
+        let isBigEndian = (flags & kAudioFormatFlagIsBigEndian) != 0
+        let bits = Int(asbd.mBitsPerChannel)
+        let applyGain = gain > 1.001
+
+        let peak: Float = (try? sample.withAudioBufferList { audioBufferList, _ -> Float in
+            var maxAbs: Float = 0
+            for buf in audioBufferList {
+                guard let base = buf.mData else { continue }
+                let byteSize = Int(buf.mDataByteSize)
+                guard byteSize > 0 else { continue }
+                if isFloat && bits == 32 {
+                    let count = byteSize / 4
+                    let stride = max(1, count / 256)
+                    var i = 0
+                    while i < count {
+                        var raw: UInt32 = 0
+                        memcpy(&raw, base.advanced(by: i * 4), 4)
+                        let f = Float(bitPattern: isBigEndian ? raw.byteSwapped : raw)
+                        if f.isFinite {
+                            let v = applyGain ? softClip(f * gain) : f
+                            let a = abs(v)
+                            if a > maxAbs { maxAbs = a }
+                        }
+                        i += stride
+                    }
+                } else if isFloat && bits == 64 {
+                    let count = byteSize / 8
+                    let stride = max(1, count / 256)
+                    var i = 0
+                    while i < count {
+                        var raw: UInt64 = 0
+                        memcpy(&raw, base.advanced(by: i * 8), 8)
+                        let d = Double(bitPattern: isBigEndian ? raw.byteSwapped : raw)
+                        if d.isFinite {
+                            let f = Float(d)
+                            let v = applyGain ? softClip(f * gain) : f
+                            let a = abs(v)
+                            if a > maxAbs { maxAbs = a }
+                        }
+                        i += stride
+                    }
+                } else if isSignedInt && bits == 16 {
+                    let count = byteSize / 2
+                    let stride = max(1, count / 256)
+                    var i = 0
+                    while i < count {
+                        var raw: Int16 = 0
+                        memcpy(&raw, base.advanced(by: i * 2), 2)
+                        let s = isBigEndian ? raw.byteSwapped : raw
+                        let f = Float(s) / 32768.0
+                        let v = applyGain ? softClip(f * gain) : f
+                        let a = abs(v)
+                        if a > maxAbs { maxAbs = a }
+                        i += stride
+                    }
+                } else if isSignedInt && bits == 24 {
+                    let count = byteSize / 3
+                    let stride = max(1, count / 256)
+                    let bytes = base.assumingMemoryBound(to: UInt8.self)
+                    var i = 0
+                    while i < count {
+                        let o = i * 3
+                        let b0 = Int32(bytes[o])
+                        let b1 = Int32(bytes[o + 1])
+                        let b2 = Int32(bytes[o + 2])
+                        let combined = isBigEndian ? ((b0 << 16) | (b1 << 8) | b2) : ((b2 << 16) | (b1 << 8) | b0)
+                        let signed24 = (combined << 8) >> 8
+                        let f = Float(signed24) / 8388608.0
+                        let v = applyGain ? softClip(f * gain) : f
+                        let a = abs(v)
+                        if a > maxAbs { maxAbs = a }
+                        i += stride
+                    }
+                } else if isSignedInt && bits == 32 {
+                    let count = byteSize / 4
+                    let stride = max(1, count / 256)
+                    var i = 0
+                    while i < count {
+                        var raw: Int32 = 0
+                        memcpy(&raw, base.advanced(by: i * 4), 4)
+                        let s = isBigEndian ? raw.byteSwapped : raw
+                        let f = Float(s) / 2147483648.0
+                        let v = applyGain ? softClip(f * gain) : f
+                        let a = abs(v)
+                        if a > maxAbs { maxAbs = a }
+                        i += stride
+                    }
+                }
+            }
+            return maxAbs
+        }) ?? 0
+
+        guard peak >= 1e-4 else { return 0 }
+        let db = 20.0 * log10f(min(peak, 1.0))
+        return min(1.0, max(0.0, (db + 50.0) / 49.0))
+    }
+}
+
+/// Applies linear microphone gain with C¹ smooth soft-knee limiting above -3 dB.
+/// Zero-cost pass-through when gain <= 1.001 (default 100%).
+enum MicGainProcessor {
+    static func applyGain(_ gain: Float, to sample: CMSampleBuffer) -> CMSampleBuffer {
+        guard gain > 1.001,
+              let formatDesc = CMSampleBufferGetFormatDescription(sample),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee,
+              asbd.mFormatID == kAudioFormatLinearPCM else { return sample }
+        let sampleCount = CMSampleBufferGetNumSamples(sample)
+        guard sampleCount > 0 else { return sample }
+
+        var timingCount: CMItemCount = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &timingCount) == noErr,
+              timingCount > 0 else { return sample }
+        var timingInfo = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: timingCount)
+        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: timingCount, arrayToFill: &timingInfo, entriesNeededOut: &timingCount) == noErr else {
+            return sample
+        }
+
+        let flags = asbd.mFormatFlags
+        let isFloat = (flags & kAudioFormatFlagIsFloat) != 0
+        let isSignedInt = (flags & kAudioFormatFlagIsSignedInteger) != 0
+        let isBigEndian = (flags & kAudioFormatFlagIsBigEndian) != 0
+        let bits = Int(asbd.mBitsPerChannel)
+
+        let processed: CMSampleBuffer? = try? sample.withAudioBufferList { srcList, _ -> CMSampleBuffer? in
+            let totalBytes = srcList.reduce(0) { $0 + Int($1.mDataByteSize) }
+            guard totalBytes > 0 else { return nil }
+
+            let dstABL = AudioBufferList.allocate(maximumBuffers: srcList.count)
+            defer { free(dstABL.unsafeMutablePointer) }
+            let rawMem = UnsafeMutableRawPointer.allocate(byteCount: totalBytes, alignment: 8)
+            defer { rawMem.deallocate() }
+
+            var cursor = 0
+            for idx in 0..<srcList.count {
+                let srcBuf = srcList[idx]
+                let byteSize = Int(srcBuf.mDataByteSize)
+                guard let srcPtr = srcBuf.mData, byteSize > 0 else { return nil }
+                let dstPtr = rawMem.advanced(by: cursor)
+                cursor += byteSize
+                dstABL[idx] = AudioBuffer(
+                    mNumberChannels: srcBuf.mNumberChannels,
+                    mDataByteSize: srcBuf.mDataByteSize,
+                    mData: dstPtr
+                )
+
+                if isFloat && bits == 32 {
+                    let count = byteSize / 4
+                    for i in 0..<count {
+                        var raw: UInt32 = 0
+                        memcpy(&raw, srcPtr.advanced(by: i * 4), 4)
+                        let f = Float(bitPattern: isBigEndian ? raw.byteSwapped : raw)
+                        let y = f.isFinite ? AudioMeter.softClip(f * gain) : 0
+                        var outBits = isBigEndian ? y.bitPattern.byteSwapped : y.bitPattern
+                        memcpy(dstPtr.advanced(by: i * 4), &outBits, 4)
+                    }
+                } else if isFloat && bits == 64 {
+                    let count = byteSize / 8
+                    for i in 0..<count {
+                        var raw: UInt64 = 0
+                        memcpy(&raw, srcPtr.advanced(by: i * 8), 8)
+                        let d = Double(bitPattern: isBigEndian ? raw.byteSwapped : raw)
+                        let y = d.isFinite ? Double(AudioMeter.softClip(Float(d) * gain)) : 0
+                        var outBits = isBigEndian ? y.bitPattern.byteSwapped : y.bitPattern
+                        memcpy(dstPtr.advanced(by: i * 8), &outBits, 8)
+                    }
+                } else if isSignedInt && bits == 16 {
+                    let count = byteSize / 2
+                    for i in 0..<count {
+                        var raw: Int16 = 0
+                        memcpy(&raw, srcPtr.advanced(by: i * 2), 2)
+                        let s = isBigEndian ? raw.byteSwapped : raw
+                        let y = AudioMeter.softClip((Float(s) / 32768.0) * gain)
+                        let scaled = Int16(min(32767.0, max(-32768.0, (y * 32767.0).rounded())))
+                        var out = isBigEndian ? scaled.byteSwapped : scaled
+                        memcpy(dstPtr.advanced(by: i * 2), &out, 2)
+                    }
+                } else if isSignedInt && bits == 24 {
+                    let count = byteSize / 3
+                    let srcBytes = srcPtr.assumingMemoryBound(to: UInt8.self)
+                    let dstBytes = dstPtr.assumingMemoryBound(to: UInt8.self)
+                    for i in 0..<count {
+                        let o = i * 3
+                        let b0 = Int32(srcBytes[o])
+                        let b1 = Int32(srcBytes[o + 1])
+                        let b2 = Int32(srcBytes[o + 2])
+                        let combined = isBigEndian ? ((b0 << 16) | (b1 << 8) | b2) : ((b2 << 16) | (b1 << 8) | b0)
+                        let signed24 = (combined << 8) >> 8
+                        let y = AudioMeter.softClip((Float(signed24) / 8388608.0) * gain)
+                        let scaled = Int32(min(8388607.0, max(-8388608.0, (y * 8388607.0).rounded())))
+                        if isBigEndian {
+                            dstBytes[o] = UInt8(truncatingIfNeeded: scaled >> 16)
+                            dstBytes[o + 1] = UInt8(truncatingIfNeeded: scaled >> 8)
+                            dstBytes[o + 2] = UInt8(truncatingIfNeeded: scaled)
+                        } else {
+                            dstBytes[o] = UInt8(truncatingIfNeeded: scaled)
+                            dstBytes[o + 1] = UInt8(truncatingIfNeeded: scaled >> 8)
+                            dstBytes[o + 2] = UInt8(truncatingIfNeeded: scaled >> 16)
+                        }
+                    }
+                } else if isSignedInt && bits == 32 {
+                    let count = byteSize / 4
+                    for i in 0..<count {
+                        var raw: Int32 = 0
+                        memcpy(&raw, srcPtr.advanced(by: i * 4), 4)
+                        let s = isBigEndian ? raw.byteSwapped : raw
+                        let y = AudioMeter.softClip((Float(s) / 2147483648.0) * gain)
+                        let scaled = Int32(min(2147483647.0, max(-2147483648.0, (Double(y) * 2147483647.0).rounded())))
+                        var out = isBigEndian ? scaled.byteSwapped : scaled
+                        memcpy(dstPtr.advanced(by: i * 4), &out, 4)
+                    }
+                } else {
+                    return nil
+                }
+            }
+
+            var outBuffer: CMSampleBuffer?
+            guard CMSampleBufferCreate(
+                allocator: kCFAllocatorDefault,
+                dataBuffer: nil,
+                dataReady: false,
+                makeDataReadyCallback: nil,
+                refcon: nil,
+                formatDescription: formatDesc,
+                sampleCount: sampleCount,
+                sampleTimingEntryCount: timingInfo.count,
+                sampleTimingArray: &timingInfo,
+                sampleSizeEntryCount: 0,
+                sampleSizeArray: nil,
+                sampleBufferOut: &outBuffer
+            ) == noErr, let created = outBuffer else { return nil }
+
+            guard CMSampleBufferSetDataBufferFromAudioBufferList(
+                created,
+                blockBufferAllocator: kCFAllocatorDefault,
+                blockBufferMemoryAllocator: kCFAllocatorDefault,
+                flags: 0,
+                bufferList: dstABL.unsafePointer
+            ) == noErr else { return nil }
+            return created
+        }
+
+        return processed ?? sample
+    }
+}
+
+/// Lightweight pre-record microphone monitor active ONLY while a picker with microphone
+/// enabled is open AND microphone permission is already granted. Automatically tears down
+/// before recording starts so it never holds the microphone hardware or lights the macOS
+/// orange mic dot when idle.
+final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    static let shared = MicPreviewMonitor()
+
+    private let queue = DispatchQueue(label: "com.33to9.TinyRecorder.micPreview", qos: .utility)
+    private var activeClients = Set<UUID>()
+    private var session: AVCaptureSession?
+    private var activeDeviceID: String?
+    private var generation = 0
+
+    func setClient(_ id: UUID, active: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if active {
+                self.activeClients.insert(id)
+            } else {
+                self.activeClients.remove(id)
+            }
+            self.reconcileOnQueue()
+        }
+    }
+
+    func refreshDevice() {
+        queue.async { [weak self] in
+            self?.reconcileOnQueue(forceRestart: true)
+        }
+    }
+
+    func stopAll() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.activeClients.removeAll()
+            self.tearDownOnQueue()
+        }
+    }
+
+    private func tearDownOnQueue() {
+        generation += 1
+        if let s = session {
+            if s.isRunning { s.stopRunning() }
+        }
+        session = nil
+        activeDeviceID = nil
+        AudioLevelMonitor.shared.resetPreview()
+    }
+
+    private func reconcileOnQueue(forceRestart: Bool = false) {
+        let shouldRun = !activeClients.isEmpty
+            && ud.bool(forKey: "recordMic")
+            && SCContext.streamType == nil
+            && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        guard shouldRun else {
+            tearDownOnQueue()
+            return
+        }
+        let chosenName = ud.string(forKey: "micDevice") ?? "default"
+        let device: AVCaptureDevice?
+        if chosenName == "default" {
+            device = AVCaptureDevice.default(for: .audio)
+        } else {
+            device = SCContext.getCurrentMic() ?? AVCaptureDevice.default(for: .audio)
+        }
+        guard let device else {
+            tearDownOnQueue()
+            return
+        }
+        if !forceRestart, session != nil, activeDeviceID == device.uniqueID, session?.isRunning == true {
+            return
+        }
+        tearDownOnQueue()
+        let gen = generation
+        let newSession = AVCaptureSession()
+        guard let input = try? AVCaptureDeviceInput(device: device),
+              newSession.canAddInput(input) else { return }
+        newSession.addInput(input)
+        let output = AVCaptureAudioDataOutput()
+        output.setSampleBufferDelegate(self, queue: queue)
+        guard newSession.canAddOutput(output) else { return }
+        newSession.addOutput(output)
+        session = newSession
+        activeDeviceID = device.uniqueID
+        newSession.startRunning()
+        if gen != generation {
+            newSession.stopRunning()
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard SCContext.streamType == nil else {
+            tearDownOnQueue()
+            return
+        }
+        let level = AudioMeter.measureLevel(from: sampleBuffer, gain: AudioLevelMonitor.shared.currentGain)
+        AudioLevelMonitor.shared.pushPreviewLevel(level)
     }
 }

@@ -87,6 +87,7 @@ Usa **Verifica aggiornamenti…** nell'app: non devi scaricare nulla, non compar
 | Registrazione schermo | Registrare schermo / finestra / app / audio di sistema |
 | Microfono | Registrare la tua voce |
 | Fotocamera | Sovrapposizione fotocamera / Sovrapposizione relatore / registrazione di iPhone o iPad |
+| Accessibilità (facoltativo) | Necessario solo se usi i formati predefiniti di ridimensionamento finestra (720p / 1080p) nel selettore finestre |
 
 ### Configurazione al primo avvio
 
@@ -175,6 +176,10 @@ Per Raycast, Alfred, Comandi Rapidi e Stream Deck, TinyRecorder supporta anche i
 - `tinyrecorder://toggle-copy` — avvia o ferma la registrazione e copia il file salvato negli appunti
 - `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — avvia una registrazione o apre un selettore (supporta `?display=N`, `?copy=1`, `?quiet=1`)
 - `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — controlla una registrazione attiva o apre la cartella di salvataggio
+
+## Azioni dopo la registrazione
+
+In **Preferenze → Registrazione → Dopo la registrazione**, puoi eseguire facoltativamente un **comando rapido di macOS** o uno **script personalizzato** eseguibile in background ogni volta che una registrazione viene salvata. TinyRecorder passa il percorso del file salvato come input del comando rapido oppure come `$1` e `TINYRECORDER_FILE` (insieme a `TINYRECORDER_TYPE`).
 
 ## Automazione (AppleScript)
 

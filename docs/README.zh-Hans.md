@@ -87,6 +87,7 @@ App 未经 Apple 公证，第一次打开会被拦截一次：
 | 屏幕录制 | 录制屏幕 / 窗口 / 应用 / 系统声音 |
 | 麦克风 | 录制人声 |
 | 摄像头 | 摄像头悬浮窗 / 演讲者前置 / 录制 iPhone、iPad |
+| 辅助功能（可选） | 仅在窗口选择器中使用一键尺寸预设（720p / 1080p）时需要 |
 
 ### 首次使用引导
 
@@ -175,6 +176,10 @@ macOS 仍会请你授权一次屏幕录制，以及允许终端控制 TinyRecord
 - `tinyrecorder://toggle-copy` — 开始/停止录制，并在保存完成后将文件复制到剪贴板
 - `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 开始录制或打开对应选择器（支持 `?display=N`、`?copy=1`、`?quiet=1`）
 - `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 控制当前录制或打开保存文件夹
+
+## 录后自动操作
+
+在 **偏好设置 → 录制设置 → 录制完成后** 中，可按需配置每次保存完成后在后台运行一个 **macOS 快捷指令** 或可执行 **自定义脚本**。TinyRecorder 会把成片路径作为快捷指令输入，或通过 `$1` 和 `TINYRECORDER_FILE`（以及 `TINYRECORDER_TYPE`）传给脚本。
 
 ## 自动化（AppleScript）
 

@@ -87,6 +87,7 @@ brew install --cask 33to9/tap/tinyrecorder
 | 画面収録 | 画面／ウインドウ／アプリケーション／システムオーディオの録画 |
 | マイク | 音声の録音 |
 | カメラ | カメラオーバーレイ／発表者オーバーレイ／iPhone や iPad の録画 |
+| アクセシビリティ（任意） | ウインドウ選択画面でサイズプリセット（720p / 1080p）を使う場合のみ必要 |
 
 ### 初回起動時の設定
 
@@ -175,6 +176,10 @@ Raycast、Alfred、ショートカット、Stream Deck などから操作でき�
 - `tinyrecorder://toggle-copy` — 収録の開始／停止を切り替え、保存後にファイルをクリップボードへコピー
 - `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 収録を開始または選択画面を開く（`?display=N`、`?copy=1`、`?quiet=1` に対応）
 - `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 収録の操作や保存先フォルダを開く
+
+## 録画後の自動アクション
+
+**「設定」→「録画」→「録画後」** で、録画の保存完了ごとにバックグラウンドで **macOS ショートカット** または実行可能な **カスタムスクリプト** を自動実行できます。保存先ファイルパスはショートカットの入力、またはスクリプトへの `$1` と `TINYRECORDER_FILE`（および `TINYRECORDER_TYPE`）として渡されます。
 
 ## 自動化（AppleScript）
 

@@ -458,6 +458,7 @@ class SCContext {
         PopoverState.shared.isPaused = paused
         refreshRecordingMainMenu()
         if paused {
+            AudioLevelMonitor.shared.resetLive()
             // 暂停时精确记下已录时长（界面计时器 0.5 秒刷新一次，不能用它最后一次的值）
             timePassed = Date.now.timeIntervalSince(startTime ?? Date.now)
         } else {
@@ -553,8 +554,15 @@ class SCContext {
         if let start = sessionStartTime, CMTimeCompare(pts, start) < 0 { return }
         if let prev = lastMicPTS, CMTimeCompare(pts, prev) <= 0 { return }
         if isMicMuted {
+            AudioLevelMonitor.shared.pushLiveLevel(0)
             guard let silent = makeSilentSampleBuffer(matching: buffer) else { return }
             buffer = silent
+        } else {
+            let gain = AudioLevelMonitor.shared.currentGain
+            if gain > 1.001 {
+                buffer = MicGainProcessor.applyGain(gain, to: buffer)
+            }
+            AudioLevelMonitor.shared.pushLiveLevel(AudioMeter.measureLevel(from: buffer))
         }
         if input.isReadyForMoreMediaData {
             if input.append(buffer) {
@@ -592,6 +600,7 @@ class SCContext {
     
     /// 停止麦克风采集（只清理实际启动过的组件，可重复调用，未启用麦克风时不触发 AVAudioEngine 初始化）
     static func stopMicCapture() {
+        AudioLevelMonitor.shared.resetLive()
         let tearDown = {
             AudioRecorder.shared.stop()
             if let o = micConfigObserver { NotificationCenter.default.removeObserver(o); micConfigObserver = nil }
@@ -613,6 +622,9 @@ class SCContext {
     /// （插拔耳机、换默认麦克风）时 AVAudioEngine 会自动停止，这里会自动重新安装并继续采集，
     /// 新设备的音频被转换成录制开始时的格式，写入器不受影响。
     static func startMicTap() throws {
+        if !micTapInstalled && !audioEngine.isRunning {
+            audioEngine.reset()
+        }
         let input = audioEngine.inputNode
         let format = input.inputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -784,14 +796,18 @@ class SCContext {
     /// Called once a recording file is saved: reports it and optionally copies it to the
     /// clipboard (#289). `recordingID` is the one captured when the recording stopped.
     static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false) {
+        let exists = fd.fileExists(atPath: url.path)
         // Counted as saved only once the file is really there
-        if fd.fileExists(atPath: url.path) {
+        if exists {
             Analytics.recordingSaved(type, id: recordingID)
         } else {
             Analytics.recordingFailed(stage: "saving", step: "saving", type: type, error: nil, reason: "fileMissing", id: recordingID)
         }
         savingFinished(recordingID: recordingID, file: url, error: nil)
         copyRecordingToClipboard(url, force: copyToClipboard)
+        if exists {
+            PostRecordAction.runIfConfigured(for: url, type: type)
+        }
     }
 
     private static func copyRecordingToClipboard(_ url: URL, force: Bool = false) {
@@ -1103,11 +1119,17 @@ class SCContext {
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
                         copyRecordingToClipboard(exportedURL, force: copyToClipboard)
+                        if fd.fileExists(atPath: exportedURL.path) {
+                            PostRecordAction.runIfConfigured(for: exportedURL, type: .systemaudio)
+                        }
                     } else {
                         // Fall back to keeping the .qma package if mixing failed
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: fileURL, error: nil)
                         copyRecordingToClipboard(fileURL, force: copyToClipboard)
+                        if fd.fileExists(atPath: fileURL.path) {
+                            PostRecordAction.runIfConfigured(for: fileURL, type: .systemaudio)
+                        }
                         if let exportError {
                             print("Failed to mix .qma audio tracks: \(exportError.localizedDescription)")
                         }
@@ -1118,6 +1140,9 @@ class SCContext {
                 Analytics.recordingSaved(.systemaudio, id: recordingID)
                 savingFinished(recordingID: recordingID, file: path.url, error: nil)
                 copyRecordingToClipboard(path.url, force: copyToClipboard)
+                if fd.fileExists(atPath: path) {
+                    PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
+                }
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                 onComplete?()
@@ -1126,6 +1151,9 @@ class SCContext {
             Analytics.recordingSaved(.systemaudio, id: recordingID)
             savingFinished(recordingID: recordingID, file: path.url, error: nil)
             copyRecordingToClipboard(path.url, force: copyToClipboard)
+            if fd.fileExists(atPath: path) {
+                PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
+            }
             if !quiet && !ud.bool(forKey: "showPreview") {
                 let title = "Recording Completed".local
                 let body = String(format: "File saved to: %@".local, path)
@@ -1652,6 +1680,128 @@ class SCContext {
             default:
                 try? fd.removeItem(atPath: audioOutputURL.path)
                 completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status."])))
+            }
+        }
+    }
+}
+
+/// Asynchronous post-recording automation hook: optionally invokes a macOS Shortcut
+/// (`/usr/bin/shortcuts run <name> -i <file>`) or an executable user script (`script <file>`)
+/// after a recording finishes saving. Never blocks the UI or affects the saved file.
+enum PostRecordAction {
+    private static let queue = DispatchQueue(label: "com.33to9.TinyRecorder.postRecord", qos: .utility, attributes: .concurrent)
+
+    static func listShortcuts(completion: @escaping ([String]) -> Void) {
+        queue.async {
+            guard fd.isExecutableFile(atPath: "/usr/bin/shortcuts") else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            task.arguments = ["list"]
+            task.standardInput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            let outPipe = Pipe()
+            task.standardOutput = outPipe
+            defer { outPipe.fileHandleForReading.closeFile() }
+            do {
+                try task.run()
+            } catch {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let names = String(decoding: data, as: UTF8.self)
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            DispatchQueue.main.async { completion(names) }
+        }
+    }
+
+    static func runIfConfigured(for url: URL, type: StreamType?) {
+        let mode = ud.string(forKey: postRecordActionKey) ?? "none"
+        guard mode == "shortcut" || mode == "script" else { return }
+        let shortcutName = (ud.string(forKey: postRecordShortcutKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let scriptPath = (ud.string(forKey: postRecordScriptKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let typeLabel = type.map { String(describing: $0) } ?? "unknown"
+
+        queue.async {
+            let task = Process()
+            task.standardInput = FileHandle.nullDevice
+            task.standardOutput = FileHandle.nullDevice
+            let errPipe = Pipe()
+            task.standardError = errPipe
+            defer { errPipe.fileHandleForReading.closeFile() }
+
+            if mode == "shortcut" {
+                guard !shortcutName.isEmpty else { return }
+                guard fd.isExecutableFile(atPath: "/usr/bin/shortcuts") else {
+                    SCContext.showNotification(
+                        title: "Post-Recording Action Failed".local,
+                        body: "The macOS Shortcuts command-line tool is unavailable.".local,
+                        id: "quickrecorder.postaction.error"
+                    )
+                    return
+                }
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+                task.arguments = ["run", shortcutName, "-i", url.path]
+            } else {
+                guard !scriptPath.isEmpty else { return }
+                guard fd.isExecutableFile(atPath: scriptPath) else {
+                    SCContext.showNotification(
+                        title: "Post-Recording Action Failed".local,
+                        body: "The selected script is missing or not executable.".local,
+                        id: "quickrecorder.postaction.error"
+                    )
+                    return
+                }
+                task.executableURL = URL(fileURLWithPath: scriptPath)
+                task.arguments = [url.path]
+                var env = ProcessInfo.processInfo.environment
+                env["TINYRECORDER_FILE"] = url.path
+                env["TINYRECORDER_TYPE"] = typeLabel
+                task.environment = env
+            }
+
+            do {
+                try task.run()
+            } catch {
+                SCContext.showNotification(
+                    title: "Post-Recording Action Failed".local,
+                    body: error.localizedDescription,
+                    id: "quickrecorder.postaction.error"
+                )
+                return
+            }
+
+            // Cap captured stderr at 4 KB so noisy scripts never consume excessive memory.
+            let errData = errPipe.fileHandleForReading.readData(ofLength: 4096)
+            // Drain any remaining stderr bytes so the child never blocks on a full pipe buffer.
+            while true {
+                let chunk = errPipe.fileHandleForReading.readData(ofLength: 4096)
+                if chunk.isEmpty { break }
+            }
+            task.waitUntilExit()
+            if task.terminationStatus != 0 {
+                let firstLine = String(decoding: errData, as: UTF8.self)
+                    .components(separatedBy: .newlines)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first(where: { !$0.isEmpty })
+                let detail = firstLine.map { String($0.prefix(180)) }
+                    ?? String(format: "Exit code %d".local, task.terminationStatus)
+                SCContext.showNotification(
+                    title: "Post-Recording Action Failed".local,
+                    body: detail,
+                    id: "quickrecorder.postaction.error"
+                )
             }
         }
     }
