@@ -23,6 +23,8 @@ class SCContext {
     static var autoStop = 0
     static var recordCam = ""
     static var recordDevice = ""
+    /// Temporarily remembers the active webcam overlay name while macOS Presenter Overlay owns the camera.
+    static var suspendedCameraNameForPresenter: String?
     private static let stateLock = NSLock()
     private static let filePathLock = NSLock()
     private static var recentlyIssuedBases: [String: CFTimeInterval] = [:]
@@ -128,6 +130,13 @@ class SCContext {
     static var startTime: Date? {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _startTime }
         set { stateLock.lock(); _startTime = newValue; stateLock.unlock() }
+    }
+    /// Monotonic uptime anchor matching `startTime` so NTP/clock steps never skew recording
+    /// duration or trigger premature `autoStop`.
+    private static var _startUptime: CFTimeInterval?
+    static var startUptime: CFTimeInterval? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _startUptime }
+        set { stateLock.lock(); _startUptime = newValue; stateLock.unlock() }
     }
     static var timePassed: TimeInterval = 0
     static var stream: SCStream!
@@ -522,13 +531,21 @@ class SCContext {
         return "Unknown".local
     }
     
+    static func elapsedRecordingSeconds(startedAtUptime: CFTimeInterval? = nil) -> TimeInterval {
+        if startedAtUptime == nil && isPaused {
+            return max(0, timePassed)
+        }
+        guard let anchor = startedAtUptime ?? startUptime else { return 0 }
+        return max(0, CACurrentMediaTime() - anchor)
+    }
+
     static func getRecordingLength() -> String {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
         formatter.zeroFormattingBehavior = .pad
         formatter.unitsStyle = .positional
-        if isPaused { return formatter.string(from: timePassed) ?? "Unknown".local }
-        timePassed = Date.now.timeIntervalSince(startTime ?? Date.now)
+        if isPaused { return formatter.string(from: max(0, timePassed)) ?? "Unknown".local }
+        timePassed = elapsedRecordingSeconds()
         return formatter.string(from: timePassed) ?? "Unknown".local
     }
     
@@ -539,8 +556,15 @@ class SCContext {
         if let session = captureSession { capture = session.isRunning }
         return (preview || capture)
     }
+
+    static func syncCameraRunningState() {
+        let running = isCameraRunning() || !recordCam.isEmpty || !recordDevice.isEmpty
+        let update = { PopoverState.shared.isCameraRunning = running }
+        if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
+    }
     
     static func pauseRecording() {
+        guard stream != nil else { return }
         let paused: Bool = streamQueue.sync { () -> Bool in
             isPaused.toggle()
             if !isPaused { isResume = true }
@@ -552,9 +576,10 @@ class SCContext {
             AudioLevelMonitor.shared.resetLive()
             AudioLevelMonitor.shared.resetSystem()
             // 暂停时精确记下已录时长（界面计时器 0.5 秒刷新一次，不能用它最后一次的值）
-            timePassed = Date.now.timeIntervalSince(startTime ?? Date.now)
+            timePassed = elapsedRecordingSeconds(startedAtUptime: startUptime)
         } else {
             // 继续时把开始时间后移暂停的时长；不再额外减 1 秒，否则每继续一次计时就多 1 秒
+            startUptime = CACurrentMediaTime() - timePassed
             startTime = Date.now - timePassed
         }
     }
@@ -619,6 +644,9 @@ class SCContext {
         audioFile = nil
         audioFile2 = nil
         startTime = nil
+        startUptime = nil
+        timePassed = 0
+        suspendedCameraNameForPresenter = nil
         PopoverState.shared.isPaused = false
         PopoverState.shared.isMicMuted = false
     }
@@ -626,8 +654,12 @@ class SCContext {
     /// 会话已开始（在 streamQueue 上调用），开始时间在主线程记录
     static func markSessionStarted() {
         sessionStarted = true
+        let uptime = CACurrentMediaTime()
         DispatchQueue.main.async {
-            if streamType != nil && startTime == nil { startTime = Date.now }
+            if streamType != nil && startUptime == nil {
+                startUptime = uptime
+                startTime = Date.now
+            }
         }
     }
     
@@ -848,8 +880,10 @@ class SCContext {
         if let session {
             cameraQueue.async {
                 if session.isRunning { session.stopRunning() }
+                syncCameraRunningState()
             }
         }
+        syncCameraRunningState()
     }
 
     /// Cancels an in-flight recording startup before `SCContext.stream` is assigned (for example
@@ -900,12 +934,17 @@ class SCContext {
             SleepPreventer.shared.allowSleep()
             stopMicCapture()
             stopWebcamOverlaySession()
+            suspendedCameraNameForPresenter = nil
+            AVOutputClass.shared.closePreview()
+            closeRecordingController()
             closeAreaOverlayers()
             PopoverState.shared.isPaused = false
             PopoverState.shared.isMicMuted = false
             window = nil
             screen = nil
             startTime = nil
+            startUptime = nil
+            timePassed = 0
             firstFrame = nil
             streamType = nil
             updateStatusBar()
@@ -1057,6 +1096,7 @@ class SCContext {
         autoStop = 0
         recordCam = ""
         recordDevice = ""
+        suspendedCameraNameForPresenter = nil
         isMagnifierEnabled = false
         mousePointer.orderOut(nil)
         screenMagnifier.orderOut(nil)
@@ -1101,8 +1141,8 @@ class SCContext {
             savingFinished(recordingID: recordingID, file: nil, error: "The recording was discarded.")
             Analytics.recordingID = nil
         } else {
-            // Must run before isPaused / startTime are reset below so duration is accurate.
-            Analytics.recordingFinished(currentType, startedAt: startTime, reason: reason, error: stopError)
+            // Must run before isPaused / startTime / startUptime are reset below so duration is accurate.
+            Analytics.recordingFinished(currentType, startedAt: startTime, duration: elapsedRecordingSeconds(), reason: reason, error: stopError)
             Analytics.recordingID = nil
         }
 
@@ -1140,6 +1180,8 @@ class SCContext {
         window = nil
         screen = nil
         startTime = nil
+        startUptime = nil
+        timePassed = 0
         streamType = nil
         firstFrame = nil
         AudioLevelMonitor.shared.resetLive()
@@ -1148,9 +1190,7 @@ class SCContext {
         let closeOverlays = {
             closeRecordingController()
             stopWebcamOverlaySession()
-            if deviceWindow.isVisible { deviceWindow.close() }
-            deviceWindow.contentView = nil
-            if let preview = previewSession, preview.isRunning { preview.stopRunning() }
+            AVOutputClass.shared.closePreview()
         }
         if Thread.isMainThread { closeOverlays() } else { DispatchQueue.main.async(execute: closeOverlays) }
         updateStatusBar()

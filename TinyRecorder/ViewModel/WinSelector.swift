@@ -395,7 +395,7 @@ struct WinSelector: View {
                     })
                     .buttonStyle(.plain)
                     .disabled(selectedWindows.isEmpty)
-                }.padding(.horizontal, 40)
+                }.padding(.horizontal, 24)
                 Spacer()
             }.padding(.top, -5)
         }

@@ -178,6 +178,9 @@ class RecorderPlayerModel: NSObject, ObservableObject {
         removeObservers()
         playerView.player?.pause()
         playerView.player = nil // 移除 player 对象
+        playerItem = nil
+        asset = nil
+        fileUrl = nil
     }
 }
 

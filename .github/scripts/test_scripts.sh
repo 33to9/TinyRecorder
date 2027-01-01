@@ -601,5 +601,11 @@ else
   fail "prune_r2_releases unit test failed"
 fi
 
+if python3 -I "$REPO_ROOT/.github/scripts/check_swift_hygiene.py" "$REPO_ROOT" >/dev/null 2>&1; then
+  pass "Swift static hygiene invariants"
+else
+  fail "Swift static hygiene check failed"
+fi
+
 echo "== Summary: $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

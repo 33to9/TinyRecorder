@@ -6,6 +6,7 @@
 //
 import AppKit
 import Foundation
+import QuartzCore
 import AVFoundation
 import UserNotifications
 
@@ -52,10 +53,12 @@ extension AppDelegate {
         SCContext.cameraQueue.async {
             if let old, old.isRunning { old.stopRunning() }
             if SCContext.captureSession === session { session.startRunning() }
+            SCContext.syncCameraRunningState()
         }
         DispatchQueue.main.async {
             guard SCContext.captureSession === session, SCContext.streamType != nil else { return }
             self.startCameraOverlayer()
+            SCContext.syncCameraRunningState()
         }
     }
     
@@ -93,6 +96,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     /// Snapshot of active iDevice recording start time guarded by `fileIDsLock` so delegate callbacks
     /// never race `SCContext.startTime`.
     private var recordingStartTime: Date?
+    private var recordingStartUptime: CFTimeInterval?
 
     private func setRecordingID(_ id: String, for url: URL) {
         fileIDsLock.lock(); defer { fileIDsLock.unlock() }
@@ -111,13 +115,26 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         //print(sampleBuffer.nsImage?.size)
     }
     
-    public func startRecording(with device: AVCaptureDevice, mute: Bool = false, preset: AVCaptureSession.Preset = .high, didOutput: Bool = true) {
+    public func startRecording(with device: AVCaptureDevice, mute: Bool = false, preset: AVCaptureSession.Preset = .high, didOutput: Bool = true, requestID: String? = nil) {
         sessionQueue.async {
             if didOutput && (SCContext.streamType != nil || self.currentRecordingID != nil) {
+                if let requestID {
+                    Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
+                }
                 return
             }
             // didOutput: an iPhone/iPad recording; otherwise only a device preview overlay
             let attemptID = didOutput ? Analytics.beginStart(.idevice) : nil
+            let reportSetupError: (String, String, String) -> Void = { step, reason, message in
+                if let attemptID { Analytics.startFailed(step: step, type: .idevice, reason: reason, id: attemptID) }
+                if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
+                    SCContext.requestCameraPermission()
+                } else if didOutput {
+                    DispatchQueue.main.async {
+                        _ = createAlert(level: .critical, title: "Failed to Record", message: message, button1: "OK").runModal()
+                    }
+                }
+            }
             if let old = SCContext.previewSession, old.isRunning { old.stopRunning() }
             self.dataOutput = AVCaptureVideoDataOutput()
             self.dataOutput.setSampleBufferDelegate(self, queue: .global())
@@ -128,8 +145,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                   newPreviewSession.canAddInput(preview),
                   newPreviewSession.canAddOutput(self.dataOutput) else {
                 print("Failed to set up camera or device")
-                SCContext.requestCameraPermission()
-                if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
+                reportSetupError("device", "deviceSetup", "Unable to access the selected device.".local)
                 return
             }
             newPreviewSession.addInput(preview)
@@ -137,6 +153,16 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             SCContext.previewSession = newPreviewSession
 
             if didOutput {
+                let saveDir = SCContext.resolvedSaveDirectory
+                if !fd.fileExists(atPath: saveDir) {
+                    try? fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
+                }
+                if let free = DiskSpace.availableBytes(at: saveDir), free < DiskSpace.startThreshold {
+                    let msg = String(format: "Not enough free disk space! Only %@ left on the output volume.".local, DiskSpace.formatted(free))
+                    reportSetupError("disk", "lowDiskSpace", msg)
+                    SCContext.previewSession = nil
+                    return
+                }
                 if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
                 self.output = AVCaptureMovieFileOutput()
                 let newCaptureSession = AVCaptureSession()
@@ -145,8 +171,8 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                       newCaptureSession.canAddInput(input),
                       newCaptureSession.canAddOutput(self.output) else {
                     print("Failed to set up camera or device")
-                    SCContext.requestCameraPermission()
-                    if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
+                    reportSetupError("device", "deviceSetup", "Unable to access the selected device.".local)
+                    SCContext.previewSession = nil
                     return
                 }
                 newCaptureSession.addInput(input)
@@ -163,15 +189,12 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 let codec: AVVideoCodecType = wantsH265 && hevcHardwareEncoderAvailable ? .hevc : .h264
                 let videoSettings: [String: Any] = [ AVVideoCodecKey: codec ]
                 guard let connection = self.output.connection(with: .video) else {
-                    if let attemptID { Analytics.startFailed(step: "output", type: .idevice, reason: "noVideoConnection", id: attemptID) }
+                    reportSetupError("output", "noVideoConnection", "Unable to access the selected device.".local)
+                    SCContext.previewSession = nil
                     return
                 }
                 self.output.setOutputSettings(videoSettings, for: connection)
                 let fileEnding = ud.string(forKey: "videoFormat") ?? VideoFormat.mp4.rawValue
-                let saveDir = SCContext.resolvedSaveDirectory
-                if !fd.fileExists(atPath: saveDir) {
-                    try? fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
-                }
                 SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
                 let outPath = "\(SCContext.uniqueFilePath(extensions: [fileEnding])).\(fileEnding)"
                 let outURL = outPath.url
@@ -180,14 +203,25 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 self.currentRecordingID = attemptID
                 self.currentOutputURL = outURL.standardizedFileURL
                 let startedAt = Date.now
+                let startedUptime = CACurrentMediaTime()
                 self.fileIDsLock.lock()
                 self.recordingStartTime = startedAt
+                self.recordingStartUptime = startedUptime
                 self.fileIDsLock.unlock()
+                if ud.bool(forKey: "preventSleep") {
+                    SleepPreventer.shared.preventSleep(reason: "Screen recording in progress")
+                }
                 SCContext.captureSession = newCaptureSession
                 newCaptureSession.startRunning()
                 self.output.startRecording(to: outURL, recordingDelegate: self)
                 SCContext.streamType = StreamType.idevice
+                SCContext.startUptime = startedUptime
                 SCContext.startTime = startedAt
+                DiskSpace.startMonitoring(outPath) { free in
+                    let msg = String(format: "The output disk is almost full, only %@ left.".local, DiskSpace.formatted(free))
+                    SCContext.showNotification(title: "Recording Stopped".local, body: msg, id: "quickrecorder.error.\(UUID().uuidString)")
+                    AVOutputClass.shared.stopRecording(reason: "lowDiskSpace")
+                }
                 // Recording.started is sent once the file output reports that it started
             }
             
@@ -196,6 +230,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 return
             }
             newPreviewSession.startRunning()
+            SCContext.syncCameraRunningState()
             DispatchQueue.main.async {
                 guard didOutput || SCContext.streamType != nil else {
                     AVOutputClass.shared.closePreview()
@@ -204,6 +239,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 closeAllWindow(except: "Area Overlayer".local)
                 updateStatusBar()
                 AppDelegate.shared.startDeviceOverlayer(size: NSSize(width: 300, height: 500))
+                SCContext.syncCameraRunningState()
             }
         }
     }
@@ -221,11 +257,16 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         sessionQueue.async {
             let wasRunning = SCContext.captureSession?.isRunning == true
             let activeID = self.currentRecordingID ?? Analytics.recordingID
+            let startedUptime: CFTimeInterval? = {
+                self.fileIDsLock.lock(); defer { self.fileIDsLock.unlock() }
+                return self.recordingStartUptime
+            }()
             // Before stopping: the file's result can arrive on another thread right after.
             if SCContext.streamType == .idevice, let id = activeID {
                 if Analytics.hasStarted(id) {
                     // A session no longer running ended by itself (device unplugged, capture error)
-                    Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: wasRunning ? reason : "sessionEnded", id: id)
+                    let dur = startedUptime.map { max(0, CACurrentMediaTime() - $0) }
+                    Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, duration: dur, reason: wasRunning ? reason : "sessionEnded", id: id)
                 } else if wasRunning {
                     // Stopped before the file output reported that it started
                     Analytics.recordingCancelled(step: "starting", reason: reason, id: id)
@@ -250,13 +291,20 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             }
             // 设备被拔掉时会话已自行停止：仍要复位录制状态，否则界面一直停在“录制中”
             SCContext.previewSession?.stopRunning()
+            SCContext.previewSession = nil
             let wasIdevice = (SCContext.streamType == .idevice)
             self.currentRecordingID = nil
             self.currentOutputURL = nil
             if wasIdevice {
+                DiskSpace.stopMonitoring()
+                SleepPreventer.shared.allowSleep()
                 Analytics.recordingID = nil
+                SCContext.captureSession = nil
                 SCContext.streamType = nil
                 SCContext.startTime = nil
+                SCContext.startUptime = nil
+                SCContext.timePassed = 0
+                SCContext.syncCameraRunningState()
                 DispatchQueue.main.async {
                     closeRecordingController()
                     deviceWindow.close()
@@ -284,11 +332,14 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             if let preview = SCContext.previewSession, preview.isRunning {
                 preview.stopRunning()
             }
+            SCContext.previewSession = nil
+            SCContext.syncCameraRunningState()
             DispatchQueue.main.async {
                 if deviceWindow.isVisible { deviceWindow.close() }
                 deviceWindow.contentView = nil
                 hideMousePointer = false
                 hideScreenMagnifier = false
+                SCContext.syncCameraRunningState()
             }
         }
     }
@@ -306,9 +357,9 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             print("Device recording finished with error: \(error.localizedDescription)")
         }
         let id = recordingID(for: outputFileURL, remove: true)
-        let startedAt: Date? = {
+        let (startedAt, startedUptime): (Date?, CFTimeInterval?) = {
             fileIDsLock.lock(); defer { fileIDsLock.unlock() }
-            return recordingStartTime
+            return (recordingStartTime, recordingStartUptime)
         }()
         if let id {
             if !succeeded && !Analytics.hasStarted(id) {
@@ -318,7 +369,8 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 // A saved file proves it started, even if the start callback didn't come
                 if !Analytics.hasStarted(id) { Analytics.recordingStarted(.idevice, id: id) }
                 // Ended without the user stopping it (does nothing after a normal stop)
-                Analytics.recordingFinished(.idevice, startedAt: startedAt, reason: "sessionEnded", error: error, id: id)
+                let dur = startedUptime.map { max(0, CACurrentMediaTime() - $0) }
+                Analytics.recordingFinished(.idevice, startedAt: startedAt, duration: dur, reason: "sessionEnded", error: error, id: id)
                 if !succeeded {
                     Analytics.recordingFailed(stage: "saving", step: "saving", type: .idevice, error: error, id: id)
                 }
@@ -330,9 +382,17 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         }()
         if succeeded {
             SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id, copyToClipboard: copyOnSave)
-            SCContext.showNotification(title: "Recording Completed".local,
-                                       body: String(format: "File saved to: %@".local, outputFileURL.path),
-                                       id: "quickrecorder.completed.\(UUID().uuidString)")
+            let trimAfter = ud.bool(forKey: "trimAfterRecord")
+            let showPrev = ud.bool(forKey: "showPreview")
+            if trimAfter {
+                DispatchQueue.main.async { AppDelegate.shared.openVideoTrimmer(url: outputFileURL) }
+            } else if showPrev {
+                DispatchQueue.main.async { SCContext.showPreview(path: outputFileURL.path) }
+            } else {
+                SCContext.showNotification(title: "Recording Completed".local,
+                                           body: String(format: "File saved to: %@".local, outputFileURL.path),
+                                           id: "quickrecorder.completed.\(UUID().uuidString)")
+            }
         } else {
             SCContext.savingFinished(recordingID: id, file: nil, error: error?.localizedDescription ?? "Unknown Error".local)
             SCContext.showNotification(title: "Failed to save file".local,
@@ -346,13 +406,20 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 SCContext.endFinalization()
             }
             if SCContext.streamType == .idevice && (id == nil || self.currentRecordingID == id) {
+                DiskSpace.stopMonitoring()
+                SleepPreventer.shared.allowSleep()
                 self.currentRecordingID = nil
                 self.currentOutputURL = nil
                 Analytics.recordingID = nil
                 SCContext.captureSession?.stopRunning()
+                SCContext.captureSession = nil
                 SCContext.previewSession?.stopRunning()
+                SCContext.previewSession = nil
                 SCContext.streamType = nil
                 SCContext.startTime = nil
+                SCContext.startUptime = nil
+                SCContext.timePassed = 0
+                SCContext.syncCameraRunningState()
                 DispatchQueue.main.async {
                     closeRecordingController()
                     deviceWindow.close()

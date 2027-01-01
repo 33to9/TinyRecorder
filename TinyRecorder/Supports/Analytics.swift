@@ -471,7 +471,7 @@ enum Analytics {
     /// (macOS ended the capture, with the error's domain and code), "systemIndicator" (stopped
     /// from macOS's screen sharing indicator), "writeError" (Recording.failed stage "writing"
     /// came first) or "sessionEnded" (an iPhone/iPad recording ended by itself, e.g. unplugged).
-    static func recordingFinished(_ type: StreamType?, startedAt: Date?, reason: String = "user", error: Error? = nil, id given: String? = nil) {
+    static func recordingFinished(_ type: StreamType?, startedAt: Date?, duration: Double? = nil, reason: String = "user", error: Error? = nil, id given: String? = nil) {
         guard let id = given ?? recordingID else { return }
         let first = locked { () -> Bool in
             guard var attempt = attempts[id] else { return true }
@@ -484,7 +484,9 @@ enum Analytics {
         guard first else { return }
         savePending(id)
         let seconds: Double?
-        if type != .idevice && SCContext.isPaused {
+        if let duration {
+            seconds = max(0, duration)
+        } else if type != .idevice && SCContext.isPaused {
             seconds = max(0, SCContext.timePassed)
         } else {
             seconds = startedAt.map { max(0, Date.now.timeIntervalSince($0)) }

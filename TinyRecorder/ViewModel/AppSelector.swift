@@ -218,7 +218,7 @@ struct AppSelector: View {
                     })
                     .buttonStyle(.plain)
                     .disabled(selected.count < 1)
-                }.padding(.horizontal, 40)
+                }.padding(.horizontal, 24)
                 Spacer()
             }.padding(.top, -5)
         }.frame(width: 780, height:555)
@@ -301,8 +301,6 @@ struct OptionsView: View {
     
     @AppStorage("frameRate")      private var frameRate: Int = 60
     @AppStorage("videoQuality")   private var videoQuality: Double = 1.0
-    @AppStorage("saveDirectory")  private var saveDirectory: String?
-    @AppStorage("hideSelf")       private var hideSelf: Bool = false
     @AppStorage("showMouse")      private var showMouse: Bool = true
     @AppStorage("recordMic")      private var recordMic: Bool = false
     @AppStorage("recordWinSound") private var recordWinSound: Bool = true
@@ -317,9 +315,9 @@ struct OptionsView: View {
         VStack(spacing: 6) {
             HStack {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Resolution")
-                    Text("Frame Rate")
-                }.fixedSize().padding(.trailing, 4)
+                    Text("Resolution").lineLimit(1).minimumScaleFactor(0.85)
+                    Text("Frame Rate").lineLimit(1).minimumScaleFactor(0.85)
+                }.padding(.trailing, 4)
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("", selection: $highRes) {
                         Text("High (auto)").tag(2)
@@ -347,9 +345,9 @@ struct OptionsView: View {
                 }.scaledToFit()
                 Divider().frame(height: 50)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Quality")
-                    Text("Background")
-                }.fixedSize().padding(.leading, isMacOS12 ? 0 : 8).padding(.trailing, 4)
+                    Text("Quality").lineLimit(1).minimumScaleFactor(0.85)
+                    Text("Background").lineLimit(1).minimumScaleFactor(0.85)
+                }.padding(.leading, isMacOS12 ? 0 : 8).padding(.trailing, 4)
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("", selection: $videoQuality) {
                         Text("High").tag(1.0)
@@ -384,9 +382,10 @@ struct OptionsView: View {
                                     .frame(width: isMacOS12 ? 20 : 16)
                                 Text("Record HDR")
                                     .font(.subheadline)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                         }
-                        .fixedSize()
                         .toggleStyle(.checkbox)
                         // HDR needs a hardware HEVC encoder; without one recording fails (#144)
                         .disabled(!hevcHardwareEncoderAvailable)
@@ -399,9 +398,10 @@ struct OptionsView: View {
                                 .frame(width: isMacOS12 ? 20 : 16)
                             Text("Record Cursor")
                                 .font(isMacOS12 ? .body : .subheadline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
-                    .fixedSize()
                     .toggleStyle(.checkbox)
                     if #available(macOS 13, *) {
                         Toggle(isOn: $recordWinSound) {
@@ -411,9 +411,10 @@ struct OptionsView: View {
                                     .frame(width: isMacOS12 ? 20 : 16)
                                 Text("App's Audio")
                                     .font(.subheadline)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                             }
                         }
-                        .fixedSize()
                         .toggleStyle(.checkbox)
                     }
                     HStack(spacing: 0) {

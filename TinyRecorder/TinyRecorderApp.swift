@@ -435,11 +435,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 urlSchemeGeneration += 1
                 urlSchemeStartInFlight = false
             }
-            if countdownPanel.isVisible {
-                cancelActiveCountdown()
-            } else if SCContext.stream != nil {
-                SCContext.discardRecording()
-            }
+            discardActiveRecording()
         case "open-folder", "open-recordings":
             let dir = SCContext.resolvedSaveDirectory
             var isDir: ObjCBool = false
@@ -792,7 +788,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         KeyboardShortcuts.onKeyDown(for: .screenMagnifier) { if SCContext.stream != nil { SCContext.isMagnifierEnabled.toggle() }}
         KeyboardShortcuts.onKeyDown(for: .stop) { self.dockStopRecording() }
-        KeyboardShortcuts.onKeyDown(for: .discard) { if SCContext.stream != nil { SCContext.discardRecording() } }
+        KeyboardShortcuts.onKeyDown(for: .discard) { discardActiveRecording() }
         KeyboardShortcuts.onKeyDown(for: .pauseResume) { if SCContext.stream != nil { SCContext.pauseRecording() }}
         KeyboardShortcuts.onKeyDown(for: .toggleMicMute) { SCContext.toggleMicrophoneMute() }
         // Recording shortcuts always go through AppDelegate.shared (the instance the rest of
@@ -1215,8 +1211,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         switch menuItem.action {
         case #selector(dockStopRecording):
             return SCContext.streamType != nil || countdownPanel.isVisible
-        case #selector(dockPauseResumeRecording), #selector(dockDiscardRecording):
-            return SCContext.streamType != nil && SCContext.streamType != .idevice
+        case #selector(dockPauseResumeRecording):
+            return SCContext.stream != nil && SCContext.streamType != .idevice
+        case #selector(dockDiscardRecording):
+            return (SCContext.streamType != nil && SCContext.streamType != .idevice) || countdownPanel.isVisible
         case #selector(dockToggleMicMute):
             return SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.recMic
         case #selector(dockShowRecordingController):
@@ -1287,7 +1285,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func dockDiscardRecording() {
-        if SCContext.stream != nil { SCContext.discardRecording() }
+        discardActiveRecording()
     }
 
     @objc func dockShowRecordingController() {
@@ -1326,6 +1324,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             panel.setContentSize(NSSize(width: width + offset, height: 100))
         } else {
             let created = EscPanel(contentRect: NSRect(x: 0, y: 0, width: width + offset, height: 100), styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+            // hygiene: allow-default-hides-on-deactivate (floating main toolbar auto-hides when switching apps)
             created.title = "TinyRecorder".local
             created.isOpaque = false
             created.level = .floating
@@ -1703,7 +1702,9 @@ struct OnboardingView: View {
         onboardingFinishing = true
         Analytics.onboardingCompleted(replay: onboardingIsReplay)
         ud.set(true, forKey: firstRunSetupKey)
-        NSApp.windows.first(where: { $0.title == onboardingTitle && $0.isVisible })?.close()
+        for w in NSApp.windows where w.title == onboardingTitle && w.isVisible {
+            w.close()
+        }
         // 打开录制工具栏，让用户马上能开始第一次录制。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             closeAllWindow()
@@ -2086,6 +2087,23 @@ func stopActiveRecording(reason: String = "user") {
     if SCContext.streamType == .idevice { AVOutputClass.shared.stopRecording(reason: reason) }
     else if SCContext.stream != nil { SCContext.stopRecording(reason: reason) }
     else if SCContext.streamType != nil { SCContext.cancelPendingStart(reason: reason) }
+}
+
+/// Discards the active recording, cancels an in-flight startup, or cancels an active countdown.
+@discardableResult
+func discardActiveRecording() -> Bool {
+    if countdownPanel.isVisible {
+        return cancelActiveCountdown(reason: "discard")
+    }
+    if SCContext.stream != nil {
+        SCContext.discardRecording()
+        return true
+    }
+    if SCContext.streamType != nil && SCContext.streamType != .idevice {
+        SCContext.cancelPendingStart(reason: "discard")
+        return true
+    }
+    return false
 }
 
 func closeMainWindow() {

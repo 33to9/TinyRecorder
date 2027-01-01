@@ -248,11 +248,11 @@ struct AreaSelector: View {
             })
             .buttonStyle(.plain)
             .padding(.top, -39)
-            .padding(.leading, -389)
+            .padding(.leading, -409)
             .keyboardShortcut(.cancelAction)
         }
         .focusable(false)
-        .frame(width: 790, height: 90)
+        .frame(width: 830, height: 90)
         .background(WindowAccessor(onWindowClose: {
             // The selector is being moved to another display or has already been replaced by a newer session.
             if isSwitchingAreaSelectorScreen || generation != areaSelectionGeneration { return }

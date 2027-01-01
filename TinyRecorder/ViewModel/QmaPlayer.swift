@@ -369,6 +369,7 @@ class AudioPlayerManager: ObservableObject {
     private var playbackGeneration = 0
     private let cancelLock = NSLock()
     private var _exportCancelled = false
+    private var _mp3ExportTask: Task<Void, Never>?
     private var exportCancelled: Bool {
         get { cancelLock.lock(); defer { cancelLock.unlock() }; return _exportCancelled }
         set { cancelLock.lock(); defer { cancelLock.unlock() }; _exportCancelled = newValue }
@@ -560,7 +561,12 @@ class AudioPlayerManager: ObservableObject {
     }
     
     func reset() {
-        exportCancelled = true
+        cancelLock.lock()
+        _exportCancelled = true
+        let task = _mp3ExportTask
+        _mp3ExportTask = nil
+        cancelLock.unlock()
+        task?.cancel()
         stop()
         exportQueue.async { [weak self] in
             guard let self else { return }
@@ -580,24 +586,71 @@ class AudioPlayerManager: ObservableObject {
             if let url = url { self.saveFile(url, saveAsMP3: saveAsMP3) }
         }
     }
+
+    /// Moves `sourceURL` into `destinationURL` atomically without destroying an existing file
+    /// at `destinationURL` if rendering or cross-volume copying fails.
+    private static func installExportedFile(from sourceURL: URL, to destinationURL: URL) throws {
+        let destDir = destinationURL.deletingLastPathComponent()
+        if fd.fileExists(atPath: destinationURL.path) {
+            do {
+                _ = try fd.replaceItemAt(destinationURL, withItemAt: sourceURL)
+                return
+            } catch {
+                let staged = destDir.appendingPathComponent(".\(destinationURL.lastPathComponent).\(UUID().uuidString).tmp")
+                defer { try? fd.removeItem(at: staged) }
+                try fd.copyItem(at: sourceURL, to: staged)
+                _ = try fd.replaceItemAt(destinationURL, withItemAt: staged)
+                try? fd.removeItem(at: sourceURL)
+                return
+            }
+        }
+        do {
+            try fd.moveItem(at: sourceURL, to: destinationURL)
+        } catch {
+            let staged = destDir.appendingPathComponent(".\(destinationURL.lastPathComponent).\(UUID().uuidString).tmp")
+            defer { try? fd.removeItem(at: staged) }
+            try fd.copyItem(at: sourceURL, to: staged)
+            try fd.moveItem(at: staged, to: destinationURL)
+            try? fd.removeItem(at: sourceURL)
+        }
+    }
     
     func saveFile(_ url: URL, saveAsMP3: Bool = false, quiet: Bool = false, notifyOnCompletion: Bool = true, completion: ((URL?, Error?) -> Void)? = nil) {
         let finalURL: URL
-        let renderURL: URL
         if saveAsMP3 {
             let base = url.pathExtension.lowercased() == "mp3" ? url.deletingPathExtension() : url
             finalURL = base.appendingPathExtension("mp3")
-            renderURL = fd.temporaryDirectory.appendingPathComponent("tinyrecorder-qma-\(UUID().uuidString).\(self.fileFormat)")
         } else {
             finalURL = url.pathExtension.isEmpty ? url.appendingPathExtension(self.fileFormat) : url
-            renderURL = finalURL
         }
+        // Always render to a unique temporary file first so cancelling or failing never
+        // truncates or deletes a pre-existing file chosen in NSSavePanel.
+        let renderURL = fd.temporaryDirectory.appendingPathComponent("tinyrecorder-qma-\(UUID().uuidString).\(self.fileFormat)")
         let restoreRealtimeEngine = (completion == nil)
+        let trackFinalization = (completion == nil)
+        if trackFinalization {
+            SCContext.beginFinalization()
+        }
+        final class FinalizationGate: @unchecked Sendable {
+            private let lock = NSLock()
+            private let enabled: Bool
+            private var ended = false
+            init(enabled: Bool) { self.enabled = enabled }
+            func endOnce() {
+                guard enabled else { return }
+                lock.lock()
+                let shouldEnd = !ended
+                ended = true
+                lock.unlock()
+                if shouldEnd { SCContext.endFinalization() }
+            }
+        }
+        let finalizationGate = FinalizationGate(enabled: trackFinalization)
+        let finishFinalizationOnce: @Sendable () -> Void = { finalizationGate.endOnce() }
         exportCancelled = false
         DispatchQueue.main.async { self.exporting = true }
         
         exportQueue.async {
-            var createdRenderFile = false
             do {
                 guard let audioFile1 = self.audioFile1, let audioFile2 = self.audioFile2 else {
                     throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Audio files are not loaded.".local])
@@ -611,10 +664,9 @@ class AudioPlayerManager: ObservableObject {
                 let totalFrames = AVAudioFramePosition(ceil(max(dur1, dur2) * outputFormat.sampleRate))
 
                 // Inner scope ensures `outputFile` is deallocated and flushed to disk
-                // before optional MP3 conversion reads `renderURL`.
+                // before moving into place or running MP3 conversion.
                 do {
                     let outputFile = try AVAudioFile(forWriting: renderURL, settings: audioSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
-                    createdRenderFile = true
                     self.engine.stop()
                     self.setupAudioEngine(startEngine: false)
                     try self.engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4096)
@@ -644,17 +696,33 @@ class AudioPlayerManager: ObservableObject {
                         }
                     }
                 }
+                if self.exportCancelled {
+                    throw CancellationError()
+                }
                 
                 self.restoreEngineAfterExport(startRealtime: restoreRealtimeEngine)
                 
                 if saveAsMP3 {
-                    Task {
+                    let tempMP3URL = fd.temporaryDirectory.appendingPathComponent("tinyrecorder-qma-\(UUID().uuidString).mp3")
+                    let task = Task { [weak self] in
                         defer {
                             try? fd.removeItem(at: renderURL)
-                            DispatchQueue.main.async { self.exporting = false }
+                            try? fd.removeItem(at: tempMP3URL)
+                            if let self {
+                                self.cancelLock.lock()
+                                self._mp3ExportTask = nil
+                                self.cancelLock.unlock()
+                                DispatchQueue.main.async { self.exporting = false }
+                            }
+                            finishFinalizationOnce()
                         }
                         do {
-                            try await SCContext.m4a2mp3(inputUrl: renderURL, outputUrl: finalURL)
+                            try await SCContext.m4a2mp3(inputUrl: renderURL, outputUrl: tempMP3URL)
+                            if Task.isCancelled || self?.exportCancelled == true {
+                                DispatchQueue.main.async { completion?(nil, nil) }
+                                return
+                            }
+                            try Self.installExportedFile(from: tempMP3URL, to: finalURL)
                             if !quiet && notifyOnCompletion {
                                 SCContext.showNotification(
                                     title: "Recording Completed".local,
@@ -663,14 +731,26 @@ class AudioPlayerManager: ObservableObject {
                                 )
                             }
                             DispatchQueue.main.async { completion?(finalURL, nil) }
+                        } catch is CancellationError {
+                            DispatchQueue.main.async { completion?(nil, nil) }
                         } catch {
+                            if self?.exportCancelled == true {
+                                DispatchQueue.main.async { completion?(nil, nil) }
+                                return
+                            }
                             if notifyOnCompletion {
                                 SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
                             }
                             DispatchQueue.main.async { completion?(nil, error) }
                         }
                     }
+                    self.cancelLock.lock()
+                    self._mp3ExportTask = task
+                    let cancelledAlready = self._exportCancelled
+                    self.cancelLock.unlock()
+                    if cancelledAlready { task.cancel() }
                 } else {
+                    try Self.installExportedFile(from: renderURL, to: finalURL)
                     DispatchQueue.main.async { self.exporting = false }
                     if !quiet && notifyOnCompletion {
                         SCContext.showNotification(
@@ -679,18 +759,21 @@ class AudioPlayerManager: ObservableObject {
                             id: "quickrecorder.completed.\(UUID().uuidString)"
                         )
                     }
+                    finishFinalizationOnce()
                     DispatchQueue.main.async { completion?(finalURL, nil) }
                 }
             } catch is CancellationError {
-                if createdRenderFile || saveAsMP3 { try? fd.removeItem(at: renderURL) }
+                try? fd.removeItem(at: renderURL)
                 self.restoreEngineAfterExport(startRealtime: false)
+                finishFinalizationOnce()
                 DispatchQueue.main.async {
                     self.exporting = false
                     completion?(nil, nil)
                 }
             } catch {
-                if createdRenderFile || saveAsMP3 { try? fd.removeItem(at: renderURL) }
+                try? fd.removeItem(at: renderURL)
                 self.restoreEngineAfterExport(startRealtime: restoreRealtimeEngine)
+                finishFinalizationOnce()
                 DispatchQueue.main.async { self.exporting = false }
                 if notifyOnCompletion {
                     SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")

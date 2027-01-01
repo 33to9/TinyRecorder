@@ -78,9 +78,14 @@ extension AppDelegate {
             SleepPreventer.shared.allowSleep()
             SCContext.stopMicCapture()
             SCContext.stopWebcamOverlaySession()
+            SCContext.suspendedCameraNameForPresenter = nil
+            AVOutputClass.shared.closePreview()
+            closeRecordingController()
             closeAreaOverlayers()
             SCContext.streamType = nil
             SCContext.startTime = nil
+            SCContext.startUptime = nil
+            SCContext.timePassed = 0
             SCContext.window = nil
             SCContext.screen = nil
             self.stopGlobalMouseMonitor()
@@ -147,6 +152,7 @@ extension AppDelegate {
             SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
             MicPreviewMonitor.shared.setRecordingSuspended(false)
+            closeRecordingController()
             closeAreaOverlayers()
             Analytics.startFailed(step: step, type: requestedType, error: error, reason: reason)
             if let message {
@@ -521,14 +527,25 @@ extension AppDelegate {
         let isStillOwned = {
             SCContext.streamQueue.sync { !SCContext.isStopping && SCContext.activeStream == streamID }
         }
-        let cleanupLostOwnership = { (createdWriter: AVAssetWriter?) async in
-            if let createdWriter, createdWriter.status == .writing { createdWriter.cancelWriting() }
+        final class WriterBox: @unchecked Sendable {
+            var writer: AVAssetWriter?
+        }
+        let writerBox = WriterBox()
+        let cleanupLostOwnership = { async in
+            await MainActor.run {
+                if let createdWriter = writerBox.writer, createdWriter.status == .writing {
+                    createdWriter.cancelWriting()
+                }
+                writerBox.writer = nil
+            }
             try? await stream.stopCapture()
             await MainActor.run {
                 if SCContext.streamType == nil {
                     SCContext.stopMicCapture()
                     SleepPreventer.shared.allowSleep()
                     MicPreviewMonitor.shared.setRecordingSuspended(false)
+                    closeRecordingController()
+                    closeAreaOverlayers()
                 }
             }
         }
@@ -541,57 +558,52 @@ extension AppDelegate {
             SCContext.cancelPendingStart(reason: "cancelled")
             return
         }
-        await MainActor.run {
-            if isStillOwned() {
-                SCContext.stream = stream
-            }
-        }
-        guard isStillOwned() else {
-            await cleanupLostOwnership(nil)
-            return
-        }
         // 先申请防睡眠：失败中止 / 停止时都会无条件调用 allowSleep()，不会泄漏
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
         // Which part of the start-up failed, for the statistics
         var step = "capture"
-        var localWriter: AVAssetWriter?
         do {
             // 所有回调使用同一个串行队列，避免与停止流程竞争
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: SCContext.streamQueue)
             if #available(macOS 13, *) { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: SCContext.streamQueue) }
             if !audioOnly {
-                guard isStillOwned() else { await cleanupLostOwnership(nil); return }
+                guard isStillOwned() else { await cleanupLostOwnership(); return }
                 step = "output"
-                localWriter = try await MainActor.run { () -> AVAssetWriter? in
-                    guard isStillOwned() else { return nil }
+                try await MainActor.run {
+                    guard isStillOwned() else { return }
                     try self.initVideo(conf: conf)
-                    return SCContext.vW
+                    writerBox.writer = SCContext.vW
                 }
-                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+                guard isStillOwned() else { await cleanupLostOwnership(); return }
             }
             // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
             if SCContext.recMic {
-                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+                guard isStillOwned() else { await cleanupLostOwnership(); return }
                 step = "microphone"
                 if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined && !SCContext.recQuiet {
                     let granted = await AVCaptureDevice.requestAccess(for: .audio)
                     Analytics.microphonePermission(granted: granted, context: "recording")
                 }
-                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+                guard isStillOwned() else { await cleanupLostOwnership(); return }
                 // Wait for any picker mic preview session to finish stopping before opening the mic hardware.
                 await MicPreviewMonitor.shared.stopAllAndWait()
-                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+                guard isStillOwned() else { await cleanupLostOwnership(); return }
                 try await MainActor.run { try self.startMicRecording() }
             }
-            guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
+            guard isStillOwned() else { await cleanupLostOwnership(); return }
             step = "capture"
             try await stream.startCapture()
+            await MainActor.run {
+                if isStillOwned() {
+                    SCContext.stream = stream
+                }
+            }
         } catch {
             print("capture failed: \(error)")
             if isStillOwned() {
                 abortRecording(reason: error.localizedDescription, step: step, error: error)
             } else {
-                await cleanupLostOwnership(localWriter)
+                await cleanupLostOwnership()
             }
             return
         }
@@ -599,7 +611,7 @@ extension AppDelegate {
         guard isStillOwned() else {
             // stopRecording() 在 startCapture 完成前就执行了，那时停不掉这个 stream：在这里补停，
             // 否则它会一直采集（录制指示一直亮），回调还可能写进下一次录制
-            await cleanupLostOwnership(localWriter)
+            await cleanupLostOwnership()
             return
         }
         let watchPath = await MainActor.run { SCContext.filePath }
@@ -723,9 +735,9 @@ final class HiddenAppsWatcher {
     private var pollTimer: Timer?
     private var windowTimer: Timer?
     private var windowTimerInterval: TimeInterval = 0
-    private var firstSeen = [pid_t: Date]()      // 在运行但还没被排除的名单内进程 → 第一次发现的时间
-    private var windowSeen = Set<pid_t>()        // 其中已经有窗口出现在屏幕上的
-    private var lastFetch = Date.distantPast
+    private var firstSeen = [pid_t: CFTimeInterval]()      // 在运行但还没被排除的名单内进程 → 第一次发现的单调时间
+    private var windowSeen = Set<pid_t>()                  // 其中已经有窗口出现在屏幕上的
+    private var lastFetch: CFTimeInterval = -.infinity
     private var isUpdating = false
     private var needsCheck = false
 
@@ -841,7 +853,7 @@ final class HiddenAppsWatcher {
             guard let id = app.bundleIdentifier else { return false }
             return ids.contains(id) && !known.contains(app.processIdentifier)
         }.map { $0.processIdentifier })
-        let now = Date()
+        let now = CACurrentMediaTime()
         firstSeen = firstSeen.filter { missing.contains($0.key) }
         windowSeen.formIntersection(missing)
         var isNew = false
@@ -853,7 +865,7 @@ final class HiddenAppsWatcher {
         // 窗口观察触发的定格，在没有待排除的进程后就可以结束了
         if missing.isEmpty { releaseHold(margin: 0.1) }
         // 新发现的马上查，刚发现 10 秒内反复查（见 finish()），之后仍找不到的（比如没有窗口的进程）每 10 秒查一次
-        guard !missing.isEmpty, isNew || retry || now.timeIntervalSince(lastFetch) >= 10 else { return }
+        guard !missing.isEmpty, isNew || retry || (now - lastFetch) >= 10 else { return }
         guard !isUpdating else { needsCheck = true; return }
         // 没有权限时不碰 SCK（会弹授权框）
         guard CGPreflightScreenCaptureAccess() else { return }
@@ -880,6 +892,7 @@ final class HiddenAppsWatcher {
                 if #available(macOS 14.2, *) { newFilter.includeMenuBar = self.filter.includeMenuBar }
                 stream.updateContentFilter(newFilter) { error in
                     DispatchQueue.main.async {
+                        guard Self.shared === self, SCContext.stream === stream else { return }
                         if let error = error {
                             print("Failed to update the content filter: \(error.localizedDescription)")
                             self.releaseHold(margin: 0)
@@ -904,7 +917,8 @@ final class HiddenAppsWatcher {
     private func finish() {
         isUpdating = false
         if needsCheck { needsCheck = false; check(retry: true); return }
-        if firstSeen.values.contains(where: { Date().timeIntervalSince($0) < 10 }) {
+        let now = CACurrentMediaTime()
+        if firstSeen.values.contains(where: { (now - $0) < 10 }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.check(retry: true) }
         }
     }
@@ -918,8 +932,8 @@ final class HiddenAppsWatcher {
             windowTimerInterval = 0
             return
         }
-        let now = Date()
-        let desiredInterval: TimeInterval = firstSeen.values.contains(where: { now.timeIntervalSince($0) < 10 }) ? 0.02 : 0.5
+        let now = CACurrentMediaTime()
+        let desiredInterval: TimeInterval = firstSeen.values.contains(where: { (now - $0) < 10 }) ? 0.02 : 0.5
         guard windowTimer == nil || windowTimerInterval != desiredInterval else { return }
         windowTimer?.invalidate()
         let timer = Timer(timeInterval: desiredInterval, repeats: true) { [weak self] _ in self?.checkWindows() }
@@ -1122,10 +1136,12 @@ extension AppDelegate {
         let id = ObjectIdentifier(stream)
         let delay = TimeInterval(poSafeDelay)
         DispatchQueue.main.async {
-            camWindow.close()
-            camWindow.contentView = nil
-            hideMousePointer = false
-            hideScreenMagnifier = false
+            if !SCContext.recordCam.isEmpty {
+                SCContext.suspendedCameraNameForPresenter = SCContext.recordCam
+            }
+            if SCContext.captureSession != nil || camWindow.isVisible {
+                SCContext.stopWebcamOverlaySession()
+            }
         }
         print("[Presenter Overlay ON]")
         SCContext.streamQueue.async {
@@ -1149,7 +1165,14 @@ extension AppDelegate {
             SCContext.isCameraReady = false
         }
         DispatchQueue.main.async {
-            if SCContext.stream != nil && !SCContext.recordCam.isEmpty { camWindow.orderFront(self) }
+            guard SCContext.stream != nil,
+                  let savedCam = SCContext.suspendedCameraNameForPresenter,
+                  !savedCam.isEmpty else { return }
+            SCContext.suspendedCameraNameForPresenter = nil
+            if let camera = SCContext.getCameras().first(where: { $0.localizedName == savedCam }) {
+                SCContext.recordCam = savedCam
+                self.recordingCamera(with: camera)
+            }
         }
     }
     

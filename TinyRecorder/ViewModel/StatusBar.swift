@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AppKit
+import QuartzCore
 
 /// macOS 27 regression workaround.
 ///
@@ -66,16 +67,17 @@ func installStatusBarEventLocationFix() {
     }
 }
 
-/// Time at which the status item was first seen occluded (nil while visible).
+/// Monotonic uptime when the status item was first seen occluded (nil while visible).
 /// Used to debounce the fallback "Recording Controller" panel so it does not
 /// flicker when the occlusion state toggles briefly.
-private var statusBarOccludedSince: Date?
+private var statusBarOccludedSince: CFTimeInterval?
 
 class PopoverState: ObservableObject {
     static let shared = PopoverState()
     @Published var isShowing: Bool = false
     @Published var isPaused: Bool = false
     @Published var isMicMuted: Bool = false
+    @Published var isCameraRunning: Bool = false
     @Published var streamType: StreamType? = nil
     @Published var hasMic: Bool = false
     @Published var isCountingDown: Bool = false
@@ -269,9 +271,9 @@ struct StatusBarItem: View {
                         }
                         // Debounce: only show the fallback panel after the status item has
                         // stayed occluded for about a second.
-                        let now = Date()
+                        let now = CACurrentMediaTime()
                         if statusBarOccludedSince == nil { statusBarOccludedSince = now }
-                        if now.timeIntervalSince(statusBarOccludedSince ?? now) < 0.9 { return }
+                        if (now - (statusBarOccludedSince ?? now)) < 0.9 { return }
                         if SCContext.streamType != nil && !visible && !(NSApp.windows.first(where: { $0.title == "Recording Controller".local })?.isVisible ?? false) {
                             showRecordingController(pinned: false)
                         }
@@ -286,7 +288,7 @@ struct StatusBarItem: View {
                                 }, label: {
                                     ZStack {
                                         Rectangle()
-                                            .fill(SCContext.isCameraRunning() ? Color.mygreen : .gray)
+                                            .fill(popoverState.isCameraRunning ? Color.mygreen : .gray)
                                             .shadow(color: .black.opacity(0.3), radius: 4)
                                             .cornerRadius(4)
                                         Image("camera")

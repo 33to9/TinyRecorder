@@ -344,6 +344,7 @@
 "Unable to add the video track with the current encoder settings." = "当前编码器设置下无法添加视频轨道。";
 "Unable to start writing the video file." = "无法开始写入视频文件。";
 "Unable to access the selected microphone." = "无法访问所选麦克风。";
+"Unable to access the selected device." = "无法访问所选设备。";
 "No available microphone input." = "没有可用的麦克风输入。";
 "Privacy" = "隐私";
 "Share Anonymous Usage Data" = "共享匿名使用数据";

@@ -476,10 +476,10 @@ class recordingStatusCommand: NSScriptCommand {
         let elapsed: TimeInterval
         if SCContext.isPaused {
             state = "paused"
-            elapsed = max(0, SCContext.timePassed)
-        } else if let start = SCContext.startTime {
+            elapsed = SCContext.elapsedRecordingSeconds()
+        } else if SCContext.startUptime != nil {
             state = "recording"
-            elapsed = max(0, Date.now.timeIntervalSince(start))
+            elapsed = SCContext.elapsedRecordingSeconds()
         } else {
             state = "starting"
             elapsed = 0
@@ -509,11 +509,7 @@ class resumeRecordingCommand: NSScriptCommand {
 @objc(discardRecordingCommand)
 class discardRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
-        if SCContext.stream == nil {
-            return cancelPendingCountdown() ? nil : scriptFail("Not recording.")
-        }
-        SCContext.discardRecording()
-        return nil
+        return discardActiveRecording() ? nil : scriptFail("Not recording.")
     }
 }
 

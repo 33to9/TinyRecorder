@@ -39,6 +39,9 @@ jobs:
         # and every key used in code must be translated (missing ones silently fall back to English).
         run: python3 -I .github/scripts/check_l10n_keys.py .
 
+      - name: Check Swift static hygiene invariants
+        run: python3 -I .github/scripts/check_swift_hygiene.py .
+
       - name: Run CLI and installer smoke tests
         run: bash .github/scripts/test_scripts.sh
 
@@ -49,6 +52,9 @@ jobs:
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
           sw_vers
+
+      - name: Run native Swift core unit tests
+        run: bash .github/scripts/run_swift_tests.sh
 
       - name: Compute version
         run: |

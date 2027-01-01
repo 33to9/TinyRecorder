@@ -203,7 +203,7 @@ struct ScreenSelector: View {
                     })
                     .buttonStyle(.plain)
                     .disabled(selectedScreen == nil)
-                }.padding(.horizontal, 40)
+                }.padding(.horizontal, 24)
                 Spacer()
             }
             .padding(.top, -5)

@@ -317,6 +317,7 @@
 "Unable to add the video track with the current encoder settings." = "現在のエンコーダ設定ではビデオトラックを追加できません。";
 "Unable to start writing the video file." = "ビデオファイルの書き込みを開始できません。";
 "Unable to access the selected microphone." = "選択したマイクにアクセスできません。";
+"Unable to access the selected device." = "選択したデバイスにアクセスできません。";
 "No available microphone input." = "使用できるマイク入力がありません。";
 "Privacy" = "プライバシー";
 "Share Anonymous Usage Data" = "匿名の使用状況データを共有";

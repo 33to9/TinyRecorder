@@ -318,6 +318,7 @@
 "Unable to add the video track with the current encoder settings." = "No se puede añadir la pista de vídeo con los ajustes actuales del codificador.";
 "Unable to start writing the video file." = "No se pudo empezar a escribir el archivo de vídeo.";
 "Unable to access the selected microphone." = "No se pudo acceder al micrófono seleccionado.";
+"Unable to access the selected device." = "No se pudo acceder al dispositivo seleccionado.";
 "No available microphone input." = "No hay ninguna entrada de micrófono disponible.";
 "Privacy" = "Privacidad";
 "Share Anonymous Usage Data" = "Compartir datos de uso anónimos";

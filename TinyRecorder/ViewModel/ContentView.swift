@@ -227,118 +227,120 @@ struct ToolbarMicControlView: View {
     @AppStorage("micDevice") private var micDevice: String = "default"
 
     var body: some View {
-        Button {} label: {
-            HStack(spacing: -2) {
+        HStack(spacing: -2) {
+            Button {
+                recordMic.toggle()
+            } label: {
+                ZStack {
+                    Image(systemName: "square.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.primary)
+                        .colorInvert()
+                        .opacity(0.2)
+                    Image(systemName: recordMic ? "checkmark.square" : "square")
+                        .font(.system(size: 16, weight: .medium))
+                }
+            }
+            .buttonStyle(.plain)
+            .onChange(of: recordMic) { newValue in
+                micCheckTask?.cancel()
+                guard isWindowVisible else {
+                    MicPreviewMonitor.shared.setClient(previewToken, active: false)
+                    return
+                }
+                micCheckTask = Task {
+                    await SCContext.performMicCheck()
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard isMounted && isWindowVisible else { return }
+                        MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
+                    }
+                }
+            }
+            .disabled(micList.isEmpty)
+            if micDevice != "default" && enableAEC && recordMic {
                 Button {
-                    recordMic.toggle()
+                    let alert = createAlert(
+                        title: "Compatibility Warning".local,
+                        message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
+                        button1: "OK".local, button2: "System Preferences".local)
+                    if alert.runModal() == .alertSecondButtonReturn {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
+                    }
                 } label: {
                     ZStack {
-                        Image(systemName: "square.fill")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.primary)
-                            .colorInvert()
-                            .opacity(0.2)
-                        Image(systemName: recordMic ? "checkmark.square" : "square")
-                            .font(.system(size: 16, weight: .medium))
-                    }
+                        Image(systemName: "circle.fill").font(.system(size: 15))
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 11.5, weight: .black))
+                            .foregroundColor(.black)
+                            .blendMode(.destinationOut)
+                    }.compositingGroup()
                 }
                 .buttonStyle(.plain)
-                .onChange(of: recordMic) { newValue in
-                    micCheckTask?.cancel()
-                    guard isWindowVisible else {
-                        MicPreviewMonitor.shared.setClient(previewToken, active: false)
-                        return
-                    }
-                    micCheckTask = Task {
-                        await SCContext.performMicCheck()
-                        guard !Task.isCancelled else { return }
-                        await MainActor.run {
-                            guard isMounted && isWindowVisible else { return }
-                            MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
-                        }
+                .frame(width: 18).fixedSize()
+                .padding(.leading, 3)
+            } else {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(recordMic ? .primary : .secondary)
+                    .frame(width: recordMic ? 16 : 24)
+                    .padding(.leading, recordMic ? 3 : 1)
+            }
+            if recordMic {
+                PreRecordMicMeterView(
+                    enabled: isWindowVisible,
+                    barWidth: 2.8,
+                    spacing: 2.2,
+                    maxHeight: 15.0,
+                    minHeight: 3.0
+                )
+                .padding(.leading, 4)
+                .padding(.trailing, 3)
+            }
+            if #available(macOS 14, *) {
+                Picker("", selection: $micDevice) {
+                    Text("Default".local).tag("default")
+                    ForEach(micList, id: \.self) { device in
+                        Text(device.localizedName).tag(device.localizedName)
                     }
                 }
-                .disabled(micList.isEmpty)
-                if micDevice != "default" && enableAEC && recordMic {
-                    Button {
-                        let alert = createAlert(
-                            title: "Compatibility Warning".local,
-                            message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
-                            button1: "OK".local, button2: "System Preferences".local)
-                        if alert.runModal() == .alertSecondButtonReturn {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
-                        }
-                    } label: {
-                        ZStack {
-                            Image(systemName: "circle.fill").font(.system(size: 15))
-                            Image(systemName: "exclamationmark")
-                                .font(.system(size: 11.5, weight: .black))
-                                .foregroundColor(.black)
-                                .blendMode(.destinationOut)
-                        }.compositingGroup()
+                .labelsHidden()
+                .padding(.trailing, 14)
+                .frame(width: recordMic ? 88 : 102, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.primary.opacity(0.1))
+                        .padding(.vertical, -1)
+                )
+                .overlay(alignment: .trailing) {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11))
+                        .foregroundColor(.primary)
+                        .opacity(recordMic ? 0.85 : 0.35)
+                        .padding(.trailing, 4)
+                        .allowsHitTesting(false)
+                }
+                .disabled(!recordMic)
+                .padding(.leading, 2)
+            } else {
+                Spacer().frame(width: recordMic ? 4 : 6)
+                Picker("", selection: $micDevice) {
+                    Text("Default".local).tag("default")
+                    ForEach(micList, id: \.self) { device in
+                        Text(device.localizedName).tag(device.localizedName)
                     }
-                    .buttonStyle(.plain)
-                    .frame(width: 18).fixedSize()
-                    .padding(.leading, 3)
-                } else {
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(recordMic ? .primary : .secondary)
-                        .frame(width: recordMic ? 16 : 24)
-                        .padding(.leading, recordMic ? 3 : 1)
                 }
-                if recordMic {
-                    PreRecordMicMeterView(
-                        enabled: isWindowVisible,
-                        barWidth: 2.8,
-                        spacing: 2.2,
-                        maxHeight: 15.0,
-                        minHeight: 3.0
-                    )
-                    .padding(.leading, 4)
-                    .padding(.trailing, 3)
-                }
-                if #available(macOS 14, *) {
-                    Picker("", selection: $micDevice) {
-                        Text("Default".local).tag("default")
-                        ForEach(micList, id: \.self) { device in
-                            Text(device.localizedName).tag(device.localizedName)
-                        }
-                    }.frame(width: recordMic ? 76 : 90)
-                        .background(
-                            ZStack {
-                                Color.primary
-                                    .opacity(0.1)
-                                    .cornerRadius(4)
-                                    .padding(.vertical, -1)
-                                    .padding(.horizontal, 3)
-                                    .padding(.trailing, recordMic ? -14 : -16)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .offset(x: recordMic ? 42 : 50)
-                            }
-                        )
-                        .disabled(!recordMic)
-                        .padding(.leading, -10)
-                        .frame(width: recordMic ? 85 : 99)
-                } else {
-                    Spacer().frame(width: recordMic ? 4 : 6)
-                    Picker("", selection: $micDevice) {
-                        Text("Default".local).tag("default")
-                        ForEach(micList, id: \.self) { device in
-                            Text(device.localizedName).tag(device.localizedName)
-                        }
-                    }
-                    .disabled(!recordMic)
-                    .padding(.leading, -7.5)
-                    .frame(width: recordMic ? 84 : 100)
-                }
-            }.padding(.leading, -5)
+                .disabled(!recordMic)
+                .padding(.leading, -7.5)
+                .frame(width: recordMic ? 84 : 100)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, -4)
         .scaleEffect(0.69)
         .padding(.bottom, 4)
         .frame(width: 110)
-        .background(.primary.opacity(0.00001))
+        .contentShape(Rectangle())
+        .onTapGesture {}
         .background(
             WindowAccessor(onVisibilityChange: { visible in
                 isWindowVisible = visible
@@ -458,7 +460,10 @@ struct CountdownView: View {
                     countdownValue -= 1
                 } else {
                     timer.invalidate()
-                    if let w = NSApp.windows.first(where: { $0.title == "Countdown Panel".local }) { w.close() }
+                    for w in NSApp.windows where w.title == "Countdown Panel".local {
+                        w.close()
+                        w.contentView = nil
+                    }
                     PopoverState.shared.isCountingDown = false
                     refreshRecordingMainMenu()
                     atEnd()
@@ -560,10 +565,10 @@ extension AppDelegate {
             screenshotWindow.makeKey()
         }
         if !noPanel {
-            var wX = (screen.frame.width - 790) / 2 + screen.frame.minX
+            var wX = (screen.frame.width - 830) / 2 + screen.frame.minX
             var wY = screen.visibleFrame.minY + 80
             // Reopen where the user last dragged it on this display (#8), kept on screen
-            if let saved = savedPanelOrigin(forKey: areaPanelOriginKey, on: screen, size: NSSize(width: 790, height: 90)) {
+            if let saved = savedPanelOrigin(forKey: areaPanelOriginKey, on: screen, size: NSSize(width: 830, height: 90)) {
                 wX = saved.x
                 wY = saved.y
             }
@@ -573,7 +578,7 @@ extension AppDelegate {
                 copyToClipboard: areaSelectionCopyToClipboard,
                 quiet: areaSelectionQuiet
             ))
-            contentView.frame = NSRect(x: wX, y: wY, width: 790, height: 90)
+            contentView.frame = NSRect(x: wX, y: wY, width: 830, height: 90)
             contentView.focusRingType = .none
             let areaPanel = NSPanel(contentRect: contentView.frame, styleMask: [.fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
             areaPanel.collectionBehavior = [.canJoinAllSpaces]
@@ -663,6 +668,17 @@ extension AppDelegate {
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(self)
         window.orderFrontRegardless()
+        // Always clear `contentView` on close (including VideoTrimmerView) so SwiftUI views,
+        // AVPlayerView, AVAsset, and NotificationCenter observers are never leaked.
+        final class ObserverBox: @unchecked Sendable { var token: NSObjectProtocol? }
+        let cleanupBox = ObserverBox()
+        cleanupBox.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak window] _ in
+            if let obs = cleanupBox.token {
+                NotificationCenter.default.removeObserver(obs)
+                cleanupBox.token = nil
+            }
+            DispatchQueue.main.async { window?.contentView = nil }
+        }
         if let picker {
             let selectionID = Analytics.pickerOpened(picker)
             // One picker window at a time: the previous one's observer isn't needed any more
@@ -670,9 +686,10 @@ extension AppDelegate {
             if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
             pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
-                // Release the NSHostingView on close so SwiftUI reliably fires .onDisappear
-                // and tears down thumbnail capture streams even with isReleasedWhenClosed = false.
-                DispatchQueue.main.async { window.contentView = nil }
+                if let obs = pickerWindowCloseObserver {
+                    NotificationCenter.default.removeObserver(obs)
+                    pickerWindowCloseObserver = nil
+                }
             }
         }
     }

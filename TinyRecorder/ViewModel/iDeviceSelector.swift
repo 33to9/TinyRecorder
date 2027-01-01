@@ -64,7 +64,7 @@ struct iDevicePopoverView: View {
                             Analytics.recordingBlocked(reason: "cameraPermission", step: "permission", type: .idevice, id: id)
                         }) {
                             closeAllWindow()
-                            AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset)
+                            AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset, requestID: id)
                         }
                     }, label: {
                         HStack {

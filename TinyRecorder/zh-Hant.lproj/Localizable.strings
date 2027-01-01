@@ -344,6 +344,7 @@
 "Unable to add the video track with the current encoder settings." = "目前的編碼器設定無法加入影片軌道。";
 "Unable to start writing the video file." = "無法開始寫入影片檔案。";
 "Unable to access the selected microphone." = "無法存取所選麥克風。";
+"Unable to access the selected device." = "無法存取所選裝置。";
 "No available microphone input." = "沒有可用的麥克風輸入。";
 "Privacy" = "隱私";
 "Share Anonymous Usage Data" = "分享匿名使用資料";

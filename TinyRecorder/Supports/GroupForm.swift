@@ -212,10 +212,12 @@ struct SPicker<T: Hashable, Content: View, Style: PickerStyle>: View {
     var body: some View {
         HStack {
             Text(title)
+                .layoutPriority(1)
             Spacer()
             if let tips = tips { SInfoButton(tips: tips) }
             Picker(selection: $selection, content: { content() }, label: {})
-                .fixedSize()
+                .labelsHidden()
+                .frame(maxWidth: 210, alignment: .trailing)
                 .pickerStyle(style)
                 .buttonStyle(.borderless)
         }.frame(minHeight: 22)
