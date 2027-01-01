@@ -531,7 +531,7 @@ extension AppDelegate {
             var writer: AVAssetWriter?
         }
         let writerBox = WriterBox()
-        let cleanupLostOwnership = { async in
+        let cleanupLostOwnership: () async -> Void = {
             await MainActor.run {
                 if let createdWriter = writerBox.writer, createdWriter.status == .writing {
                     createdWriter.cancelWriting()
@@ -946,8 +946,8 @@ final class HiddenAppsWatcher {
         let known = Set(excluded.map { $0.processID })
         let pending = firstSeen.filter { !windowSeen.contains($0.key) && !known.contains($0.key) }
         guard !pending.isEmpty else { watchWindows(false); return }
-        let now = Date()
-        let desiredInterval: TimeInterval = pending.values.contains(where: { now.timeIntervalSince($0) < 10 }) ? 0.02 : 0.5
+        let now = CACurrentMediaTime()
+        let desiredInterval: TimeInterval = pending.values.contains(where: { (now - $0) < 10 }) ? 0.02 : 0.5
         if windowTimerInterval != desiredInterval {
             watchWindows(true)
         }

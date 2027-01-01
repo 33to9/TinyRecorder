@@ -374,6 +374,11 @@ class AudioPlayerManager: ObservableObject {
         get { cancelLock.lock(); defer { cancelLock.unlock() }; return _exportCancelled }
         set { cancelLock.lock(); defer { cancelLock.unlock() }; _exportCancelled = newValue }
     }
+    private func clearMP3ExportTask() {
+        cancelLock.lock()
+        _mp3ExportTask = nil
+        cancelLock.unlock()
+    }
     private let exportQueue = DispatchQueue(label: "com.33to9.TinyRecorder.qmaexport")
     /// Created on demand in showSavePanel(). Never create it in init(): this object is built by
     /// @StateObject during a SwiftUI view update, and NSSavePanel's init runs layout through its
@@ -709,9 +714,7 @@ class AudioPlayerManager: ObservableObject {
                             try? fd.removeItem(at: renderURL)
                             try? fd.removeItem(at: tempMP3URL)
                             if let self {
-                                self.cancelLock.lock()
-                                self._mp3ExportTask = nil
-                                self.cancelLock.unlock()
+                                self.clearMP3ExportTask()
                                 DispatchQueue.main.async { self.exporting = false }
                             }
                             finishFinalizationOnce()

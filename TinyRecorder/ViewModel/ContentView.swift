@@ -396,6 +396,7 @@ var areaSelectionGeneration = 0
 var areaSelectorLocalScreenMonitor: Any?
 /// The open picker window's willClose observer, which reports leaving the picker (main thread).
 private var pickerWindowCloseObserver: NSObjectProtocol?
+private final class WindowCloseObserverBox: @unchecked Sendable { var token: NSObjectProtocol? }
 
 struct CountdownView: View {
     @State var countdownValue: Int = 00
@@ -670,8 +671,7 @@ extension AppDelegate {
         window.orderFrontRegardless()
         // Always clear `contentView` on close (including VideoTrimmerView) so SwiftUI views,
         // AVPlayerView, AVAsset, and NotificationCenter observers are never leaked.
-        final class ObserverBox: @unchecked Sendable { var token: NSObjectProtocol? }
-        let cleanupBox = ObserverBox()
+        let cleanupBox = WindowCloseObserverBox()
         cleanupBox.token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak window] _ in
             if let obs = cleanupBox.token {
                 NotificationCenter.default.removeObserver(obs)
