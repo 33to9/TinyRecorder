@@ -113,7 +113,7 @@ url=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
-    -H|--proto|--connect-timeout|--max-time|--retry|--retry-delay) shift 2 ;;
+    -H|--proto|--proto-redir|--connect-timeout|--max-time|--retry|--retry-delay) shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
@@ -384,6 +384,12 @@ if run_cli screenshot --output "~literal.png" >/dev/null 2>&1 && grep -q "ARGS: 
   pass "cli abs_path treats ~literal.png as relative"
 else
   fail "cli abs_path mishandled ~literal.png"
+fi
+
+if run_cli screenshot --output "~/shot.png" >/dev/null 2>&1 && grep -q "ARGS: ~/shot.png" "$MOCK_LOG"; then
+  pass "cli abs_path preserves literal ~/shot.png"
+else
+  fail "cli abs_path corrupted literal ~/shot.png"
 fi
 
 doc_json=$(MOCK_DOCTOR_FAIL=1 run_cli doctor --json || true)

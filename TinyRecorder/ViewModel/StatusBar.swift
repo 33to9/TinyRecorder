@@ -340,7 +340,7 @@ struct StatusBarItem: View {
                                     Circle()
                                         .fill(Color.accentColor)
                                         .frame(width: 5, height: 5)
-                                        .offset(x: 2, y: -1)
+                                        .offset(x: 2, y: 1)
                                 }
                             }
                     }

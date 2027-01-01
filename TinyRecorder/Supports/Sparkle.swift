@@ -34,7 +34,7 @@ final class SparkleUpdaterDelegate: NSObject, ObservableObject, SPUUpdaterDelega
         }
     }
 
-    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvoking installHandler: @escaping () -> Void) -> Bool {
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
         guard Self.isBusy else { return false }
         pendingInstallHandler = installHandler
         if retryTimer == nil {
@@ -63,7 +63,9 @@ final class SparkleUpdaterDelegate: NSObject, ObservableObject, SPUUpdaterDelega
 
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         if handleShowingUpdate {
-            NSApp.activate(ignoringOtherApps: true)
+            if state.userInitiated {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         } else {
             let version = update.displayVersionString
             DispatchQueue.main.async {

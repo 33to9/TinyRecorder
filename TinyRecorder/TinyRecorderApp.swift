@@ -59,10 +59,10 @@ struct TinyRecorderApp: App {
     //private let updaterController: SPUStandardUpdaterController
         
     init() {
-        // If you want to start the updater manually, pass false to startingUpdater and call .startUpdater() later
-        // This is where you can also pass an updater delegate if you need one
+        // Start the updater in finishSingleInstanceLaunch() so a duplicate instance never runs
+        // a background update check while the primary instance is recording.
         updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
+            startingUpdater: false,
             updaterDelegate: SparkleUpdaterDelegate.shared,
             userDriverDelegate: SparkleUpdaterDelegate.shared
         )
@@ -628,6 +628,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private func finishSingleInstanceLaunch() {
         guard !singleInstanceStarted else { return }
         singleInstanceStarted = true
+        updaterController.startUpdater()
         registerHotkeys()
         updateStatusBar()
         installRecordingMainMenu()

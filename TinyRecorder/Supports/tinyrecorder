@@ -138,17 +138,21 @@ trap cleanup_temp_errfile EXIT
 
 run_script() {
   local script=$1; shift
-  local errfile out msg
+  local errfile out msg rc=0
   errfile=$(mktemp "${TMPDIR:-/tmp}/tinyrecorder.XXXXXX") || die "can't create a temporary file"
   TR_TEMP_ERRFILE="$errfile"
+  trap cleanup_temp_errfile EXIT
   if out=$(printf '%s\n' "$script" | osascript - "$@" 2>"$errfile"); then
     rm -f "$errfile"
     TR_TEMP_ERRFILE=""
     printf '%s' "$out"
     return 0
+  else
+    rc=$?
   fi
   msg=$(cat "$errfile"); rm -f "$errfile"; TR_TEMP_ERRFILE=""
   if [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
+  if [ "$rc" -eq 130 ] || [ "$rc" -eq 143 ]; then return "$rc"; fi
   case $msg in
     *"(-1743)"*) die "not allowed to control TinyRecorder. Allow your terminal in System Settings › Privacy & Security › Automation." ;;
     *"Can't get application id"*|*"Can’t get application id"*|*"(-600)"*|*"(-10814)"*|*"(-2700)"*) die "macOS can't find TinyRecorder. Install it from tinyrecorder.app." ;;
@@ -161,9 +165,19 @@ run_script() {
 
 query_app_running() {
   local out rc=0
-  out=$(osascript -e 'application id "com.33to9.TinyRecorder" is running' 2>/dev/null) || rc=$?
-  [ "$rc" -eq 0 ] || return "$rc"
-  if [ "$out" = "true" ]; then printf 'true'; else printf 'false'; fi
+  out=$(osascript -e 'application id "com.33to9.TinyRecorder" is running' 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    if [ "$out" = "true" ]; then printf 'true'; else printf 'false'; fi
+    return 0
+  fi
+  if [ "$rc" -eq 130 ] || [ "$rc" -eq 143 ]; then return "$rc"; fi
+  case $out in
+    *"Can't get application id"*|*"Can’t get application id"*|*"(-10814)"*|*"(-600)"*|*"(-2700)"*)
+      printf 'false'
+      return 0 ;;
+  esac
+  [ -n "$out" ] && printf 'tinyrecorder: %s\n' "${out#*execution error: }" >&2
+  return "$rc"
 }
 
 app_running() {
@@ -268,7 +282,11 @@ wait_for_start() {
     rc=0
     state=$(current_state) || rc=$?
     if [ "$rc" -eq 130 ] || [ "$rc" -eq 143 ] || [ "${TR_INTERRUPTED:-0}" = 1 ]; then return 130; fi
-    [ "$rc" -eq 0 ] || exit "$rc"
+    if [ "$rc" -ne 0 ]; then
+      sleep 0.5 || true
+      i=$((i + 1))
+      continue
+    fi
     case $state in
       recording|paused) return 0 ;;
       not-running) die "TinyRecorder is not running" ;;
@@ -285,9 +303,15 @@ wait_for_start() {
 stop_after_interrupt() {
   trap - INT TERM
   TR_INTERRUPTED=0
-  local state="" tries=0
+  local state="" tries=0 rc=0
   while [ $tries -lt 10 ]; do
-    state=$(current_state) || break
+    rc=0
+    state=$(current_state) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      sleep 0.3
+      tries=$((tries + 1))
+      continue
+    fi
     case $state in
       countdown|recording|paused)
         stop_and_save
@@ -315,7 +339,7 @@ add_param() {
 
 # Absolute path for a path given on the command line (TinyRecorder doesn't know our directory).
 abs_path() {
-  case $1 in /*|"~"|~/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
+  case $1 in /*|"~"|"~/"*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
 }
 
 check_number() { # check_number OPTION VALUE
