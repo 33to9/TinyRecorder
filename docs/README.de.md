@@ -12,23 +12,23 @@
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <b>Deutsch</b> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** ist ein kostenloser, schlanker Open-Source-Bildschirmrekorder (~5 MB) auf Basis von ScreenCaptureKit für macOS — mit nativem Systemaudio (ohne BlackHole), Drag-to-Share-Vorschau, integriertem GIF-Export, Ein-Klick-Komprimierung unter `<10 MB`, Privatsphäre-Schutz, absturzsicheren 10-Sekunden-Segmenten, getrennten Tonspuren für Schnittprogramme sowie einer vollständigen CLI- & AppleScript-Schnittstelle für Skripte und KI-Agenten. Kein Konto, kein Wasserzeichen, keine Werbung.
+> **TinyRecorder** ist ein kostenloser, schlanker Open-Source-Bildschirmrekorder (~5 MB) auf Basis von ScreenCaptureKit für macOS — mit nativem Systemaudio (ohne BlackHole), Live-Mikrofonpegel, bis zu 200 % Verstärkung & automatischem Mikrofon-Fallback, Drag-to-Share-Vorschau, integriertem GIF-Export, Ein-Klick-Komprimierung unter `<10 MB`, Privatsphäre-Schutz, absturzsicheren 10-Sekunden-Segmenten, getrennten Tonspuren für Schnittprogramme sowie CLI, optionalem `tinyrecorder://`-URL-Schema, Aktionen nach der Aufnahme (Kurzbefehle/Skripte) und AppleScript für Launcher und KI-Agenten. Kein Konto, kein Wasserzeichen, keine Werbung.
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## Highlights
 
-- **Systemaudio nativ, ohne BlackHole**: Nimm Mac-Ton und Mikrofon ab macOS 13 sofort ohne virtuelle Treiber auf — oder reines Audio als AAC, MP3, Opus, ALAC oder FLAC. Standardmäßig werden beide in eine Spur gemischt, damit QuickTime, Browser und Chat-Apps alles wiedergeben; deaktiviere **Einstellungen → Ausgabe → „Mikrofon in Hauptspur aufnehmen“**, um getrennte Spuren für Final Cut Pro, Premiere, DaVinci Resolve oder CapCut zu erhalten.
+- **Natives Systemaudio & ausfallsicheres Mikrofon**: Nimm Mac-Ton und Mikrofon ab macOS 13 sofort ohne BlackHole auf — oder reines Audio als AAC, MP3, Opus, ALAC oder FLAC. Live-Mikrofonpegel vorab und in der Menüleiste verhindern stumme Aufnahmen, bis zu 200 % Verstärkung mit Soft-Limiter hebt leise Stimmen an, und wird ein externes Mikrofon getrennt, wechselt die Aufnahme nahtlos auf das Standardmikrofon. Standardmäßig werden beide Spuren für die direkte Wiedergabe gemischt; deaktiviere **Einstellungen → Ausgabe → „Mikrofon in Hauptspur aufnehmen“** für getrennte Spuren in Final Cut Pro, Premiere, DaVinci Resolve oder CapCut.
 - **Drag-to-Share, integriertes GIF & kompaktes MP4**: Ziehe fertige Clips direkt aus der nicht-fokussierenden Vorschau in Slack, GitHub, Finder oder dein Schnittprogramm — exportiere GIFs ohne Zusatz-App oder komprimiere mit einem Klick unter 10 MB, während das Original unangetastet bleibt.
 - **Privatsphäre-Schutz**: Schließe sensible Apps (auch wenn sie erst während der Aufnahme gestartet werden), Systemmitteilungen (ab macOS 14 inkl. Schreibtisch-Widgets), Schreibtischdateien, Kontrollzentrum-Symbole und TinyRecorder selbst automatisch aus.
 - **Absturzsicher & schnittfreundlich**: Schreibt fragmentierte MP4/MOV-Dateien in 10-Sekunden-Segmenten mit Speicherplatz-Überwachung, damit Abstürze oder Stromausfälle keine Aufnahme zerstören — inklusive H.265, H.264, HDR (macOS 15+) und Alpha-Kanal.
-- **Gemacht für Skripte & KI-Agenten**: Steuere Aufnahmen, Screenshots und Zeitstempel-Kontaktbögen über die mitgelieferte `tinyrecorder`-CLI und AppleScript aus Terminal, Raycast, Kurzbefehlen, Claude Code oder Codex.
-- **Schlank, nativ & gepflegt für macOS 12.3–27**: Nur ca. 5 MB als Universal-App für Apple Silicon und Intel — nimmt Bildschirme, Bereiche, Fenster, einzelne Apps sowie per USB verbundene iPhones/iPads auf und wird aktiv für macOS 27 („Golden Gate“) gepflegt.
+- **Launcher, Aktionen nach der Aufnahme & KI-Agenten**: Starte und kopiere Aufnahmen mit einem Klick aus Raycast, Alfred, Kurzbefehlen oder Stream Deck per optionalem `tinyrecorder://`-Link (`tinyrecorder://toggle-copy`), starte nach jedem Speichern automatisch einen macOS-Kurzbefehl oder ein eigenes Skript (Upload, Transkription, Ablage) oder nutze die `tinyrecorder`-CLI (`skill`, `completion zsh|bash`, `frames --sheet`) und AppleScript mit Claude Code oder Codex.
+- **Schlank, nativ & gemacht für tägliche Demos (macOS 12.3–27)**: Nur ca. 5 MB als Universal-App für Apple Silicon und Intel — merkt sich den zuletzt genutzten Bildschirm und Bereich, bringt App-Fenster per Klick auf 1080p / 720p, nimmt iPhones/iPads über USB auf und wird aktiv für macOS 27 („Golden Gate“) gepflegt.
 
 ## Was die App aufnimmt
 
-- Den ganzen Bildschirm, einen ausgewählten Bereich, ein oder mehrere Fenster oder eine einzelne App
+- Den ganzen Bildschirm (merkt sich das letzte Display), einen ausgewählten Bereich (pro Display gespeichert), ein oder mehrere Fenster (inkl. 1280×720 / 1440×900 / 1600×900 / 1920×1080 / 800×600 Größen-Presets) oder eine einzelne App
 - Nur das Systemaudio, mit oder ohne Mikrofon
 - **Ein angeschlossenes iPhone oder iPad** – siehe unten
 - Kameraeinblendung und Moderatorüberlagerung (ab macOS 14) während der Aufnahme

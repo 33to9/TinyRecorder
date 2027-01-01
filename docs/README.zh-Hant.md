@@ -12,23 +12,23 @@
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <b>繁體中文</b> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** 是一款免費開源（約 5 MB）的 macOS 原生螢幕錄影工具，基於 ScreenCaptureKit 打造——原生內錄系統聲音（免裝 BlackHole）、浮動預覽直接拖曳分享、內建零依賴 GIF 匯出、一鍵壓縮至 `<10 MB`、錄影隱私隱藏保護、每 10 秒分段防崩寫入、剪輯友善獨立雙音軌，以及面向指令碼與 AI Agent 的完整 CLI 與 AppleScript 介面。無帳號、無浮水印、無廣告。
+> **TinyRecorder** 是一款免費開源（約 5 MB）的 macOS 原生螢幕錄影工具，基於 ScreenCaptureKit 打造——原生內錄系統聲音（免裝 BlackHole）、錄前與選單列即時麥克風音量表／200% 增益與中斷自動回退、浮動預覽直接拖曳分享、內建零依賴 GIF 匯出、一鍵壓縮至 `<10 MB`、錄影隱私隱藏保護、每 10 秒分段防崩寫入、剪輯友善獨立雙音軌，以及面向啟動器、指令碼與 AI Agent 的 `tinyrecorder` CLI、可選 `tinyrecorder://` URL Scheme、錄後捷徑／指令碼與完整 AppleScript 介面。無帳號、無浮水印、無廣告。
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## 核心亮點
 
-- **免裝 BlackHole 原生錄系統聲音**：在 macOS 13+ 上直接同時錄製系統聲音與麥克風，也可純錄音訊（AAC、MP3、Opus、ALAC、FLAC）。預設將麥克風與系統聲合併至主音軌，確保 QuickTime、瀏覽器與聊天軟體正常播放兩路聲音；需要後期剪輯時，在 **偏好設定 → 輸出設定 → 關閉「將麥克風錄製到主音軌」** 即可存為獨立雙音軌，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或 CapCut 分別調音。
+- **免驅動內錄系統聲 · 麥克風防翻車**：macOS 13+ 免裝 BlackHole 直接同時錄製系統聲音與麥克風，也能純錄音訊（AAC、MP3、Opus、ALAC、FLAC）。開錄前與選單列即時顯示麥克風音量表，不再講完 15 分鐘才發現沒收到聲音；人聲偏小可開最高 200% 軟限幅增益，外接麥克風中斷時自動切回預設麥克風繼續錄。預設合併主音軌確保一般播放器正常播放，關閉 **偏好設定 → 輸出設定 → 將麥克風錄製到主音軌** 即可存為獨立雙音軌，方便 Final Cut Pro、Premiere、DaVinci Resolve 或 CapCut 後期調音。
 - **浮窗拖曳即傳 · 內建 GIF 與一鍵壓縮**：錄完直接從不搶焦點的浮動預覽拖進 Slack、GitHub、LINE、Finder 或剪輯軟體；內建無需第三方軟體的一鍵轉 GIF，或一鍵壓成 10 MB 以內 MP4 便於分享，原始錄影檔案維持不動。
 - **錄影隱私隱藏保護**：自動排除指定的敏感應用程式（包含錄影中途新開啟的視窗）、系統通知橫幅（macOS 14+ 含桌面小工具）、桌面檔案、控制中心圖示與 TinyRecorder 本身。
 - **斷電防崩 & 剪輯友善輸出**：每 10 秒分段寫入並持續監測可用磁碟空間，當機或斷電也不會整段報廢；支援 H.265 / H.264、HDR（macOS 15+）與透明 Alpha 通道輸出。
-- **CLI 與 AI Agent 自動化**：內建 `tinyrecorder` 命令列工具與完整 AppleScript 支援，可在終端機、Raycast、捷徑、Claude Code 或 Codex 自動錄影、截圖與輸出時間戳抽幀總覽。
-- **輕量原生，持續適配 macOS 12.3–27**：僅約 5 MB 通用原生應用（Apple Silicon 與 Intel），支援全螢幕、區域、視窗、單一 App 與 USB 錄製 iPhone/iPad，持續維護包含 macOS 27（Golden Gate）在內的最新系統。
+- **啟動器一鍵錄傳 · 錄後指令碼 · AI Agent**：支援手動啟用的 `tinyrecorder://` 連結（在 Raycast、Alfred、捷徑或 Stream Deck 綁定 `tinyrecorder://toggle-copy` 一鍵錄完貼上）；支援每次儲存後於背景自動執行 macOS 捷徑或自訂指令碼（上傳／轉逐字稿／歸檔）；內建 `tinyrecorder` CLI（含 `skill` 指南輸出與 zsh／bash 自動補全）與完整 AppleScript，方便 Claude Code 或 Codex 自主錄影與抽幀。
+- **輕量原生 · 專為日常示範與 macOS 27 打造**：僅約 5 MB 通用原生應用（Apple Silicon 與 Intel），自動記住上次選用的外接螢幕與各螢幕選區，視窗選擇器一鍵對齊 1080p／720p 等標準尺寸，並支援 USB 錄製 iPhone/iPad，持續維護包含 macOS 27（Golden Gate）在內的最新系統。
 
 ## 可以錄製什麼
 
-- 整個螢幕、選取的區域、一個或多個視窗，或單一應用程式
+- 整個螢幕（自動記住上次螢幕）、選取的區域（依螢幕記憶）、一個或多個視窗（內建 1280×720 / 1440×900 / 1600×900 / 1920×1080 / 800×600 一鍵尺寸預設），或單一應用程式
 - 只錄系統聲音，可選擇是否同時收錄麥克風
 - **連接的 iPhone 或 iPad**：詳見下方說明
 - 錄影時顯示攝影機懸浮視窗與「發表人置前」（macOS 14 以上版本）

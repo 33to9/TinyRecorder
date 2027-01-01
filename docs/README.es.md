@@ -12,23 +12,23 @@
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <b>Español</b>
 </p>
 
-> **TinyRecorder** es un grabador de pantalla nativo, gratuito y de código abierto (~5 MB) para macOS basado en ScreenCaptureKit — con audio interno del sistema (sin BlackHole), vista previa flotante para arrastrar y compartir, exportación a GIF integrada, compresión en un clic por debajo de `<10 MB`, escudo de privacidad, grabación en segmentos de 10 segundos a prueba de fallos, pistas de audio separadas para editores de vídeo y CLI + AppleScript completos para scripts y agentes de IA. Sin cuenta, sin marcas de agua, sin anuncios.
+> **TinyRecorder** es un grabador de pantalla nativo, gratuito y de código abierto (~5 MB) para macOS basado en ScreenCaptureKit — con audio interno del sistema (sin BlackHole), medidores de micrófono en directo, ganancia del 200 % y cambio automático ante desconexión, vista previa flotante para arrastrar y compartir, exportación a GIF integrada, compresión en un clic por debajo de `<10 MB`, escudo de privacidad, grabación en segmentos de 10 segundos a prueba de fallos, pistas de audio separadas para editores de vídeo, además de CLI, enlaces opcionales `tinyrecorder://`, acciones tras grabar (Atajos/scripts) y AppleScript para lanzadores y agentes de IA. Sin cuenta, sin marcas de agua, sin anuncios.
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## Aspectos destacados
 
-- **Audio del sistema nativo, sin BlackHole**: Graba el audio del Mac y tu micrófono al instante (macOS 13+), o solo audio en AAC, MP3, Opus, ALAC o FLAC. De forma predeterminada se mezclan en una sola pista para reproducirse sin problemas en QuickTime, navegadores y apps de mensajería; desactiva **Ajustes → Salida → «Grabar el micrófono en la pista principal»** para guardar pistas separadas en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
+- **Audio del sistema nativo y micrófono a prueba de fallos**: Graba el audio del Mac y tu micrófono al instante en macOS 13+ sin BlackHole, o solo audio en AAC, MP3, Opus, ALAC o FLAC. Comprueba el nivel de tu micrófono antes de empezar y en la barra de menús para no grabar en silencio, amplifica voces bajas hasta el 200 % con limitación suave y sigue grabando si un micrófono externo se desconecta pasando automáticamente al predeterminado. Por defecto se mezclan en una sola pista para reproducción normal; desactiva **Ajustes → Salida → «Grabar el micrófono en la pista principal»** para pistas separadas en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.
 - **Arrastra para compartir, GIF integrado y MP4 compacto**: Arrastra las grabaciones desde la vista previa flotante directamente a Slack, GitHub, Finder o tu editor de vídeo — exporta GIFs animados sin apps extra o comprime a menos de 10 MB en un clic manteniendo intacto el archivo original.
 - **Escudo de privacidad**: Excluye automáticamente apps sensibles (incluso si se abren durante la grabación), avisos de notificaciones del sistema (y widgets en macOS 14+), archivos del escritorio, iconos del Centro de control y el propio TinyRecorder.
 - **A prueba de fallos y listo para editar**: Guarda archivos MP4/MOV fragmentados cada 10 segundos con control de espacio en disco para que un cierre inesperado o corte eléctrico nunca arruine la toma, con soporte de H.265, H.264, HDR (macOS 15+) y canal alfa.
-- **Pensado para scripts y agentes de IA**: Controla grabaciones, haz capturas y extrae hojas de fotogramas con marcas de tiempo mediante la CLI `tinyrecorder` y AppleScript desde Terminal, Raycast, Atajos, Claude Code o Codex.
-- **Ligero, nativo y listo para macOS 12.3–27**: App universal de ~5 MB para Apple Silicon e Intel: graba pantallas, áreas, ventanas, apps individuales y iPhone/iPad por USB, mantenida activamente para macOS 27 («Golden Gate»).
+- **Lanzadores, acciones tras grabar y agentes de IA**: Inicia y copia grabaciones en un toque desde Raycast, Alfred, Atajos o Stream Deck mediante enlaces opcionales `tinyrecorder://` (`tinyrecorder://toggle-copy`), ejecuta un atajo de macOS o un script personalizado en segundo plano al terminar (subir, transcribir, archivar), o usa la CLI `tinyrecorder` (`skill`, `completion zsh|bash`, `frames --sheet`) y AppleScript con Claude Code o Codex.
+- **Ligero, nativo y pensado para demos diarias (macOS 12.3–27)**: App universal de ~5 MB para Apple Silicon e Intel: recuerda tu última pantalla externa y área por pantalla, ajusta ventanas a preajustes limpios de 1080p / 720p en un clic, graba iPhone/iPad por USB y se mantiene activamente para macOS 27 («Golden Gate»).
 
 ## Qué graba
 
-- La pantalla completa, un área seleccionada, una o varias ventanas, o una sola app
+- La pantalla completa (recuerda la última pantalla), un área seleccionada (recordada por pantalla), una o varias ventanas (con tamaños preajustados 1280×720 / 1440×900 / 1600×900 / 1920×1080 / 800×600), o una sola app
 - Solo el audio del sistema, con o sin el micrófono
 - **Un iPhone o iPad conectado**: consulta más abajo
 - Superposición de cámara y Superposición del presentador (macOS 14 y posterior) durante la grabación

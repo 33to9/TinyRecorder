@@ -12,23 +12,23 @@
 <b>English</b> · <a href="docs/README.zh-Hans.md">简体中文</a> · <a href="docs/README.zh-Hant.md">繁體中文</a> · <a href="docs/README.it.md">Italiano</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** is a free, open-source (~5 MB) native macOS screen recorder built on ScreenCaptureKit — with internal system audio (no BlackHole), drag-to-share floating preview, built-in GIF export, one-click `<10 MB` compression, privacy app hiding, crash-safe 10-second segments, separate audio tracks for video editors, and a full CLI + AppleScript interface for scripts and AI agents. No account, no watermark, no ads.
+> **TinyRecorder** is a free, open-source (~5 MB) native macOS screen recorder built on ScreenCaptureKit — with internal system audio (no BlackHole), live mic level meters & 200% gain with disconnect fallback, drag-to-share floating preview, built-in GIF export, one-click `<10 MB` compression, privacy app hiding, crash-safe 10-second segments, separate audio tracks for video editors, plus CLI, opt-in `tinyrecorder://` URL links, post-recording Shortcuts/scripts, and AppleScript for launchers and AI agents. No account, no watermark, no ads.
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 
 ## Highlights
 
-- **Native system audio, no BlackHole**: Record Mac audio and your microphone out of the box (macOS 13+), or capture audio-only as AAC, MP3, Opus, ALAC, or FLAC. By default, system audio and mic are mixed into one track so QuickTime, browsers, and chat apps play both cleanly; turn off **Preferences → Output → Record Microphone to Main Track** to keep separate tracks for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut.
+- **Native system audio & fail-safe mic**: Record Mac audio and your microphone out of the box on macOS 13+ with no BlackHole, or capture audio-only as AAC, MP3, Opus, ALAC, or FLAC. Check live mic levels before starting and in the menu bar so you never narrate in silence, boost quiet voices up to 200% with soft-knee limiting, and stay recording if an external mic unplugs via automatic fallback to the default mic. System audio and mic mix into one track by default for everyday playback; turn off **Preferences → Output → Record Microphone to Main Track** for separate tracks in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut.
 - **Drag to share, built-in GIF & compact MP4**: Drag finished recordings straight from the non-activating floating preview into Slack, GitHub, WeChat, Finder, or your video editor — export animated GIFs with no extra app, or compress under 10 MB in one click while keeping the original file untouched.
 - **Privacy shield**: Automatically exclude sensitive apps (even apps launched mid-recording), system notification banners (and macOS 14+ desktop widgets), desktop files, Control Center icons, and TinyRecorder itself.
 - **Crash-safe & editing-ready**: Writes fragmented MP4/MOV in 10-second segments with low-disk-space protection so crashes or power loss never ruin a take, with H.265, H.264, HDR (macOS 15+), and alpha-channel output.
-- **Built for scripts & AI agents**: Control recordings, take screenshots, and extract timestamped frame sheets via the bundled `tinyrecorder` CLI and AppleScript from Terminal, Raycast, Shortcuts, Claude Code, or Codex.
-- **Light, native & built for macOS 12.3–27**: ~5 MB universal app for Apple silicon and Intel — records screens, areas, windows, single apps, and USB-connected iPhones/iPads, actively maintained for macOS 27 ("Golden Gate").
+- **Launchers, post-record hooks & AI agents**: Trigger one-tap recordings from Raycast, Alfred, Shortcuts, or Stream Deck via opt-in `tinyrecorder://` links (`tinyrecorder://toggle-copy`), run a macOS Shortcut or custom script automatically after each recording saves (upload, transcribe, archive), or use the bundled `tinyrecorder` CLI (`tinyrecorder skill`, `completion zsh|bash`, `frames --sheet`) and AppleScript with Claude Code or Codex.
+- **Light, native & built for daily demos (macOS 12.3–27)**: ~5 MB universal app for Apple silicon and Intel — remembers your last external display and per-display screen area, snaps app windows to clean 1080p / 720p presets in one click, records USB-connected iPhones/iPads, and is actively maintained for macOS 27 ("Golden Gate").
 
 ## What it records
 
-- Full screen, a selected area, one or more windows, or a single app
+- Full screen (remembers last display), a selected area (remembered per display), one or more windows (with 1280×720 / 1440×900 / 1600×900 / 1920×1080 / 800×600 window resize presets), or a single app
 - System audio only, with or without the microphone
 - **A connected iPhone or iPad** — see below
 - Camera overlay and Presenter Overlay (macOS 14+) while recording
