@@ -6,13 +6,13 @@
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a> <a href="https://buymeacoffee.com/tinyrecorder"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 <p align="center">
-<a href="https://www.tinyrecorder.app/ja/"><b>公式サイト：www.tinyrecorder.app</b></a> · <a href="https://www.tinyrecorder.app/ja/#video"><b>▶ クイックスタート動画（英語）</b></a>
+<a href="https://www.tinyrecorder.app/ja/"><b>公式サイト：www.tinyrecorder.app</b></a> · <a href="https://x.com/TinyRecorderapp"><b>X：@TinyRecorderapp</b></a> · <a href="https://www.tinyrecorder.app/ja/#video"><b>▶ クイックスタート動画（英語）</b></a>
 </p>
 <p align="center">
 <a href="../README.md">English</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <b>日本語</b> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** は、ScreenCaptureKit ベースの無料・オープンソース（約 5 MB）な macOS ネイティブ画面収録アプリです。BlackHole 不要のシステム音声録音、開始前＆メニューバーのリアルタイムマイク音量メーター・最大 200% ゲイン・切断時自動フォールバック、ドラッグ共有できるフローティングプレビュー、外部アプリ不要の GIF 書き出し、ワンクリック `<10 MB` 圧縮、プライバシー非表示保護、10 秒ごとのクラッシュ耐性フラグメント保存、動画編集向けマルチトラック音声、さらにランチャー・AI エージェント向けの `tinyrecorder` CLI、オプトイン `tinyrecorder://` URL スキーム、録画後ショートカット／スクリプト実行、AppleScript を備えています。アカウント不要・透かしなし・広告なし。
+> **TinyRecorder** は、日々のデモ、会議、講義、インタビューの収録に最適な、ScreenCaptureKit ベースの無料・オープンソース（ダウンロード約 3.3 MB）な macOS ネイティブ画面収録アプリです。BlackHole 不要のシステム音声録音、音声のみ録音、開始前＆メニューバーのリアルタイムマイク音量メーター・最大 200% ゲイン・切断時自動フォールバック、ドラッグ共有できるフローティングプレビュー、外部アプリ不要の GIF 書き出し、ワンクリック `<10 MB` 圧縮、プライバシー非表示保護、10 秒ごとのクラッシュ耐性フラグメント保存、動画編集向けマルチトラック音声、さらにランチャー・AI エージェント向けの `tinyrecorder` CLI、オプトイン `tinyrecorder://` URL スキーム、録画後ショートカット／スクリプト実行、AppleScript を備えています。ボット参加なし・アカウント不要・透かしなし・広告なし。
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
@@ -20,11 +20,12 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 ## 主な特長
 
 - **BlackHole 不要のシステム音声 & 安心マイク**：macOS 13 以降で仮想ドライバなしに Mac の音声とマイクをそのまま収録（AAC・MP3・Opus・ALAC・FLAC の音声のみ録音にも対応）。開始前とメニューバーのリアルタイム音量メーターで無音事故を防止し、最大 200% のソフトリミッター付きゲインや、外付けマイク切断時のデフォルトマイク自動フォールバックに対応。初期設定では通常のプレイヤーでそのまま再生できるよう 1 トラックに統合され、**設定 → 出力 →「マイクをメイントラックに録音」をオフ**にすると Final Cut Pro・Premiere・DaVinci Resolve・CapCut 向けの別トラックで保存できます。
+- **会議・講義・インタビューのローカル収録**：会議アプリやウインドウの録画はもちろん、AAC / MP3 / Opus / ALAC / FLAC の音声のみ録音にも対応。マイクとシステム音声の別トラック保存、通知や指定アプリの非表示保護、長時間の通話を守る 10 秒ごとのクラッシュ耐性保存、終了後のショートカット／スクリプトによる自動アップロード・文字起こしを備えます。ボットは通話に参加せず、データは Mac のローカルに残ります。
 - **ドラッグ共有・内蔵 GIF・ワンクリック圧縮**：録画直後のフローティングプレビューから Slack・GitHub・Finder・動画編集ソフトへそのままドラッグ。外部アプリ不要で GIF 書き出しや `<10 MB` への軽量 MP4 圧縮をワンクリックで行え、元の録画ファイルはそのまま残ります。
 - **プライバシー保護**：指定したアプリ（録画途中に起動したものも含む）、システム通知バナー（macOS 14 以降はデスクトップウィジェットも含む）、デスクトップのファイル、コントロールセンターのアイコン、TinyRecorder 自身を録画から自動除外します。
 - **クラッシュ耐性 & 編集向け出力**：10 秒ごとのフラグメント書き込みと空き容量監視でクラッシュや電源断から録画を保護。H.265 / H.264、HDR（macOS 15+）、透過アルファ出力に対応します。
 - **ランチャー・録画後フック & AI エージェント**：Raycast・Alfred・ショートカット・Stream Deck からワンタップ操作できるオプトイン `tinyrecorder://` リンク（`tinyrecorder://toggle-copy`）、保存ごとにバックグラウンドで macOS ショートカットやカスタムスクリプトを自動実行する録画後アクション、さらに `tinyrecorder` CLI（`skill` 出力・zsh/bash 補完・`frames --sheet`）と AppleScript で Claude Code や Codex と連携できます。
-- **軽量ネイティブ・日々のデモ録画に最適（macOS 12.3–27）**：Apple シリコン／Intel 両対応の約 5 MB ユニバーサルアプリ。前回選んだディスプレイと各画面の範囲を記憶し、ウインドウ選択画面からワンクリックで 1080p / 720p に揃えられ、USB 接続 iPhone/iPad 録画や macOS 27（Golden Gate）にも継続対応しています。
+- **軽量ネイティブ・日々のデモや会議に最適（macOS 12.3–27）**：Apple シリコン／Intel 両対応の約 3.3 MB ユニバーサルダウンロード。前回選んだディスプレイと各画面の範囲を記憶し、ウインドウ選択画面からワンクリックで 1080p / 720p に揃えられ、USB 接続 iPhone/iPad 録画や macOS 27（Golden Gate）にも継続対応しています。
 
 ## 録画できるもの
 

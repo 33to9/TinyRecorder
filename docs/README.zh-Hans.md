@@ -6,13 +6,13 @@
 <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/v/release/33to9/TinyRecorder?style=flat" alt="Latest release"></a> <a href="https://github.com/33to9/TinyRecorder/releases"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/total?style=flat" alt="Total downloads"></a> <a href="https://github.com/33to9/TinyRecorder/releases/latest"><img src="https://img.shields.io/github/downloads/33to9/TinyRecorder/latest/total?style=flat" alt="Downloads of the latest release"></a> <a href="https://github.com/33to9/TinyRecorder/blob/main/LICENSE"><img src="https://img.shields.io/github/license/33to9/TinyRecorder?style=flat" alt="License"></a> <a href="https://buymeacoffee.com/tinyrecorder"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 <p align="center">
-<a href="https://www.tinyrecorder.app/zh-Hans/"><b>官网：www.tinyrecorder.app</b></a> · <a href="https://www.tinyrecorder.app/zh-Hans/#video"><b>▶ 快速上手视频（英文）</b></a>
+<a href="https://www.tinyrecorder.app/zh-Hans/"><b>官网：www.tinyrecorder.app</b></a> · <a href="https://x.com/TinyRecorderapp"><b>X：@TinyRecorderapp</b></a> · <a href="https://www.tinyrecorder.app/zh-Hans/#video"><b>▶ 快速上手视频（英文）</b></a>
 </p>
 <p align="center">
 <a href="../README.md">English</a> · <b>简体中文</b> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.it.md">Italiano</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a>
 </p>
 
-> **TinyRecorder** 是一款免费开源（约 5 MB）的 macOS 原生录屏工具，基于 ScreenCaptureKit 构建——原生内录系统声音（免装 BlackHole）、录前与菜单栏实时麦克风音量条/200% 增益与断连自动回退、浮窗直接拖拽分享、内置零依赖 GIF 导出、一键压缩至 `<10 MB`、录屏隐私隐身保护、每 10 秒分段防崩写入、剪辑友好独立双音轨，以及面向启动器、脚本和 AI Agent 的 `tinyrecorder` CLI、可选 `tinyrecorder://` URL Scheme、录后快捷指令/脚本与完整 AppleScript 接口。无账号、无水印、无广告。
+> **TinyRecorder** 是一款免费开源（约 3.3 MB 安装包）的 macOS 原生录屏工具，基于 ScreenCaptureKit 构建，适用于日常演示、会议、网课与访谈——原生内录系统声音（免装 BlackHole）、支持纯音频录制、录前与菜单栏实时麦克风音量条/200% 增益与断连自动回退、浮窗直接拖拽分享、内置零依赖 GIF 导出、一键压缩至 `<10 MB`、录屏隐私隐身保护、每 10 秒分段防崩写入、剪辑友好独立双音轨，以及面向启动器、脚本和 AI Agent 的 `tinyrecorder` CLI、可选 `tinyrecorder://` URL Scheme、录后快捷指令/脚本与完整 AppleScript 接口。无机器人入会、无账号、无水印、无广告。
 
 
 https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
@@ -20,11 +20,12 @@ https://github.com/user-attachments/assets/bf8c2512-a823-40e2-bb89-748e7202bd74
 ## 核心亮点
 
 - **免驱动内录系统声 · 麦克风防翻车**：macOS 13+ 免装 BlackHole 开箱直录系统声与麦克风，也支持纯录音频（AAC、MP3、Opus、ALAC、FLAC）。开录前与菜单栏实时显示麦克风电平条，避免讲完 15 分钟才发现没收进人声；人声偏小可开最高 200% 软限幅增益，外接麦半路拔掉自动切回默认麦继续录。默认合并主音轨确保常规播放器直接有声，关闭 **偏好设置 → 输出设置 → 将麦克风录制到主音轨** 即可保存为独立双音轨，方便剪映、Final Cut Pro、Premiere 或 DaVinci Resolve 后期调音。
+- **本地录会议、网课与访谈**：直接录制会议应用、指定窗口或纯音频（AAC / MP3 / Opus / ALAC / FLAC），支持系统声与麦克风分轨、通知与敏感应用隐私隐藏、10 秒防崩分段守护长会议，以及录后快捷指令/脚本自动上传或转写。不会有机器人加入你的会议，也不上传云端，文件始终留在你的 Mac 本地。
 - **浮窗拖走即发 · 内置 GIF 与一键压缩**：录完直接从非抢焦悬浮预览窗拖进微信、Slack、GitHub、访达或剪辑软件；内置免第三方一键转 GIF，或一键压成 10 MB 以内 MP4 便于分享，原始录像始终保留不动。
 - **录屏防社死隐私保护**：自动排除指定敏感应用（即使录制中途新启动的窗口也不会露帧）、系统通知横幅（macOS 14+ 含桌面小组件）、桌面文件、控制中心图标与 TinyRecorder 自身。
 - **断电防崩 & 剪辑友好输出**：视频每 10 秒分段写入并监测磁盘余量，崩溃或断电也不会整片报废；支持 H.265 / H.264、HDR（macOS 15+）与透明 Alpha 通道输出。
 - **启动器一键录发 · 录后脚本 · AI Agent**：支持按需开启的 `tinyrecorder://` 链接（在 Raycast、Alfred、快捷指令或 Stream Deck 绑一条 `tinyrecorder://toggle-copy` 一键录完粘贴）；支持每次录完在后台自动运行 macOS 快捷指令或自定义脚本（自动上传/转文字/归档）；内置 `tinyrecorder` CLI（含 `skill` 指南输出与 zsh/bash 自动补全）和完整 AppleScript，方便 Claude Code 或 Codex 自主录屏抽帧。
-- **轻量原生 · 专为日常演示与 macOS 27 打造**：仅约 5 MB 通用原生应用（Apple Silicon 与 Intel），自动记住上次选用的副屏与各屏选区，窗口选择器一键对齐 1080p / 720p 等标准尺寸，并支持数据线直录 iPhone/iPad，持续适配包括 macOS 27（Golden Gate）在内的最新系统。
+- **轻量原生 · 专为日常演示与会议打造（macOS 12.3–27）**：仅约 3.3 MB 通用安装包（Apple Silicon 与 Intel），自动记住上次选用的副屏与各屏选区，窗口选择器一键对齐 1080p / 720p 等标准尺寸，并支持数据线直录 iPhone/iPad，持续适配包括 macOS 27（Golden Gate）在内的最新系统。
 
 ## 能录什么
 
