@@ -161,7 +161,9 @@ struct qmaPlayerView: View {
         }
         .background(WindowAccessor(onWindowOpen: { w in
             guard let w = w else { return }
-            w.setContentSize(CGSize(width: 400, height: 100))
+            if abs(w.contentLayoutRect.height - 142) > 1 {
+                w.setContentSize(CGSize(width: max(420, w.frame.width), height: 142))
+            }
             w.isMovableByWindowBackground = true
             w.titlebarAppearsTransparent = true
         }, onWindowActive: { w in

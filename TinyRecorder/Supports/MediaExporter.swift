@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 final class ExportCancellation {
     private let lock = NSLock()
     private var cancelled = false
+    private var handlers: [() -> Void] = []
 
     var isCancelled: Bool {
         lock.lock()
@@ -25,10 +26,30 @@ final class ExportCancellation {
         return cancelled
     }
 
+    func onCancel(_ handler: @escaping () -> Void) {
+        lock.lock()
+        let alreadyCancelled = cancelled
+        if !alreadyCancelled {
+            handlers.append(handler)
+        }
+        lock.unlock()
+        if alreadyCancelled {
+            handler()
+        }
+    }
+
     func cancel() {
         lock.lock()
+        let wasCancelled = cancelled
         cancelled = true
+        let pending = handlers
+        handlers.removeAll()
         lock.unlock()
+        if !wasCancelled {
+            for handler in pending {
+                handler()
+            }
+        }
     }
 }
 
@@ -687,15 +708,70 @@ enum MediaExporter {
                 }
             }
 
+            let pumpLock = NSLock()
+            let hasAudioTrack = (audioOutput != nil && audioInput != nil)
+            let audioPumpQueue: DispatchQueue? = hasAudioTrack
+                ? DispatchQueue(label: "com.33to9.TinyRecorder.compactAudio", qos: .userInitiated)
+                : nil
+            var audioDone = !hasAudioTrack
+
+            let isVideoDone = { () -> Bool in
+                pumpLock.lock(); defer { pumpLock.unlock() }
+                return videoDone
+            }
+            let isAudioDone = { () -> Bool in
+                pumpLock.lock(); defer { pumpLock.unlock() }
+                return audioDone
+            }
+            let finishVideoOnce = { (markFinished: Bool) in
+                pumpLock.lock()
+                if videoDone {
+                    pumpLock.unlock()
+                    return
+                }
+                videoDone = true
+                pumpLock.unlock()
+                if markFinished && writer.status == .writing {
+                    videoInput.markAsFinished()
+                }
+                group.leave()
+            }
+            let finishAudioOnce = { (markFinished: Bool) in
+                pumpLock.lock()
+                if audioDone {
+                    pumpLock.unlock()
+                    return
+                }
+                audioDone = true
+                pumpLock.unlock()
+                if markFinished, let aIn = audioInput, writer.status == .writing {
+                    aIn.markAsFinished()
+                }
+                group.leave()
+            }
+            let abortAllTracks = {
+                finishVideoOnce(false)
+                finishAudioOnce(false)
+            }
+
             group.enter()
+            if hasAudioTrack {
+                group.enter()
+            }
+            cancellation.onCancel {
+                abortAllTracks()
+            }
+
             videoInput.requestMediaDataWhenReady(on: videoPumpQueue) {
+                if isVideoDone() { return }
+                if cancellation.isCancelled || writer.status == .failed || hasError() {
+                    abortAllTracks()
+                    return
+                }
                 while videoInput.isReadyForMoreMediaData {
-                    if videoDone { return }
+                    if isVideoDone() { return }
                     if cancellation.isCancelled || writer.status == .failed || hasError() {
-                        lastSourcePB = nil
-                        videoDone = true
-                        videoInput.markAsFinished()
-                        group.leave()
+                        abortAllTracks()
                         return
                     }
                     guard let sample = videoOutput.copyNextSampleBuffer() else {
@@ -709,13 +785,13 @@ enum MediaExporter {
                                 let tailTime = CMTime(seconds: desiredEnd, preferredTimescale: 600)
                                 if !renderAndAppend(tailPB, at: tailTime), let err = writer.error {
                                     setError(err)
+                                    abortAllTracks()
+                                    return
                                 }
                             }
                         }
                         lastSourcePB = nil
-                        videoDone = true
-                        videoInput.markAsFinished()
-                        group.leave()
+                        finishVideoOnce(true)
                         return
                     }
                     guard let srcPB = CMSampleBufferGetImageBuffer(sample) else { continue }
@@ -733,10 +809,7 @@ enum MediaExporter {
 
                     if !appended {
                         setError(writer.error ?? MediaExportError.failed("Unable to finish video export.".local))
-                        lastSourcePB = nil
-                        videoDone = true
-                        videoInput.markAsFinished()
-                        group.leave()
+                        abortAllTracks()
                         return
                     }
 
@@ -753,30 +826,26 @@ enum MediaExporter {
                 }
             }
 
-            if let aOut = audioOutput, let aIn = audioInput {
-                let audioPumpQueue = DispatchQueue(label: "com.33to9.TinyRecorder.compactAudio", qos: .userInitiated)
-                var audioDone = false
-                group.enter()
+            if let aOut = audioOutput, let aIn = audioInput, let audioPumpQueue {
                 aIn.requestMediaDataWhenReady(on: audioPumpQueue) {
+                    if isAudioDone() { return }
+                    if cancellation.isCancelled || writer.status == .failed || hasError() {
+                        abortAllTracks()
+                        return
+                    }
                     while aIn.isReadyForMoreMediaData {
-                        if audioDone { return }
+                        if isAudioDone() { return }
                         if cancellation.isCancelled || writer.status == .failed || hasError() {
-                            audioDone = true
-                            aIn.markAsFinished()
-                            group.leave()
+                            abortAllTracks()
                             return
                         }
                         guard let sample = aOut.copyNextSampleBuffer() else {
-                            audioDone = true
-                            aIn.markAsFinished()
-                            group.leave()
+                            finishAudioOnce(true)
                             return
                         }
                         if !aIn.append(sample) {
                             setError(writer.error ?? MediaExportError.failed("Unable to finish video export.".local))
-                            audioDone = true
-                            aIn.markAsFinished()
-                            group.leave()
+                            abortAllTracks()
                             return
                         }
                     }
@@ -784,6 +853,10 @@ enum MediaExporter {
             }
 
             group.notify(queue: compactQueue) {
+                // Drain any in-flight pump callback on the serial queues before touching reader/writer.
+                videoPumpQueue.sync { lastSourcePB = nil }
+                audioPumpQueue?.sync {}
+
                 errorLock.lock()
                 let capturedError = renderError
                 errorLock.unlock()

@@ -20,6 +20,7 @@ extension AppDelegate {
               session.canAddInput(input) else {
             print("Failed to set up camera")
             SCContext.captureSession = old
+            if old == nil { SCContext.recordCam = "" }
             SCContext.requestCameraPermission()
             return
         }
@@ -31,12 +32,31 @@ extension AppDelegate {
         if session.canAddOutput(videoOutput) {
             session.addOutput(videoOutput)
         }
+
+        let installDisconnectObserver = {
+            if let prev = SCContext.cameraDisconnectObserver {
+                NotificationCenter.default.removeObserver(prev)
+                SCContext.cameraDisconnectObserver = nil
+            }
+            SCContext.cameraDisconnectObserver = NotificationCenter.default.addObserver(
+                forName: .AVCaptureDeviceWasDisconnected,
+                object: device,
+                queue: .main
+            ) { _ in
+                guard SCContext.captureSession === session else { return }
+                SCContext.stopWebcamOverlaySession()
+            }
+        }
+        if Thread.isMainThread { installDisconnectObserver() } else { DispatchQueue.main.async(execute: installDisconnectObserver) }
         
         SCContext.cameraQueue.async {
             if let old, old.isRunning { old.stopRunning() }
             if SCContext.captureSession === session { session.startRunning() }
         }
-        DispatchQueue.main.async { self.startCameraOverlayer() }
+        DispatchQueue.main.async {
+            guard SCContext.captureSession === session, SCContext.streamType != nil else { return }
+            self.startCameraOverlayer()
+        }
     }
     
     func closeCamera() {
@@ -70,6 +90,9 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     /// Files requested to be copied to the clipboard on finish (e.g. `tinyrecorder://toggle-copy`).
     /// Guarded by `fileIDsLock`.
     private var pendingCopyURLs = Set<URL>()
+    /// Snapshot of active iDevice recording start time guarded by `fileIDsLock` so delegate callbacks
+    /// never race `SCContext.startTime`.
+    private var recordingStartTime: Date?
 
     private func setRecordingID(_ id: String, for url: URL) {
         fileIDsLock.lock(); defer { fileIDsLock.unlock() }
@@ -98,38 +121,39 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             if let old = SCContext.previewSession, old.isRunning { old.stopRunning() }
             self.dataOutput = AVCaptureVideoDataOutput()
             self.dataOutput.setSampleBufferDelegate(self, queue: .global())
-            SCContext.previewSession = AVCaptureSession()
-            SCContext.previewSession.sessionPreset = preset
+            let newPreviewSession = AVCaptureSession()
+            newPreviewSession.sessionPreset = preset
 
             guard let preview = try? AVCaptureDeviceInput(device: device),
-                  SCContext.previewSession.canAddInput(preview),
-                  SCContext.previewSession.canAddOutput(self.dataOutput) else {
+                  newPreviewSession.canAddInput(preview),
+                  newPreviewSession.canAddOutput(self.dataOutput) else {
                 print("Failed to set up camera or device")
                 SCContext.requestCameraPermission()
                 if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
                 return
             }
-            SCContext.previewSession.addInput(preview)
-            SCContext.previewSession.addOutput(self.dataOutput)
+            newPreviewSession.addInput(preview)
+            newPreviewSession.addOutput(self.dataOutput)
+            SCContext.previewSession = newPreviewSession
 
             if didOutput {
                 if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
                 self.output = AVCaptureMovieFileOutput()
-                SCContext.captureSession = AVCaptureSession()
-                SCContext.captureSession.sessionPreset = preset
+                let newCaptureSession = AVCaptureSession()
+                newCaptureSession.sessionPreset = preset
                 guard let input = try? AVCaptureDeviceInput(device: device),
-                      SCContext.captureSession.canAddInput(input),
-                      SCContext.captureSession.canAddOutput(self.output) else {
+                      newCaptureSession.canAddInput(input),
+                      newCaptureSession.canAddOutput(self.output) else {
                     print("Failed to set up camera or device")
                     SCContext.requestCameraPermission()
                     if let attemptID { Analytics.startFailed(step: "device", type: .idevice, reason: "deviceSetup", id: attemptID) }
                     return
                 }
-                SCContext.captureSession.addInput(input)
-                SCContext.captureSession.addOutput(self.output)
+                newCaptureSession.addInput(input)
+                newCaptureSession.addOutput(self.output)
                 if mute {
                     if let audioConnection = self.output.connection(with: .audio) {
-                        SCContext.captureSession.removeConnection(audioConnection)
+                        newCaptureSession.removeConnection(audioConnection)
                     }
                 }
                 // AVCaptureMovieFileOutput raises an Objective-C exception (crash) for a codec it
@@ -149,21 +173,34 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                     try? fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
                 }
                 SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
-                let outPath = "\(SCContext.getFilePath()).\(fileEnding)"
+                let outPath = "\(SCContext.uniqueFilePath(extensions: [fileEnding])).\(fileEnding)"
                 let outURL = outPath.url
                 SCContext.filePath = outPath
                 if let attemptID { self.setRecordingID(attemptID, for: outURL) }
                 self.currentRecordingID = attemptID
                 self.currentOutputURL = outURL.standardizedFileURL
-                SCContext.captureSession.startRunning()
+                let startedAt = Date.now
+                self.fileIDsLock.lock()
+                self.recordingStartTime = startedAt
+                self.fileIDsLock.unlock()
+                SCContext.captureSession = newCaptureSession
+                newCaptureSession.startRunning()
                 self.output.startRecording(to: outURL, recordingDelegate: self)
                 SCContext.streamType = StreamType.idevice
-                SCContext.startTime = Date.now
+                SCContext.startTime = startedAt
                 // Recording.started is sent once the file output reports that it started
             }
             
-            SCContext.previewSession.startRunning()
+            guard didOutput || SCContext.streamType != nil else {
+                if SCContext.previewSession === newPreviewSession { SCContext.previewSession = nil }
+                return
+            }
+            newPreviewSession.startRunning()
             DispatchQueue.main.async {
+                guard didOutput || SCContext.streamType != nil else {
+                    AVOutputClass.shared.closePreview()
+                    return
+                }
                 closeAllWindow(except: "Area Overlayer".local)
                 updateStatusBar()
                 AppDelegate.shared.startDeviceOverlayer(size: NSSize(width: 300, height: 500))
@@ -269,6 +306,10 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             print("Device recording finished with error: \(error.localizedDescription)")
         }
         let id = recordingID(for: outputFileURL, remove: true)
+        let startedAt: Date? = {
+            fileIDsLock.lock(); defer { fileIDsLock.unlock() }
+            return recordingStartTime
+        }()
         if let id {
             if !succeeded && !Analytics.hasStarted(id) {
                 // It never started recording
@@ -277,7 +318,7 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 // A saved file proves it started, even if the start callback didn't come
                 if !Analytics.hasStarted(id) { Analytics.recordingStarted(.idevice, id: id) }
                 // Ended without the user stopping it (does nothing after a normal stop)
-                Analytics.recordingFinished(.idevice, startedAt: SCContext.startTime, reason: "sessionEnded", error: error, id: id)
+                Analytics.recordingFinished(.idevice, startedAt: startedAt, reason: "sessionEnded", error: error, id: id)
                 if !succeeded {
                     Analytics.recordingFailed(stage: "saving", step: "saving", type: .idevice, error: error, id: id)
                 }

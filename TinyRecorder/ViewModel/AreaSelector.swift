@@ -631,6 +631,7 @@ class ScreenshotWindow: NSPanel {
         self.backgroundColor = NSColor.clear
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.contentView = overlayView
         
         // Always (re)install the Esc monitor for the newest selector window. The handler

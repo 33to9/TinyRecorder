@@ -211,12 +211,13 @@ struct CameraPopoverView: View {
                         return
                     }
                     SCContext.withCameraAccess {
+                        guard SCContext.streamType != nil else { return }
                         if !SCContext.recordDevice.isEmpty {
                             SCContext.recordDevice = ""
                             AVOutputClass.shared.closePreview()
                         }
-                        SCContext.recordCam = camera.localizedName
                         appDelegate.closeCamera()
+                        SCContext.recordCam = camera.localizedName
                         appDelegate.recordingCamera(with: camera)
                     }
                 }, label: {
@@ -259,8 +260,8 @@ struct CameraPopoverView: View {
                             return
                         }
                         SCContext.withCameraAccess {
-                            if !SCContext.recordCam.isEmpty {
-                                SCContext.recordCam = ""
+                            guard SCContext.streamType != nil else { return }
+                            if !SCContext.recordCam.isEmpty || SCContext.captureSession != nil {
                                 appDelegate.closeCamera()
                             }
                             SCContext.recordDevice = device.localizedName

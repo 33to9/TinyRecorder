@@ -416,10 +416,11 @@ struct CountdownView: View {
                 SCContext.nextQuiet = false
                 SCContext.nextCopyToClipboard = false
                 Analytics.recordingCancelled(step: "countdown", reason: "user", id: attemptID)
-                for w in NSApp.windows.filter({
-                    $0.title == "Countdown Panel".local ||
-                    $0.title == "Area Overlayer".local
-                }) { w.close() }
+                for w in NSApp.windows.filter({ $0.title == "Countdown Panel".local }) {
+                    w.close()
+                    w.contentView = nil
+                }
+                closeAreaOverlayers()
                 PopoverState.shared.isCountingDown = false
                 refreshRecordingMainMenu()
             }, label: {
@@ -483,7 +484,7 @@ extension AppDelegate {
         areaSelectionGeneration += 1
         areaSelectionCopyToClipboard = copyToClipboard
         areaSelectionQuiet = quiet
-        showAreaSelector(size: size)
+        guard showAreaSelector(size: size) else { return }
         areaSelectorDisplay = SCContext.getSCDisplayWithMouse()
         if areaSelectorDisplay != nil { Analytics.pickerOpened("area") }
         let handlePointerMove: () -> Void = {
@@ -548,9 +549,10 @@ extension AppDelegate {
         stopAreaSelectorScreenMonitor()
     }
 
-    func showAreaSelector(size: NSSize, noPanel: Bool = false, origin: NSPoint? = nil, display: SCDisplay? = nil) {
-        guard let scDisplay = display ?? SCContext.getSCDisplayWithMouse() else { return }
-        guard let screen = scDisplay.nsScreen else { return }
+    @discardableResult
+    func showAreaSelector(size: NSSize, noPanel: Bool = false, origin: NSPoint? = nil, display: SCDisplay? = nil) -> Bool {
+        guard let scDisplay = display ?? SCContext.getSCDisplayWithMouse() else { return false }
+        guard let screen = scDisplay.nsScreen else { return false }
         let screenshotWindow = ScreenshotWindow(contentRect: screen.frame, backing: .buffered, defer: false, size: size, force: noPanel, origin: origin)
         screenshotWindow.title = "Area Selector".local
         screenshotWindow.orderFrontRegardless()
@@ -582,11 +584,13 @@ extension AppDelegate {
             areaPanel.backgroundColor = .clear
             areaPanel.titleVisibility = .hidden
             areaPanel.isReleasedWhenClosed = false
+            areaPanel.hidesOnDeactivate = false
             areaPanel.titlebarAppearsTransparent = true
             areaPanel.isMovableByWindowBackground = true
             //areaPanel.setFrameOrigin(NSPoint(x: wX, y: wY))
             areaPanel.orderFront(self)
         }
+        return true
     }
     
     /// A recording toolbar's saved position on `screen` (global coordinates), moved so a
@@ -613,6 +617,7 @@ extension AppDelegate {
     /// `seconds` overrides the Delay Before Recording setting (a script's --no-countdown).
     func createCountdownPanel(screen: SCDisplay, seconds: Int? = nil, action: @escaping () -> Void) {
         guard let screen = screen.nsScreen else {
+            closeAreaOverlayers()
             Analytics.startFailed(step: "content", type: nil, reason: "targetUnavailable")
             return
         }

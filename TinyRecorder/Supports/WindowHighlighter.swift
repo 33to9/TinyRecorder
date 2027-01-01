@@ -187,7 +187,7 @@ class WindowHighlighter {
     var pickerKind: String { Mode == 2 ? "windowArea" : "windowClick" }
     
     func registerMouseMonitor(mode: Int = 1) {
-        stopMouseMonitor()
+        stopMouseMonitor(closeMask: true)
         selectionGeneration += 1
         closeAllWindow()
         targetWindowID = nil
@@ -217,6 +217,7 @@ class WindowHighlighter {
             cover.backgroundColor = .clear
             cover.ignoresMouseEvents = true
             cover.isReleasedWhenClosed = false
+            cover.hidesOnDeactivate = false
             cover.collectionBehavior = [.canJoinAllSpaces, .stationary]
             cover.title = "Screen Cover"
             cover.orderFront(self)
@@ -237,10 +238,7 @@ class WindowHighlighter {
             keyMonitorL = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
                 if event.keyCode == 53 && !event.isARepeat {
                     Analytics.pickerClosed(self.pickerKind)
-                    self.mask?.close()
-                    self.mask = nil
-                    self.targetWindowID = nil
-                    self.stopMouseMonitor()
+                    self.stopMouseMonitor(closeMask: true)
                     return nil
                 }
                 return event
@@ -258,11 +256,19 @@ class WindowHighlighter {
         cover?.makeKey()
     }
         
-    func stopMouseMonitor() {
+    func stopMouseMonitor(closeMask: Bool = false) {
         selectionGeneration += 1
         targetWindowID = nil
         let closeCovers = {
-            for w in NSApp.windows.filter({ $0.title == "Screen Cover" }) { w.close() }
+            if closeMask, let currentMask = self.mask {
+                self.mask = nil
+                currentMask.close()
+                currentMask.contentView = nil
+            }
+            for w in NSApp.windows.filter({ $0.title == "Screen Cover" || (closeMask && $0.title == "Mask Window") }) {
+                w.close()
+                w.contentView = nil
+            }
         }
         if Thread.isMainThread { closeCovers() } else { DispatchQueue.main.async(execute: closeCovers) }
         if let monitor = mouseMonitor {
@@ -285,6 +291,7 @@ class WindowHighlighter {
               app != Bundle.main.appName,
               let windowID = targetWindow["kCGWindowNumber"] as? Int else {
             mask?.close()
+            mask?.contentView = nil
             mask = nil
             targetWindowID = nil
             makeCoverKeyIfNeeded()
@@ -293,6 +300,7 @@ class WindowHighlighter {
         
         if targetWindowID != windowID {
             mask?.close()
+            mask?.contentView = nil
             targetWindowID = windowID
             createMaskWindow(window: targetWindow)
         }
@@ -314,6 +322,7 @@ class WindowHighlighter {
         mask?.titleVisibility = .hidden
         mask?.isMovableByWindowBackground = false
         mask?.isReleasedWhenClosed = false
+        mask?.hidesOnDeactivate = false
         mask?.collectionBehavior = [.canJoinAllSpaces, .transient]
         mask?.setFrame(CGRectTransform(cgRect: frame), display: true)
         mask?.order(.above, relativeTo: windowID)
@@ -342,6 +351,7 @@ class WindowHighlighter {
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces]
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
         if let screen = display.nsScreen ?? mask?.screen ?? NSScreen.main {
             let visible = screen.visibleFrame
@@ -457,7 +467,7 @@ class EscPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) {
         Analytics.pickerClosed(WindowHighlighter.shared.pickerKind)
         self.close()
-        WindowHighlighter.shared.stopMouseMonitor()
+        WindowHighlighter.shared.stopMouseMonitor(closeMask: true)
     }
     override var canBecomeKey: Bool {
         return true

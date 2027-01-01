@@ -29,56 +29,56 @@ extension AppDelegate {
     /// 中止一次尚未成功开始（或启动失败）的录制：清理资源、重置状态并提示用户。可在任意线程调用。
     /// `step`, `error` and `analyticsReason` only go to the statistics (see Analytics.startFailed).
     func abortRecording(reason: String, step: String = "capture", error: Error? = nil, analyticsReason: String? = nil) {
-        print("Recording aborted: \(reason)")
-        let quiet = SCContext.recQuiet
-        let recordingID = Analytics.recordingID
-        let failedType = SCContext.streamType
-        let failedPath = SCContext.filePath
-        let failedPath1 = SCContext.filePath1
-        SCContext.recOutputBase = nil
-        SCContext.recQuiet = false
-        SCContext.recCopyToClipboard = false
-        SCContext.discardRequested = false
-        SCContext.autoStop = 0
-        AudioLevelMonitor.shared.resetLive()
-        AudioLevelMonitor.shared.resetSystem()
-        MicPreviewMonitor.shared.setRecordingSuspended(false)
-        Analytics.startFailed(step: step, type: failedType, error: error, reason: analyticsReason)
-        SCContext.savingFinished(recordingID: recordingID, file: nil, error: reason.local)
-        Analytics.recordingID = nil
-        SCContext.streamQueue.sync {
-            SCContext.isStopping = true
-            SCContext.activeStream = nil
-            SCContext.saveFrame = false
-            SCContext.isPresenterON = false
-            SCContext.isCameraReady = false
-            SCContext.presenterType = "OFF"
-        }
-        HiddenAppsWatcher.stop()
-        if let stream = SCContext.stream { stream.stopCapture() }
-        SCContext.stream = nil
-        if let writer = SCContext.vW, writer.status == .writing { writer.cancelWriting() }
-        SCContext.vW = nil
-        SCContext.vwInput = nil
-        SCContext.awInput = nil
-        SCContext.micInput = nil
-        SCContext.audioFile = nil
-        SCContext.audioFile2 = nil
-        SCContext.filePath = nil
-        SCContext.filePath1 = nil
-        SCContext.filePath2 = nil
-        // Clean up any partial .qma package / 0-byte audio file created before startCapture failed.
-        if failedType == .systemaudio {
-            for p in [failedPath, failedPath1].compactMap({ $0 }) where !p.isEmpty && fd.fileExists(atPath: p) {
-                try? fd.removeItem(atPath: p)
+        let work = {
+            print("Recording aborted: \(reason)")
+            let quiet = SCContext.recQuiet
+            let recordingID = Analytics.recordingID
+            let failedType = SCContext.streamType
+            let failedPath = SCContext.filePath
+            let failedPath1 = SCContext.filePath1
+            SCContext.recOutputBase = nil
+            SCContext.recQuiet = false
+            SCContext.recCopyToClipboard = false
+            SCContext.discardRequested = false
+            SCContext.autoStop = 0
+            AudioLevelMonitor.shared.resetLive()
+            AudioLevelMonitor.shared.resetSystem()
+            MicPreviewMonitor.shared.setRecordingSuspended(false)
+            Analytics.startFailed(step: step, type: failedType, error: error, reason: analyticsReason)
+            SCContext.savingFinished(recordingID: recordingID, file: nil, error: reason.local)
+            Analytics.recordingID = nil
+            SCContext.streamQueue.sync {
+                SCContext.isStopping = true
+                SCContext.activeStream = nil
+                SCContext.saveFrame = false
+                SCContext.isPresenterON = false
+                SCContext.isCameraReady = false
+                SCContext.presenterType = "OFF"
             }
-        }
-        DiskSpace.stopMonitoring()
-        SleepPreventer.shared.allowSleep()
-        DispatchQueue.main.async {
+            HiddenAppsWatcher.stop()
+            if let stream = SCContext.stream { stream.stopCapture() }
+            SCContext.stream = nil
+            if let writer = SCContext.vW, writer.status == .writing { writer.cancelWriting() }
+            SCContext.vW = nil
+            SCContext.vwInput = nil
+            SCContext.awInput = nil
+            SCContext.micInput = nil
+            SCContext.audioFile = nil
+            SCContext.audioFile2 = nil
+            SCContext.filePath = nil
+            SCContext.filePath1 = nil
+            SCContext.filePath2 = nil
+            // Clean up any partial .qma package / 0-byte audio file created before startCapture failed.
+            if failedType == .systemaudio {
+                for p in [failedPath, failedPath1].compactMap({ $0 }) where !p.isEmpty && fd.fileExists(atPath: p) {
+                    try? fd.removeItem(atPath: p)
+                }
+            }
+            DiskSpace.stopMonitoring()
+            SleepPreventer.shared.allowSleep()
             SCContext.stopMicCapture()
             SCContext.stopWebcamOverlaySession()
-            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
+            closeAreaOverlayers()
             SCContext.streamType = nil
             SCContext.startTime = nil
             SCContext.window = nil
@@ -91,6 +91,7 @@ extension AppDelegate {
                 _ = createAlert(level: .critical, title: "Failed to Record", message: reason, button1: "OK").runModal()
             }
         }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
     
     @objc func prepRecord(type: String, screens: SCDisplay?, windows: [SCWindow]?, applications: [SCRunningApplication]?, fastStart: Bool = false) {
@@ -146,7 +147,7 @@ extension AppDelegate {
             SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
             MicPreviewMonitor.shared.setRecordingSuspended(false)
-            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
+            closeAreaOverlayers()
             Analytics.startFailed(step: step, type: requestedType, error: error, reason: reason)
             if let message {
                 if quiet {
@@ -393,6 +394,19 @@ extension AppDelegate {
                 conf.width = conf.width * (highRes == 2 ? Int(pointPixelScaleOld) : 1)
                 conf.height = conf.height * (highRes == 2 ? Int(pointPixelScaleOld) : 1)
             }
+
+            // Guard against 0-dimension targets (e.g. a window minimized before start) so
+            // AVAssetWriterInput never raises an uncatchable NSInvalidArgumentException.
+            guard conf.width >= 2, conf.height >= 2 else {
+                let reason: String
+                switch SCContext.streamType {
+                case .screenarea: reason = "Unable to get the selected area."
+                case .window: reason = "The selected window is no longer available."
+                default: reason = "Unable to find the display to record."
+                }
+                abortRecording(reason: reason, step: "content", analyticsReason: "targetUnavailable")
+                return
+            }
             
             conf.showsCursor = showMouse
                     
@@ -527,7 +541,15 @@ extension AppDelegate {
             SCContext.cancelPendingStart(reason: "cancelled")
             return
         }
-        SCContext.stream = stream
+        await MainActor.run {
+            if isStillOwned() {
+                SCContext.stream = stream
+            }
+        }
+        guard isStillOwned() else {
+            await cleanupLostOwnership(nil)
+            return
+        }
         // 先申请防睡眠：失败中止 / 停止时都会无条件调用 allowSleep()，不会泄漏
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
         // Which part of the start-up failed, for the statistics
@@ -540,8 +562,12 @@ extension AppDelegate {
             if !audioOnly {
                 guard isStillOwned() else { await cleanupLostOwnership(nil); return }
                 step = "output"
-                try initVideo(conf: conf)
-                localWriter = SCContext.vW
+                localWriter = try await MainActor.run { () -> AVAssetWriter? in
+                    guard isStillOwned() else { return nil }
+                    try self.initVideo(conf: conf)
+                    return SCContext.vW
+                }
+                guard isStillOwned() else { await cleanupLostOwnership(localWriter); return }
             }
             // 写入器就绪后再启动麦克风；写入要等 startSession 之后（sessionStarted）才会发生
             if SCContext.recMic {
@@ -576,7 +602,7 @@ extension AppDelegate {
             await cleanupLostOwnership(localWriter)
             return
         }
-        let watchPath = SCContext.filePath
+        let watchPath = await MainActor.run { SCContext.filePath }
         HiddenAppsWatcher.start(stream: stream, filter: filter)
         Analytics.recordingStarted(SCContext.streamType, id: attemptID)
         DispatchQueue.main.async {
@@ -614,7 +640,15 @@ extension AppDelegate {
             case AudioFormat.opus.rawValue: fileEnding = "ogg"; fileType = .caf
             default: assertionFailure("loaded unknown audio format: ".local + fileEnding)
         }
-        let path = SCContext.getFilePath()
+        let pathExts: [String]
+        if SCContext.recMic && SCContext.streamType == .systemaudio {
+            pathExts = ["qma", fileEnding, "mp3"]
+        } else if audioFormat == .mp3 {
+            pathExts = ["mp3", "m4a"]
+        } else {
+            pathExts = [fileEnding]
+        }
+        let path = SCContext.uniqueFilePath(extensions: pathExts)
         if SCContext.recMic && SCContext.streamType == .systemaudio {
             let packagePath = "\(path).qma"
             SCContext.filePath = packagePath
@@ -942,10 +976,15 @@ extension AppDelegate {
         }
 
         guard let videoFileType = fileType else { throw RecordingError(String(format: "Unknown video format: %@".local, fileEnding), code: "videoFormat") }
+        let basePath = SCContext.uniqueFilePath(extensions: [
+            fileEnding,
+            "\(fileEnding).\(fileEnding)",
+            "\(fileEnding).\(fileEnding).\(fileEnding)",
+        ])
         if SCContext.recRemuxAudio && SCContext.recMic && SCContext.recWinSound {
-            SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding).\(fileEnding).\(fileEnding)"
+            SCContext.filePath = "\(basePath).\(fileEnding).\(fileEnding).\(fileEnding)"
         } else {
-            SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding)"
+            SCContext.filePath = "\(basePath).\(fileEnding)"
         }
         let writer = try AVAssetWriter(outputURL: SCContext.filePath.url, fileType: videoFileType)
         // Write the movie in 10-second fragments: if the app crashes, is killed or the Mac
@@ -1146,7 +1185,7 @@ extension AppDelegate {
             if SCContext.saveFrame, let imageBuffer = SampleBuffer.imageBuffer {
                 SCContext.saveFrame = false
                 let isHDR = recordHDR
-                let url = "\(SCContext.getFilePath(capture: true)).png".url
+                let url = "\(SCContext.uniqueFilePath(capture: true, extensions: ["png"])).png".url
                 let baseCI = CIImage(cvPixelBuffer: imageBuffer)
                 if !isHDR {
                     // Render CGImage immediately so SCStream's IOSurface buffer is returned right away,
@@ -1258,6 +1297,7 @@ extension AppDelegate {
                     SCContext.updateLastPTS(end)
                 } catch {
                     print("audio file writing issue: \(error)")
+                    SCContext.recordSystemAudioWriteError(error)
                     SCContext.handleWriterFailure(error)
                 }
             } else {

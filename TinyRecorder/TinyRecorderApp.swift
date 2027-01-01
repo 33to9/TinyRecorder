@@ -616,8 +616,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100),
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 142),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -627,11 +627,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.contentMinSize = NSSize(width: 400, height: 100)
-        window.contentMaxSize = NSSize(width: 1200, height: 100)
+        window.contentMinSize = NSSize(width: 400, height: 142)
+        window.contentMaxSize = NSSize(width: 1200, height: 142)
         window.contentView = NSHostingView(
             rootView: qmaPlayerView(info: info, fileURL: targetURL)
-                .frame(minWidth: 400, minHeight: 100, maxHeight: 100)
+                .frame(minWidth: 400, minHeight: 142, maxHeight: 142)
                 .focusable(false)
         )
         let offset = CGFloat(qmaWindows.count % 8) * 24
@@ -2056,12 +2056,26 @@ func cancelActiveCountdown(reason: String = "user") -> Bool {
     SCContext.nextQuiet = false
     SCContext.nextCopyToClipboard = false
     Analytics.recordingCancelled(step: "countdown", reason: reason)
-    for w in NSApp.windows.filter({
-        $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local
-    }) { w.close() }
+    for w in NSApp.windows.filter({ $0.title == "Countdown Panel".local }) {
+        w.close()
+        w.contentView = nil
+    }
+    closeAreaOverlayers()
     PopoverState.shared.isCountingDown = false
     refreshRecordingMainMenu()
     return true
+}
+
+/// Closes every "Area Overlayer" dashed border window and clears its hosting view so
+/// non-released overlays from earlier area recordings never leave newer ones stuck on screen.
+func closeAreaOverlayers() {
+    let work = {
+        for w in NSApp.windows where w.title == "Area Overlayer".local {
+            w.close()
+            w.contentView = nil
+        }
+    }
+    if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
 }
 
 /// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad),
@@ -2094,11 +2108,28 @@ func closeAllWindow(except: String = "") {
         windowStartBarTitle,
         "Screen Cover",
     ]
+    if except.isEmpty || (!"Screen Cover".contains(except) && !"Mask Window".contains(except)) {
+        WindowHighlighter.shared.stopMouseMonitor(closeMask: true)
+    }
+    var closedAreaSelector = false
     for w in NSApp.windows where transientTitles.contains(w.title) {
         if !except.isEmpty && w.title.contains(except) { continue }
         w.close()
-        if w.title == "Area Selector".local || w.title == "Start Recording".local || w.title == windowStartBarTitle {
+        if w.title == "Area Selector".local || w.title == "Start Recording".local {
+            closedAreaSelector = true
+        }
+        if w.title == "Area Selector".local || w.title == "Start Recording".local
+            || w.title == windowStartBarTitle || w.title == "Area Overlayer".local
+            || w.title == "Screen Cover" || w.title == "Mask Window"
+            || w.title == "Countdown Panel".local {
             w.contentView = nil
+        }
+    }
+    if closedAreaSelector && !isSwitchingAreaSelectorScreen {
+        AppDelegate.shared.stopAreaSelectorScreenMonitor()
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
         }
     }
 }

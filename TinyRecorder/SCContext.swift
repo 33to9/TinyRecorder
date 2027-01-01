@@ -10,6 +10,7 @@ import AVFoundation
 import CoreMediaIO
 import Darwin
 import Foundation
+import QuartzCore
 import ScreenCaptureKit
 import UserNotifications
 import SwiftLAME
@@ -22,8 +23,20 @@ class SCContext {
     static var autoStop = 0
     static var recordCam = ""
     static var recordDevice = ""
-    static var captureSession: AVCaptureSession!
-    static var previewSession: AVCaptureSession!
+    private static let stateLock = NSLock()
+    private static let filePathLock = NSLock()
+    private static var recentlyIssuedBases: [String: CFTimeInterval] = [:]
+    static var cameraDisconnectObserver: NSObjectProtocol?
+    private static var _captureSession: AVCaptureSession?
+    static var captureSession: AVCaptureSession! {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _captureSession }
+        set { stateLock.lock(); _captureSession = newValue; stateLock.unlock() }
+    }
+    private static var _previewSession: AVCaptureSession?
+    static var previewSession: AVCaptureSession! {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _previewSession }
+        set { stateLock.lock(); _previewSession = newValue; stateLock.unlock() }
+    }
     static var frameCache: CMSampleBuffer?
     static var filter: SCContentFilter?
     static var isMagnifierEnabled = false
@@ -75,7 +88,11 @@ class SCContext {
     // 实际启动了哪些麦克风采集组件，停止时据此清理
     static var micTapInstalled = false
     /// 录制开始时麦克风的格式；中途换设备后把新设备的音频转换成这个格式再写入
-    static var micTapFormat: AVAudioFormat?
+    private static var _micTapFormat: AVAudioFormat?
+    static var micTapFormat: AVAudioFormat? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _micTapFormat }
+        set { stateLock.lock(); _micTapFormat = newValue; stateLock.unlock() }
+    }
     static var micConfigObserver: NSObjectProtocol?
     private static var micConfigGeneration = 0
     static var aecStarted = false
@@ -107,15 +124,24 @@ class SCContext {
     static var audioFile2: AVAudioFile?
     static var vW: AVAssetWriter!
     static var vwInput, awInput, micInput: AVAssetWriterInput!
-    static var startTime: Date?
+    private static var _startTime: Date?
+    static var startTime: Date? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _startTime }
+        set { stateLock.lock(); _startTime = newValue; stateLock.unlock() }
+    }
     static var timePassed: TimeInterval = 0
     static var stream: SCStream!
     static var screen: SCDisplay?
     static var window: [SCWindow]?
     static var application: [SCRunningApplication]?
+    private static var _streamType: StreamType?
     static var streamType: StreamType? {
-        didSet {
-            let value = streamType
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _streamType }
+        set {
+            stateLock.lock()
+            _streamType = newValue
+            stateLock.unlock()
+            let value = newValue
             let update = {
                 PopoverState.shared.streamType = value
                 if value == nil {
@@ -126,9 +152,17 @@ class SCContext {
             if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
         }
     }
-    static var availableContent: SCShareableContent?
+    private static var _availableContent: SCShareableContent?
+    static var availableContent: SCShareableContent? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _availableContent }
+        set { stateLock.lock(); _availableContent = newValue; stateLock.unlock() }
+    }
     /// Why the last refreshAvailableContent failed (for the statistics; nil when it succeeded).
-    static var lastContentError: Error?
+    private static var _lastContentError: Error?
+    static var lastContentError: Error? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _lastContentError }
+        set { stateLock.lock(); _lastContentError = newValue; stateLock.unlock() }
+    }
     static let excludedApps = ["", "com.apple.dock", "com.apple.screencaptureui", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.systemuiserver", "com.apple.WindowManager", "dev.mnpn.Azayaka", "com.gaosun.eul", "com.pointum.hazeover", "net.matthewpalmer.Vanilla", "com.dwarvesv.minimalbar", "com.bjango.istatmenus.status"]
     
     static func updateAvailableContent(completion: @escaping () -> Void) {
@@ -146,18 +180,20 @@ class SCContext {
             return
         }
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, error in
-            lastContentError = error
-            if let error = error {
-                switch error {
-                case SCStreamError.userDeclined: requestPermissions()
-                default: print("Error: failed to fetch available content: ".local, error.localizedDescription)
+            DispatchQueue.main.async {
+                lastContentError = error
+                if let error = error {
+                    switch error {
+                    case SCStreamError.userDeclined: requestPermissions()
+                    default: print("Error: failed to fetch available content: ".local, error.localizedDescription)
+                    }
+                    completion(false)
+                    return
                 }
-                completion(false)
-                return
+                availableContent = content
+                assert(availableContent?.displays.isEmpty != nil, "There needs to be at least one display connected!".local)
+                completion(true)
             }
-            availableContent = content
-            assert(availableContent?.displays.isEmpty != nil, "There needs to be at least one display connected!".local)
-            completion(true)
         }
     }
 
@@ -298,33 +334,75 @@ class SCContext {
         dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
         return resolvedSaveDirectory + (capture ? "/Capturing at ".local : "/Recording at ".local) + dateFormatter.string(from: Date())
     }
+
+    /// Returns a collision-free output base path (without extension) so rapid same-second
+    /// recordings or frame captures never overwrite or delete an existing file/package.
+    static func uniqueFilePath(capture: Bool = false, extensions: [String]) -> String {
+        if !capture, let base = recOutputBase {
+            recOutputBase = nil
+            return base
+        }
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
+        let base = resolvedSaveDirectory + (capture ? "/Capturing at ".local : "/Recording at ".local) + dateFormatter.string(from: Date())
+        let checkExts = extensions.isEmpty ? [""] : extensions
+
+        filePathLock.lock()
+        defer { filePathLock.unlock() }
+        let now = CACurrentMediaTime()
+        recentlyIssuedBases = recentlyIssuedBases.filter { (now - $0.value) < 5.0 }
+
+        func isTaken(_ candidate: String) -> Bool {
+            if recentlyIssuedBases[candidate] != nil { return true }
+            for ext in checkExts {
+                let full = ext.isEmpty ? candidate : "\(candidate).\(ext)"
+                if fd.fileExists(atPath: full) { return true }
+            }
+            return false
+        }
+
+        var candidate = base
+        var n = 2
+        while isTaken(candidate) {
+            candidate = "\(base) (\(n))"
+            n += 1
+        }
+        recentlyIssuedBases[candidate] = now
+        return candidate
+    }
     
     static func updateAudioSettings(format: String = ud.string(forKey: "audioFormat") ?? "", rate: Int = 48000, forVideo: Bool = false) -> [String : Any] {
-        var effectiveRate = rate
+        var effectiveRate = rate > 0 ? rate : 48000
         var audioSettings: [String : Any] = [AVSampleRateKey : effectiveRate, AVNumberOfChannelsKey : 2] // reset audioSettings
         var bitRate = ud.integer(forKey: "audioQuality") * 1000
         if effectiveRate < 44100 { bitRate = min(64000, bitRate / 2) }
         let isMP4Video = forVideo && ud.string(forKey: "videoFormat") == VideoFormat.mp4.rawValue
+        let applyAAC = {
+            // CoreAudio AAC encoding caps at 48 kHz; clamp 96/192 kHz interfaces so setup never fails.
+            if effectiveRate > 48000 {
+                effectiveRate = 48000
+                audioSettings[AVSampleRateKey] = effectiveRate
+            }
+            audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
+            audioSettings[AVEncoderBitRateKey] = bitRate
+        }
         switch format {
         case AudioFormat.mp3.rawValue: fallthrough
         case AudioFormat.aac.rawValue:
-            audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-            audioSettings[AVEncoderBitRateKey] = bitRate
+            applyAAC()
         case AudioFormat.alac.rawValue:
             audioSettings[AVFormatIDKey] = kAudioFormatAppleLossless
             audioSettings[AVEncoderBitDepthHintKey] = 16
         case AudioFormat.flac.rawValue:
             if isMP4Video {
                 // AVAssetWriter's MP4 container does not accept FLAC; fall back to AAC instead of crashing.
-                audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-                audioSettings[AVEncoderBitRateKey] = bitRate
+                applyAAC()
             } else {
                 audioSettings[AVFormatIDKey] = kAudioFormatFLAC
             }
         case AudioFormat.opus.rawValue:
             if isMP4Video {
-                audioSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-                audioSettings[AVEncoderBitRateKey] = bitRate
+                applyAAC()
             } else {
                 // Opus only supports 8/12/16/24/48 kHz; snap unsupported rates (e.g. 44.1 kHz) to 48 kHz.
                 let supportedOpusRates = [8000, 12000, 16000, 24000, 48000]
@@ -493,12 +571,23 @@ class SCContext {
         }
     }
 
+    /// Records a system-audio `AVAudioFile.write` failure on `streamQueue` so `stopRecording`
+    /// never reports false success or triggers post-record actions on corrupt audio.
+    private static var systemAudioWriteError: Error?
+
+    static func recordSystemAudioWriteError(_ error: Error) {
+        if systemAudioWriteError == nil {
+            systemAudioWriteError = error
+        }
+    }
+
     /// 新录制开始前重置录制状态（主线程调用）
     static func resetForNewRecording() {
         streamQueue.sync {
             isStopping = false
             sessionStarted = false
             writerFailureReported = false
+            systemAudioWriteError = nil
             isPaused = false
             isResume = false
             isMicMuted = false
@@ -743,6 +832,10 @@ class SCContext {
     /// Stops any active webcam overlay session (leaving iPhone/iPad `.idevice` capture untouched).
     static func stopWebcamOverlaySession() {
         let closeUI = {
+            if let obs = cameraDisconnectObserver {
+                NotificationCenter.default.removeObserver(obs)
+                cameraDisconnectObserver = nil
+            }
             if camWindow.isVisible { camWindow.close() }
             camWindow.contentView = nil
             hideMousePointer = false
@@ -807,7 +900,7 @@ class SCContext {
             SleepPreventer.shared.allowSleep()
             stopMicCapture()
             stopWebcamOverlaySession()
-            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
+            closeAreaOverlayers()
             PopoverState.shared.isPaused = false
             PopoverState.shared.isMicMuted = false
             window = nil
@@ -949,11 +1042,11 @@ class SCContext {
     /// Analytics.recordingFinished).
     static func stopRecording(reason: String = "user", error stopError: Error? = nil, discard: Bool = false) {
         guard streamType != nil else { return }
-        // 防重入；并在串行队列上置位同时快照 sessionStarted，保证此后的回调都不会再写入
-        let (firstCall, hadSession): (Bool, Bool) = streamQueue.sync {
-            if isStopping { return (false, false) }
+        // 防重入；并在串行队列上置位同时快照 sessionStarted 和音频写入错误，保证此后的回调都不会再写入
+        let (firstCall, hadSession, sysAudioError): (Bool, Bool, Error?) = streamQueue.sync {
+            if isStopping { return (false, false, nil) }
             isStopping = true
-            return (true, sessionStarted)
+            return (true, sessionStarted, systemAudioWriteError)
         }
         guard firstCall else { return }
         let shouldDiscard = discard || discardRequested
@@ -970,7 +1063,7 @@ class SCContext {
         AppDelegate.shared.stopGlobalMouseMonitor()
         HiddenAppsWatcher.stop()
 
-        if let w = NSApp.windows.first(where:  { $0.title == "Area Overlayer".local }) { w.close() }
+        closeAreaOverlayers()
         
         if stream != nil { stream.stopCapture() }
         stream = nil
@@ -1160,24 +1253,27 @@ class SCContext {
                     finishWriter(writer, sessionStarted: hadSession) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
-                            finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave) {
+                            finalizeQmaRecording(path: path, micSaved: ok, hadSession: hadSession, sysAudioError: sysAudioError, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave) {
                                 endFinalization()
                             }
                         }
                     }
                 } else {
-                    finalizeQmaRecording(path: path, micSaved: false, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave)
+                    finalizeQmaRecording(path: path, micSaved: false, hadSession: hadSession, sysAudioError: sysAudioError, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave)
                 }
             } else if audioFmt == AudioFormat.mp3.rawValue {
+                guard hadSession && sysAudioError == nil else {
+                    if !hadSession && !path1.isEmpty { try? fd.removeItem(atPath: path1) }
+                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID)
+                    return
+                }
                 beginFinalization()
                 Task {
-                    defer {
-                        try? fd.removeItem(atPath: path1)
-                        endFinalization()
-                    }
+                    defer { endFinalization() }
                     let outPutUrl = path.hasSuffix(".mp3") ? path.url : (String(path.dropLast(4)) + ".mp3").url
                     do {
                         try await m4a2mp3(inputUrl: path1.url, outputUrl: outPutUrl)
+                        try? fd.removeItem(atPath: path1)
                         recordingSaved(outPutUrl, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                         if !quiet && !ud.bool(forKey: "showPreview") {
                             let title = "Recording Completed".local
@@ -1188,12 +1284,51 @@ class SCContext {
                             DispatchQueue.main.async { showPreview(path: outPutUrl.path, image: NSImage(named: "audioIcon")) }
                         }
                     } catch {
+                        // Clean up partial MP3 and preserve the recorded M4A so conversion errors never lose audio.
+                        try? fd.removeItem(at: outPutUrl)
+                        var fallbackURL = outPutUrl.deletingPathExtension().appendingPathExtension("m4a")
+                        if fd.fileExists(atPath: fallbackURL.path) {
+                            let stem = outPutUrl.deletingPathExtension().lastPathComponent
+                            let dir = outPutUrl.deletingLastPathComponent()
+                            var n = 2
+                            repeat {
+                                fallbackURL = dir.appendingPathComponent("\(stem) (\(n)).m4a")
+                                n += 1
+                            } while fd.fileExists(atPath: fallbackURL.path)
+                        }
+                        var rescuedURL: URL? = nil
+                        if fd.fileExists(atPath: path1) {
+                            do {
+                                try fd.moveItem(at: path1.url, to: fallbackURL)
+                                rescuedURL = fallbackURL
+                            } catch {
+                                try? fd.copyItem(at: path1.url, to: fallbackURL)
+                                if fd.fileExists(atPath: fallbackURL.path) {
+                                    try? fd.removeItem(atPath: path1)
+                                    rescuedURL = fallbackURL
+                                }
+                            }
+                        }
                         Analytics.recordingFailed(stage: "converting", step: "converting", type: currentType, error: error, id: recordingID)
-                        savingFinished(recordingID: recordingID, file: nil, error: error.localizedDescription)
-                        showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                        if let rescuedURL {
+                            recordingSaved(rescuedURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
+                            let body = String(format: "File saved to: %@".local, rescuedURL.path) + "\n" + error.localizedDescription
+                            showNotification(title: "Failed to save file".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                            if !quiet && ud.bool(forKey: "showPreview") {
+                                DispatchQueue.main.async { showPreview(path: rescuedURL.path, image: NSImage(named: "audioIcon")) }
+                            }
+                        } else {
+                            savingFinished(recordingID: recordingID, file: nil, error: error.localizedDescription)
+                            showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                        }
                     }
                 }
             } else {
+                guard hadSession && sysAudioError == nil else {
+                    if !hadSession && !path.isEmpty { try? fd.removeItem(atPath: path) }
+                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID)
+                    return
+                }
                 recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                 if !quiet && !ud.bool(forKey: "showPreview") {
                     let title = "Recording Completed".local
@@ -1208,13 +1343,22 @@ class SCContext {
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
-    private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, onComplete: (() -> Void)? = nil) {
-        guard micSaved else {
-            Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: error,
-                                      reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
-            let err = error?.localizedDescription ?? "No content was captured.".local
+    private static func finalizeQmaRecording(path: String, micSaved: Bool, hadSession: Bool, sysAudioError: Error?, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, onComplete: (() -> Void)? = nil) {
+        guard micSaved && sysAudioError == nil else {
+            let effectiveError = sysAudioError ?? error
+            Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: effectiveError,
+                                      reason: effectiveError == nil ? "noContentCaptured" : nil, id: recordingID)
+            let err = effectiveError?.localizedDescription ?? "No content was captured.".local
             savingFinished(recordingID: recordingID, file: nil, error: err)
-            let body = String(format: "File saved to: %@".local, path) + "\n" + err
+            if !hadSession && !path.isEmpty {
+                try? fd.removeItem(atPath: path)
+            }
+            let body: String
+            if hadSession && !path.isEmpty && fd.fileExists(atPath: path) {
+                body = String(format: "File saved to: %@".local, path) + "\n" + err
+            } else {
+                body = err
+            }
             showNotification(title: "Failed to save file".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
             onComplete?()
             return
@@ -1524,7 +1668,9 @@ class SCContext {
             
             if let audioStreamBasicDescription = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee {
                 let sampleRate = audioStreamBasicDescription.mSampleRate
-                return Int(sampleRate)
+                if sampleRate.isFinite && sampleRate > 0 {
+                    return Int(sampleRate)
+                }
             }
         }
         return getDefaultSampleRate()
@@ -1574,7 +1720,7 @@ class SCContext {
             &sampleRate
         )
         
-        guard sampleRateStatus == noErr else {
+        guard sampleRateStatus == noErr, sampleRate.isFinite, sampleRate > 0 else {
             print("Failed to get sample rate for the default input device")
             return nil
         }
