@@ -203,6 +203,7 @@ jobs:
           # Launch smoke test: actually execute the signed app on the macOS runner to catch
           # dyld / Library Validation / startup crashes before packaging or releasing.
           EXE="$APP_PATH/Contents/MacOS/TinyRecorder"
+          echo "App bundle size: $(du -sh "$APP_PATH" | awk '{print $1}'), executable: $(ls -lh "$EXE" | awk '{print $5}')"
           echo "Running launch smoke test on $EXE..."
           "$EXE" -SUEnableAutomaticChecks NO -shareUsageData NO -firstRunSetupDone YES -showMenubar NO >"$RUNNER_TEMP/launch.log" 2>&1 &
           APP_PID=$!
@@ -233,7 +234,8 @@ jobs:
           # Zip
           ditto -c -k --keepParent "$APP_PATH" "TinyRecorder_v${VERSION}_macOS.zip"
 
-          # DMG (appdmg: app icon left, Applications right, arrow background)
+          # DMG (appdmg builds styled layout as UDRW, then hdiutil compresses losslessly as ULMO/LZMA;
+          # ULMO is natively supported on macOS 10.15+ and our minimum deployment target is macOS 12.3).
           STAGE=$(mktemp -d)
           cp -R "$APP_PATH" "$STAGE/TinyRecorder.app"
           cp .github/assets/dmg_background.png "$STAGE/background.png"
@@ -244,25 +246,36 @@ jobs:
             "title": "TinyRecorder",
             "background": "background.png",
             "icon-size": 128,
-            "format": "UDZO",
+            "format": "UDRW",
             "contents": [
               { "x": 192, "y": 210, "type": "file", "path": "TinyRecorder.app" },
               { "x": 468, "y": 210, "type": "link", "path": "/Applications" }
             ]
           }
           SPEC
-          if ! npx --yes appdmg@0.6.6 "$STAGE/spec.json" "TinyRecorder_v${VERSION}.dmg"; then
-            echo "⚠️ appdmg failed, falling back to plain hdiutil layout"
-            rm -f "TinyRecorder_v${VERSION}.dmg"
+          if npx --yes appdmg@0.6.6 "$STAGE/spec.json" "$STAGE/layout.dmg" \
+            && hdiutil convert "$STAGE/layout.dmg" -format ULMO -o "TinyRecorder_v${VERSION}.dmg"; then
+            echo "✓ Packaged styled ULMO DMG"
+          else
+            echo "⚠️ appdmg/ULMO convert failed, falling back to plain hdiutil ULMO layout"
+            rm -f "TinyRecorder_v${VERSION}.dmg" "$STAGE/layout.dmg"
             ln -s /Applications "$STAGE/Applications"
             rm -f "$STAGE/spec.json" "$STAGE/background.png" "$STAGE/background@2x.png"
             hdiutil create -volname "TinyRecorder" \
               -srcfolder "$STAGE" \
-              -ov -format UDZO \
+              -ov -format ULMO \
               "TinyRecorder_v${VERSION}.dmg"
           fi
           rm -rf "$STAGE"
 
+          # Verify the final ULMO DMG mounts cleanly and preserves the valid code signature.
+          MNT=$(mktemp -d)
+          hdiutil attach "TinyRecorder_v${VERSION}.dmg" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+          codesign --verify --deep --strict "$MNT/TinyRecorder.app"
+          hdiutil detach "$MNT" >/dev/null || hdiutil detach -force "$MNT" >/dev/null
+          rmdir "$MNT"
+
+          ls -lh "TinyRecorder_v${VERSION}.dmg" "TinyRecorder_v${VERSION}_macOS.zip"
           shasum -a 256 TinyRecorder_v${VERSION}.dmg TinyRecorder_v${VERSION}_macOS.zip
 
       - name: Upload artifact
