@@ -413,3 +413,4 @@
 "Hide System Notifications" = "システム通知を非表示";
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "画面全体および範囲録画で macOS の通知バナー（macOS 14 以降はデスクトップウィジェットも含む）を非表示にします。他のアプリの通知音はミュートされません。";
 "Failed to move file to Trash" = "ゴミ箱に移動できませんでした";
+"Update Available (v%@)…" = "アップデートがあります (v%@)…";

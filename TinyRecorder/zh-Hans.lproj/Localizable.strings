@@ -440,3 +440,4 @@
 "Hide System Notifications" = "隐藏系统通知";
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "在全屏和区域录制中隐藏 macOS 通知横幅（macOS 14+ 上会同时隐藏桌面小组件）。不会静音其他应用的通知提示音。";
 "Failed to move file to Trash" = "无法将文件移到废纸篓";
+"Update Available (v%@)…" = "有新版本可用 (v%@)…";

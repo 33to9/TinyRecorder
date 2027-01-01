@@ -21,6 +21,7 @@ struct ContentViewNew: View {
     @AppStorage("micDevice") private var micDevice: String = "default"
     @AppStorage("showOnDock") private var showOnDock: Bool = true
     @AppStorage("showMenubar") private var showMenubar: Bool = true
+    @ObservedObject private var sparkleDelegate = SparkleUpdaterDelegate.shared
 
     var appDelegate = AppDelegate.shared
     
@@ -36,6 +37,14 @@ struct ContentViewNew: View {
                 }
             }.opacity(0.5)
             VStack {
+                if let version = sparkleDelegate.pendingUpdateVersion {
+                    UpdateAvailableBanner(version: version) {
+                        PopoverState.shared.isShowing = false
+                        closeMainWindow()
+                        sparkleDelegate.showPendingUpdate()
+                    }
+                    .padding(.bottom, 4)
+                }
                 HStack {
                     Button(action: {
                         PopoverState.shared.isShowing = false

@@ -414,3 +414,4 @@
 "Hide System Notifications" = "Ocultar notificaciones del sistema";
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "Oculta los avisos de notificaciones de macOS (y los widgets del escritorio en macOS 14+) en las grabaciones de pantalla y área. No silencia los sonidos de notificación de otras apps.";
 "Failed to move file to Trash" = "No se pudo mover el archivo a la Papelera";
+"Update Available (v%@)…" = "Actualización disponible (v%@)…";

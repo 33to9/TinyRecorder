@@ -44,6 +44,8 @@
 	<string>Scriptable.sdef</string>
 	<key>SUFeedURL</key>
 	<string>https://dl.tinyrecorder.app/appcast.xml</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>SUPublicEDKey</key>
 	<string>zkMBeVVFgKj2vKdDwDVWle+jU/FO7TDYvn7hGfD8K4k=</string>
 	<key>UTExportedTypeDeclarations</key>

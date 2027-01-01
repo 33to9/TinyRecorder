@@ -99,6 +99,7 @@ struct StatusBarItem: View {
     @State private var recordingLength = "00:00"
     //@State private var isPassed = SCContext.isPaused
     @StateObject private var popoverState = PopoverState.shared
+    @ObservedObject private var sparkleDelegate = SparkleUpdaterDelegate.shared
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @AppStorage("miniStatusBar") private var miniStatusBar: Bool = false
     //@AppStorage("highlightMouse") private var highlightMouse: Bool = false
@@ -334,6 +335,14 @@ struct StatusBarItem: View {
                         Image("TinyRecorderMenuBar")
                             .renderingMode(.template)
                             .frame(width: 18, height: 18)
+                            .overlay(alignment: .topTrailing) {
+                                if sparkleDelegate.pendingUpdateVersion != nil {
+                                    Circle()
+                                        .fill(Color.accentColor)
+                                        .frame(width: 5, height: 5)
+                                        .offset(x: 2, y: -1)
+                                }
+                            }
                     }
                 })
                 .buttonStyle(.plain)

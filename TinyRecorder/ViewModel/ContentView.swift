@@ -19,11 +19,21 @@ struct ContentView: View {
     @AppStorage("micDevice") private var micDevice: String = "default"
     @AppStorage("showOnDock") private var showOnDock: Bool = true
     @AppStorage("showMenubar") private var showMenubar: Bool = true
+    @ObservedObject private var sparkleDelegate = SparkleUpdaterDelegate.shared
 
     var appDelegate = AppDelegate.shared
     
     var body: some View {
-        ZStack(alignment: Alignment(horizontal: .leading, vertical: .top)) {
+        VStack(spacing: 0) {
+            if fromStatusBar, let version = sparkleDelegate.pendingUpdateVersion {
+                UpdateAvailableBanner(version: version) {
+                    PopoverState.shared.isShowing = false
+                    closeMainWindow()
+                    sparkleDelegate.showPendingUpdate()
+                }
+                .padding([.horizontal, .top], 10)
+            }
+            ZStack(alignment: Alignment(horizontal: .leading, vertical: .top)) {
             ZStack {
                 ZStack {
                     if !fromStatusBar {
@@ -257,7 +267,9 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .padding([.horizontal, .top], 7)
             }
-        }.focusable(false)
+        }
+        }
+        .focusable(false)
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
         }

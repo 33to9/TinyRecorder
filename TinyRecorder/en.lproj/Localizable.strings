@@ -415,3 +415,4 @@
 "Hide System Notifications" = "Hide System Notifications";
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps.";
 "Failed to move file to Trash" = "Failed to move file to Trash";
+"Update Available (v%@)…" = "Update Available (v%@)…";
