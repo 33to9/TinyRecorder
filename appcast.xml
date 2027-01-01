@@ -6,16 +6,16 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
-            <title>Version 1.8.57</title>
-            <link>https://github.com/33to9/TinyRecorder/releases/tag/v1.8.57</link>
-            <sparkle:releaseNotesLink>https://github.com/33to9/TinyRecorder/releases/tag/v1.8.57</sparkle:releaseNotesLink>
-            <pubDate>Fri, 01 Jan 2027 08:38:42 +0000</pubDate>
-            <enclosure url="https://dl.tinyrecorder.app/TinyRecorder_v1.8.57.dmg" length="5780822" type="application/octet-stream" sparkle:edSignature="Y8bcbBnAbSHqg+44MwlCE+nGGA+ISaa5VUNpgTbYrdD2sH0Cq1WhWq8KJVJegI6tSvDc8cdKAay1jfE5Rld9DQ==" />
-            <sparkle:version>10857</sparkle:version>
-            <sparkle:shortVersionString>1.8.57</sparkle:shortVersionString>
+            <title>Version 1.8.58</title>
+            <link>https://github.com/33to9/TinyRecorder/releases/tag/v1.8.58</link>
+            <sparkle:releaseNotesLink>https://github.com/33to9/TinyRecorder/releases/tag/v1.8.58</sparkle:releaseNotesLink>
+            <pubDate>Fri, 01 Jan 2027 10:10:57 +0000</pubDate>
+            <enclosure url="https://dl.tinyrecorder.app/TinyRecorder_v1.8.58.dmg" length="5800239" type="application/octet-stream" sparkle:edSignature="xC38TASDIRHiVI3LzDAil0y1cEbMBZyAhknDcLobIT+IQWKU+8BXZRsRS/otPQY5Uj8qTxxpR471nFl4W5mvAw==" />
+            <sparkle:version>10858</sparkle:version>
+            <sparkle:shortVersionString>1.8.58</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>12.3</sparkle:minimumSystemVersion>
             <description><![CDATA[
-                <p>TinyRecorder 1.8.57 — see the release page for details.</p>
+                <p>TinyRecorder 1.8.58 — see the release page for details.</p>
             ]]></description>
         </item>
     </channel>
