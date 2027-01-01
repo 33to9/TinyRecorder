@@ -431,7 +431,7 @@
 "Unable to finish video export." = "无法完成视频导出。";
 "Unable to read video frames." = "无法读取视频帧。";
 "Unable to start video export." = "无法开始视频导出。";
-"Keep this on so system audio and your microphone play together in QuickTime, browsers, and chat apps. Turn it off to save them as separate audio tracks for editing in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "保持开启时，系统声音与麦克风会合并到主音轨，确保在 QuickTime、浏览器和聊天软件中正常播放。关闭后将保存为独立双音轨，方便在 Final Cut Pro、Premiere、DaVinci Resolve 或剪映中分别调节音量。";
+"Keep this on to mix system audio and your microphone into one playable file for QuickTime, browsers, and chat apps. Turn it off to save separate tracks (multi-track video for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut, or a .qma package for audio-only recordings)." = "保持开启时，系统声音与麦克风会合并为一个可直接播放的文件，兼容 QuickTime、浏览器与聊天软件。关闭后将保留独立双音轨（录屏输出多音轨视频供剪映、Final Cut Pro、Premiere、DaVinci Resolve 调音；纯录音输出 .qma 分轨包）。";
 "Already Compact" = "文件已足够精简";
 "This recording is already compact enough for sharing." = "当前录屏体积已经很精简，可直接分享。";
 "Website" = "官网";

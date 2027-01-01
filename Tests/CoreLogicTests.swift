@@ -158,6 +158,7 @@ struct CoreLogicTests {
             try! fm.createDirectory(at: pkg, withIntermediateDirectories: true)
             try! Data(repeating: 0, count: 2048).write(to: pkg.appendingPathComponent("sys.m4a"))
             try! Data(repeating: 0, count: 1024).write(to: pkg.appendingPathComponent("mic.m4a"))
+            check(DiskSpace.fileSize(at: pkg.path) == 3072, "DiskSpace.fileSize sums regular files inside .qma package")
             check(MediaExporter.formattedFileSize(atPath: pkg.path) != nil, "formattedFileSize handles .qma package directory")
         }
 

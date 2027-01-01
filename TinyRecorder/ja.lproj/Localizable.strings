@@ -404,7 +404,7 @@
 "Unable to finish video export." = "動画の書き出しを完了できませんでした。";
 "Unable to read video frames." = "ビデオフレームを読み込めませんでした。";
 "Unable to start video export." = "動画の書き出しを開始できませんでした。";
-"Keep this on so system audio and your microphone play together in QuickTime, browsers, and chat apps. Turn it off to save them as separate audio tracks for editing in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "オンのままにすると、システム音声とマイクが 1 つのトラックに統合され、QuickTime やブラウザ、チャットアプリでも正しく再生されます。オフにすると別々のオーディオトラックとして保存され、Final Cut Pro、Premiere、DaVinci Resolve、CapCut などで個別に音量を調整できます。";
+"Keep this on to mix system audio and your microphone into one playable file for QuickTime, browsers, and chat apps. Turn it off to save separate tracks (multi-track video for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut, or a .qma package for audio-only recordings)." = "オンのままにすると、システム音声とマイクが 1 つの再生可能なファイルに統合され、QuickTime やブラウザ、チャットアプリでもそのまま再生できます。オフにすると別々のトラックとして保存されます（動画は Final Cut Pro・Premiere・DaVinci Resolve・CapCut 向けのマルチトラック、音声のみは .qma パッケージ）。";
 "Already Compact" = "すでに十分コンパクトです";
 "This recording is already compact enough for sharing." = "この録画はすでに共有に適した小さなファイルサイズです。";
 "Website" = "公式サイト";

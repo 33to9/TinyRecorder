@@ -196,7 +196,7 @@ enum ScriptTargets {
     /// Extension of the file the next recording is saved as.
     static func recordingExtension(audio: Bool, mic: Bool) -> String {
         guard audio else { return ud.string(forKey: "videoFormat") ?? VideoFormat.mp4.rawValue }
-        if mic { return "qma" }
+        if mic && !ud.bool(forKey: "remuxAudio") { return "qma" }
         switch ud.string(forKey: "audioFormat") {
         case AudioFormat.flac.rawValue: return "flac"
         case AudioFormat.opus.rawValue: return "ogg"

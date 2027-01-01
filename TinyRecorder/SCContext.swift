@@ -106,6 +106,8 @@ class SCContext {
     static var nextOutputBase: String?
     /// This recording's script-chosen path; getFilePath() uses it once, then clears it.
     static var recOutputBase: String?
+    /// Target base path (without extension) for mixed audio output when recording via a staging `.qma`.
+    static var recAudioOutputBase: String?
     /// Set by a script before prepRecord(): this recording shows no preview,
     /// trimmer or "completed" notification. prepRecord() moves it to recQuiet.
     static var nextQuiet = false
@@ -638,6 +640,7 @@ class SCContext {
         filePath = nil
         filePath1 = nil
         filePath2 = nil
+        recAudioOutputBase = nil
         vW = nil
         vwInput = nil
         awInput = nil
@@ -905,6 +908,7 @@ class SCContext {
                 presenterType = "OFF"
             }
             recOutputBase = nil
+            recAudioOutputBase = nil
             recQuiet = false
             recCopyToClipboard = false
             discardRequested = false
@@ -1120,6 +1124,8 @@ class SCContext {
         let path1: String = filePath1 ?? path
         let remuxVideo = recMic && recWinSound && recRemuxAudio
         let remuxQma = recMic && recRemuxAudio
+        let audioOutputBase = recAudioOutputBase
+        recAudioOutputBase = nil
         let hadMic = recMic
         let audioFmt = recAudioFormat
         let trimAfter = ud.bool(forKey: "trimAfterRecord")
@@ -1232,7 +1238,7 @@ class SCContext {
                         reportSaveFailure(writer.error, type: currentType, recordingID: recordingID, notify: !alreadyNotifiedWriteError)
                         endFinalization()
                     } else if remuxVideo {
-                        if !hasSpaceToMix(videoPath: path) {
+                        if !hasSpaceToMix(at: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
                             Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: nil, reason: "lowDiskSpace", id: recordingID)
                             recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
@@ -1309,13 +1315,13 @@ class SCContext {
                     finishWriter(writer, sessionStarted: hadSession) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
-                            finalizeQmaRecording(path: path, micSaved: ok, hadSession: hadSession, sysAudioError: sysAudioError, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError) {
+                            finalizeQmaRecording(path: path, outputBase: audioOutputBase, micSaved: ok, hadSession: hadSession, sysAudioError: sysAudioError, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError) {
                                 endFinalization()
                             }
                         }
                     }
                 } else {
-                    finalizeQmaRecording(path: path, micSaved: false, hadSession: hadSession, sysAudioError: sysAudioError, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError)
+                    finalizeQmaRecording(path: path, outputBase: audioOutputBase, micSaved: false, hadSession: hadSession, sysAudioError: sysAudioError, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError)
                 }
             } else if audioFmt == AudioFormat.mp3.rawValue {
                 guard hadSession && sysAudioError == nil else {
@@ -1399,7 +1405,7 @@ class SCContext {
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
-    private static func finalizeQmaRecording(path: String, micSaved: Bool, hadSession: Bool, sysAudioError: Error?, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, notifyOnFailure: Bool = true, onComplete: (() -> Void)? = nil) {
+    private static func finalizeQmaRecording(path: String, outputBase: String? = nil, micSaved: Bool, hadSession: Bool, sysAudioError: Error?, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, notifyOnFailure: Bool = true, onComplete: (() -> Void)? = nil) {
         guard micSaved && sysAudioError == nil else {
             let effectiveError = sysAudioError ?? error
             Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: effectiveError,
@@ -1421,10 +1427,22 @@ class SCContext {
             onComplete?()
             return
         }
-        // The .qma package (system audio + microphone) is saved; mixing it into one file
-        // below is an export of that package
+        // When remux is on, mix the staging `.qma` package into a single audio file and delete
+        // the staging `.qma` once the exported file is verified on disk (matching video remux).
+        // On low disk space or mix failure, fall back to keeping the `.qma` package intact.
         if remux {
             let fileURL = path.url
+            if !hasSpaceToMix(at: path) {
+                Analytics.recordingFailed(stage: "mixing", step: "mixing", type: .systemaudio, error: nil, reason: "lowDiskSpace", id: recordingID)
+                recordingSaved(fileURL, type: .systemaudio, recordingID: recordingID, copyToClipboard: copyToClipboard, quiet: quiet)
+                let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, fileURL.path)
+                showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                if !quiet && ud.bool(forKey: "showPreview") {
+                    showPreview(path: fileURL.path, image: NSImage(named: "qmaIcon"))
+                }
+                onComplete?()
+                return
+            }
             do {
                 let info = try qmaPackageHandle.loadInfo(from: fileURL)
                 let audioPlayerManager = AudioPlayerManager()
@@ -1433,24 +1451,26 @@ class SCContext {
                 audioPlayerManager.micVol = info.micVol
                 let exportMP3 = info.exportMP3
                 let format = exportMP3 ? "mp3" : info.format
+                let targetBaseURL = outputBase.map { URL(fileURLWithPath: $0) } ?? fileURL.deletingPathExtension()
                 // Avoid silently overwriting a pre-existing sibling file when mixing from .qma
-                var saveURL = fileURL.deletingPathExtension().appendingPathExtension(format)
+                var saveURL = targetBaseURL.appendingPathExtension(format)
                 if fd.fileExists(atPath: saveURL.path) {
-                    let base = fileURL.deletingPathExtension().lastPathComponent
+                    let base = targetBaseURL.lastPathComponent
+                    let dir = targetBaseURL.deletingLastPathComponent()
                     var n = 2
                     repeat {
-                        saveURL = fileURL.deletingLastPathComponent().appendingPathComponent("\(base) (\(n)).\(format)")
+                        saveURL = dir.appendingPathComponent("\(base) (\(n)).\(format)")
                         n += 1
                     } while fd.fileExists(atPath: saveURL.path)
                 }
                 audioPlayerManager.saveFile(saveURL, saveAsMP3: exportMP3, quiet: quiet, notifyOnCompletion: false) { exportedURL, exportError in
                     if let exportedURL {
-                        Analytics.recordingSaved(.systemaudio, id: recordingID)
-                        savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
-                        copyRecordingToClipboard(exportedURL, force: copyToClipboard)
-                        if !quiet && fd.fileExists(atPath: exportedURL.path) {
-                            PostRecordAction.runIfConfigured(for: exportedURL, type: .systemaudio)
+                        if exportedURL.standardizedFileURL != fileURL.standardizedFileURL,
+                           fd.fileExists(atPath: exportedURL.path),
+                           (DiskSpace.fileSize(at: exportedURL.path) ?? 0) > 0 {
+                            try? fd.removeItem(at: fileURL)
                         }
+                        recordingSaved(exportedURL, type: .systemaudio, recordingID: recordingID, copyToClipboard: copyToClipboard, quiet: quiet)
                         if !quiet && !ud.bool(forKey: "showPreview") {
                             let title = "Recording Completed".local
                             let body = String(format: "File saved to: %@".local, exportedURL.path)
@@ -1462,12 +1482,7 @@ class SCContext {
                     } else {
                         // Fall back to keeping the .qma package if mixing failed
                         Analytics.recordingFailed(stage: "mixing", step: "mixing", type: .systemaudio, error: exportError, id: recordingID)
-                        Analytics.recordingSaved(.systemaudio, id: recordingID)
-                        savingFinished(recordingID: recordingID, file: fileURL, error: nil)
-                        copyRecordingToClipboard(fileURL, force: copyToClipboard)
-                        if !quiet && fd.fileExists(atPath: fileURL.path) {
-                            PostRecordAction.runIfConfigured(for: fileURL, type: .systemaudio)
-                        }
+                        recordingSaved(fileURL, type: .systemaudio, recordingID: recordingID, copyToClipboard: copyToClipboard, quiet: quiet)
                         if !quiet {
                             let detail = exportError.map { "\n" + $0.localizedDescription } ?? ""
                             let body = String(format: "File saved to: %@".local, fileURL.path) + detail
@@ -1483,12 +1498,8 @@ class SCContext {
                     onComplete?()
                 }
             } catch {
-                Analytics.recordingSaved(.systemaudio, id: recordingID)
-                savingFinished(recordingID: recordingID, file: path.url, error: nil)
-                copyRecordingToClipboard(path.url, force: copyToClipboard)
-                if !quiet && fd.fileExists(atPath: path) {
-                    PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
-                }
+                Analytics.recordingFailed(stage: "mixing", step: "mixing", type: .systemaudio, error: error, id: recordingID)
+                recordingSaved(fileURL, type: .systemaudio, recordingID: recordingID, copyToClipboard: copyToClipboard, quiet: quiet)
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                 if !quiet && ud.bool(forKey: "showPreview") {
@@ -1497,12 +1508,7 @@ class SCContext {
                 onComplete?()
             }
         } else {
-            Analytics.recordingSaved(.systemaudio, id: recordingID)
-            savingFinished(recordingID: recordingID, file: path.url, error: nil)
-            copyRecordingToClipboard(path.url, force: copyToClipboard)
-            if !quiet && fd.fileExists(atPath: path) {
-                PostRecordAction.runIfConfigured(for: path.url, type: .systemaudio)
-            }
+            recordingSaved(path.url, type: .systemaudio, recordingID: recordingID, copyToClipboard: copyToClipboard, quiet: quiet)
             if !quiet && !ud.bool(forKey: "showPreview") {
                 let title = "Recording Completed".local
                 let body = String(format: "File saved to: %@".local, path)
@@ -1809,9 +1815,9 @@ class SCContext {
     
     /// Checks whether the output volume has enough free space to write a remuxed copy
     /// alongside the source recording plus a safety buffer.
-    private static func hasSpaceToMix(videoPath: String) -> Bool {
-        guard let size = DiskSpace.fileSize(at: videoPath),
-              let free = DiskSpace.availableBytes(at: videoPath) else { return true }
+    private static func hasSpaceToMix(at path: String) -> Bool {
+        guard let size = DiskSpace.fileSize(at: path),
+              let free = DiskSpace.availableBytes(at: path) else { return true }
         return free > size + DiskSpace.stopThreshold
     }
 

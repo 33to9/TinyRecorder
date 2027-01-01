@@ -37,6 +37,7 @@ extension AppDelegate {
             let failedPath = SCContext.filePath
             let failedPath1 = SCContext.filePath1
             SCContext.recOutputBase = nil
+            SCContext.recAudioOutputBase = nil
             SCContext.recQuiet = false
             SCContext.recCopyToClipboard = false
             SCContext.discardRequested = false
@@ -150,6 +151,7 @@ extension AppDelegate {
             let quiet = SCContext.recQuiet
             SCContext.streamType = nil
             SCContext.recOutputBase = nil
+            SCContext.recAudioOutputBase = nil
             SCContext.recQuiet = false
             SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
@@ -664,11 +666,23 @@ extension AppDelegate {
         }
         let path = SCContext.uniqueFilePath(extensions: pathExts)
         if SCContext.recMic && SCContext.streamType == .systemaudio {
-            let packagePath = "\(path).qma"
+            var packagePath = "\(path).qma"
+            if SCContext.recRemuxAudio {
+                // Keep the intended output base for the mixed file, and pick a non-colliding
+                // staging `.qma` package if a sibling `.qma` already exists (e.g. script `-o foo.m4a`).
+                SCContext.recAudioOutputBase = path
+                if fd.fileExists(atPath: packagePath) {
+                    var n = 2
+                    repeat {
+                        packagePath = "\(path) (\(n)).qma"
+                        n += 1
+                    } while fd.fileExists(atPath: packagePath)
+                }
+            }
             SCContext.filePath = packagePath
-            SCContext.filePath1 = "\(path).qma/sys.\(fileEnding)"
-            SCContext.filePath2 = "\(path).qma/mic.\(fileEnding)"
-            let infoJsonURL = "\(path).qma/info.json".url
+            SCContext.filePath1 = "\(packagePath)/sys.\(fileEnding)"
+            SCContext.filePath2 = "\(packagePath)/mic.\(fileEnding)"
+            let infoJsonURL = "\(packagePath)/info.json".url
             let jsonString = "{\"format\": \"\(fileEnding)\", \"encoder\": \"\(encorder)\", \"exportMP3\": \(audioFormat.rawValue == AudioFormat.mp3.rawValue), \"sysVol\": 1.0, \"micVol\": 1.0}"
             do {
                 try fd.createDirectory(at: packagePath.url, withIntermediateDirectories: true, attributes: nil)

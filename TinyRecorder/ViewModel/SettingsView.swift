@@ -591,7 +591,7 @@ struct OutputView: View {
                 SDivider()
                 if #available(macOS 13, *) {
                     SToggle("Record Microphone to Main Track", isOn: $remuxAudio,
-                            tips: "Keep this on so system audio and your microphone play together in QuickTime, browsers, and chat apps. Turn it off to save them as separate audio tracks for editing in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut.")
+                            tips: "Keep this on to mix system audio and your microphone into one playable file for QuickTime, browsers, and chat apps. Turn it off to save separate tracks (multi-track video for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut, or a .qma package for audio-only recordings).")
                     SDivider()
                 }
                 SToggle("Enable Acoustic Echo Cancellation", isOn: $enableAEC)

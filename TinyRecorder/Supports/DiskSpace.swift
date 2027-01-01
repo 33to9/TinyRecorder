@@ -35,9 +35,30 @@ enum DiskSpace {
         return nil
     }
 
+    /// Returns byte size of a regular file, or the total size of regular files inside a
+    /// directory package (such as `.qma`).
     static func fileSize(at path: String) -> Int64? {
-        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey]),
-              let size = values.fileSize else { return nil }
+        let url = URL(fileURLWithPath: path)
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]) else {
+            return nil
+        }
+        if values.isDirectory == true {
+            guard let enumerator = FileManager.default.enumerator(
+                at: url,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) else { return nil }
+            var total: Int64 = 0
+            for case let fileURL as URL in enumerator {
+                if let fileValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                   fileValues.isRegularFile == true,
+                   let size = fileValues.fileSize {
+                    total += Int64(size)
+                }
+            }
+            return total
+        }
+        guard let size = values.fileSize else { return nil }
         return Int64(size)
     }
 

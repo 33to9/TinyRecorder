@@ -405,7 +405,7 @@
 "Unable to finish video export." = "No se pudo finalizar la exportación de vídeo.";
 "Unable to read video frames." = "No se pudieron leer los fotogramas de vídeo.";
 "Unable to start video export." = "No se pudo iniciar la exportación de vídeo.";
-"Keep this on so system audio and your microphone play together in QuickTime, browsers, and chat apps. Turn it off to save them as separate audio tracks for editing in Final Cut Pro, Premiere, DaVinci Resolve, or CapCut." = "Mantenla activada para que el audio del sistema y el micrófono se reproduzcan juntos en QuickTime, navegadores y apps de mensajería. Desactívala para guardarlos en pistas de audio separadas y editarlos en Final Cut Pro, Premiere, DaVinci Resolve o CapCut.";
+"Keep this on to mix system audio and your microphone into one playable file for QuickTime, browsers, and chat apps. Turn it off to save separate tracks (multi-track video for Final Cut Pro, Premiere, DaVinci Resolve, or CapCut, or a .qma package for audio-only recordings)." = "Mantenla activada para mezclar el audio del sistema y el micrófono en un único archivo reproducible en QuickTime, navegadores y apps de mensajería. Desactívala para guardar pistas separadas (vídeo multipista para Final Cut Pro, Premiere, DaVinci Resolve o CapCut, o un paquete .qma en grabaciones solo de audio).";
 "Already Compact" = "Ya es compacto";
 "This recording is already compact enough for sharing." = "Esta grabación ya es lo bastante compacta para compartirla.";
 "Website" = "Sitio web";

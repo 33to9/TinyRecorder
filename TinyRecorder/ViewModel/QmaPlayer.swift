@@ -800,6 +800,9 @@ class AudioPlayerManager: ObservableObject {
         engine.stop()
         if startRealtime {
             setupAudioEngine(startEngine: false)
+        } else {
+            audioFile1 = nil
+            audioFile2 = nil
         }
         DispatchQueue.main.async { self.isScheduled = false }
     }
