@@ -144,8 +144,9 @@ tinyrecorder doctor                               # controlla i permessi e la ca
 - `--quiet` parte subito e dopo non mostra l'anteprima, così niente intralcia la registrazione o lo screenshot successivo (`--no-countdown` e `--no-preview` fanno solo una delle due cose).
 - `frames FILE` salva immagini fisse da una registrazione (`--every 2`, `--count 8`, o `--sheet` per un unico provino con i tempi), così un agente può controllare cosa ha registrato senza riprodurre il video.
 - `doctor` controlla che ci sia tutto il necessario: il permesso di registrazione schermo, il permesso di controllare TinyRecorder, il comando nel PATH e la cartella di salvataggio. `config --show` stampa le impostazioni attuali.
+- `skill` stampa una guida pronta per gli agenti di programmazione IA (`--json` la restituisce in JSON). `completion zsh` e `completion bash` stampano gli script di completamento per la shell.
 
-Esegui `tinyrecorder help` per vedere tutti i comandi e le opzioni. `list`, `screenshot`, `record area X,Y,WIDTH,HEIGHT`, `--id`, `--output`, `--format` e `--codec` richiedono la versione 1.8.25 o successiva; `doctor`, `frames`, `config --show`, `--quiet`, `--no-countdown` e `--no-preview` richiedono la 1.8.26 o successiva.
+Esegui `tinyrecorder help` per vedere tutti i comandi e le opzioni. `list`, `screenshot`, `record area X,Y,WIDTH,HEIGHT`, `--id`, `--output`, `--format` e `--codec` richiedono la versione 1.8.25 o successiva; `doctor`, `frames`, `config --show`, `--quiet`, `--no-countdown` e `--no-preview` richiedono la 1.8.26 o successiva; `skill` e `completion` richiedono la 1.8.57 o successiva.
 
 ### Uso con gli agenti IA
 
@@ -165,6 +166,15 @@ Gli errori vanno su stderr con uno stato di uscita diverso da 0. Esegui `tinyrec
 ```
 
 macOS chiede comunque una volta il permesso di registrazione dello schermo e quello di controllare TinyRecorder dal terminale, e la barra dei menu mostra quando è in corso una registrazione, quindi nulla viene registrato senza che tu lo veda.
+
+## Schema URL
+
+Per Raycast, Alfred, Comandi Rapidi e Stream Deck, TinyRecorder supporta anche i link `tinyrecorder://` (versione 1.8.57 o successiva). Attiva prima **Consenti automazione tramite schema URL** in **Preferenze → Generali** (disattivato per impostazione predefinita affinché i link web non possano avviare registrazioni).
+
+- `tinyrecorder://toggle` — avvia la registrazione dell'ultimo schermo usato (o di quello attivo), oppure ferma la registrazione corrente
+- `tinyrecorder://toggle-copy` — avvia o ferma la registrazione e copia il file salvato negli appunti
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — avvia una registrazione o apre un selettore (supporta `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — controlla una registrazione attiva o apre la cartella di salvataggio
 
 ## Automazione (AppleScript)
 

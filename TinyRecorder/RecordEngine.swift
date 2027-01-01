@@ -34,6 +34,7 @@ extension AppDelegate {
         let failedPath1 = SCContext.filePath1
         SCContext.recOutputBase = nil
         SCContext.recQuiet = false
+        SCContext.recCopyToClipboard = false
         SCContext.discardRequested = false
         SCContext.autoStop = 0
         Analytics.startFailed(step: step, type: failedType, error: error, reason: analyticsReason)
@@ -89,6 +90,7 @@ extension AppDelegate {
         guard SCContext.streamType == nil else {
             SCContext.nextOutputBase = nil
             SCContext.nextQuiet = false
+            SCContext.nextCopyToClipboard = false
             return
         }
         // A script's output path belongs to this recording only.
@@ -96,6 +98,8 @@ extension AppDelegate {
         SCContext.nextOutputBase = nil
         SCContext.recQuiet = SCContext.nextQuiet
         SCContext.nextQuiet = false
+        SCContext.recCopyToClipboard = SCContext.nextCopyToClipboard
+        SCContext.nextCopyToClipboard = false
         switch type {
         case "window":  SCContext.streamType = .window
         case "windows":  SCContext.streamType = .windows
@@ -124,6 +128,7 @@ extension AppDelegate {
             SCContext.streamType = nil
             SCContext.recOutputBase = nil
             SCContext.recQuiet = false
+            SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
             if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
             Analytics.startFailed(step: step, type: requestedType, error: error, reason: reason)

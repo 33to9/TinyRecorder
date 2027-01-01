@@ -441,3 +441,7 @@
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "在全螢幕與區域錄影中隱藏 macOS 通知橫幅（macOS 14+ 上會同時隱藏桌面小工具）。不會靜音其他應用程式的通知提示音。";
 "Failed to move file to Trash" = "無法將檔案移到垃圾桶";
 "Update Available (v%@)…" = "有新版本可用 (v%@)…";
+"Allow URL Scheme Automation" = "允許 URL Scheme 自動化";
+"Lets apps like Raycast, Alfred, Shortcuts, and Stream Deck control TinyRecorder via tinyrecorder:// links. Keep this off if you don't use URL automation." = "允許 Raycast、Alfred、捷徑與 Stream Deck 等工具透過 tinyrecorder:// 連結控制 TinyRecorder。若不使用 URL 自動化，建議保持關閉。";
+"URL Scheme Automation Disabled" = "URL Scheme 自動化未開啟";
+"Enable \"Allow URL Scheme Automation\" in Preferences → General to use tinyrecorder:// links." = "請在「偏好設定 → 一般設定」中開啟「允許 URL Scheme 自動化」，即可使用 tinyrecorder:// 連結。";

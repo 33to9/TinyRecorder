@@ -404,6 +404,43 @@ else
   fail "cli doctor --json failed: $doc_json"
 fi
 
+if run_cli skill | grep -q "tinyrecorder frames" && run_cli skill show | grep -q -- "--quiet"; then
+  pass "cli skill and skill show print AI agent guide"
+else
+  fail "cli skill output missing expected guidance"
+fi
+
+skill_json=$(run_cli skill show --json)
+if python3 -I - "$skill_json" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert isinstance(d.get("command"), str) and d["command"].endswith("/tinyrecorder"), d
+assert "tinyrecorder doctor --json" in d.get("skill", ""), d
+PY
+then
+  pass "cli skill --json returns command path and skill guide"
+else
+  fail "cli skill --json invalid: $skill_json"
+fi
+
+rc=0; run_cli skill bogus >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then pass "cli skill bogus exits 2"; else fail "cli skill bogus exited $rc"; fi
+
+if run_cli completion zsh | grep -q '^#compdef tinyrecorder$'; then
+  pass "cli completion zsh emits compdef script"
+else
+  fail "cli completion zsh invalid"
+fi
+
+if run_cli completion bash | bash -n; then
+  pass "cli completion bash emits valid bash syntax"
+else
+  fail "cli completion bash syntax error"
+fi
+
+rc=0; run_cli completion fish >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 2 ]; then pass "cli completion unknown shell exits 2"; else fail "cli completion fish exited $rc"; fi
+
 echo "== 5. Static localization & hardcoded string checks =="
 if perl "$REPO_ROOT/.github/scripts/check_hardcoded_strings.pl" "$REPO_ROOT/TinyRecorder" >/dev/null; then
   pass "no hardcoded CJK in Swift"

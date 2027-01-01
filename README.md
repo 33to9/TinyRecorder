@@ -144,8 +144,9 @@ tinyrecorder doctor                               # checks permissions and the s
 - `--quiet` starts right away and shows no preview afterwards, so nothing gets in the way of the recording or the next screenshot (`--no-countdown` and `--no-preview` do one each).
 - `frames FILE` saves still images from a recording (`--every 2`, `--count 8`, or `--sheet` for one contact sheet with times), so an agent can check what it recorded without playing the video.
 - `doctor` checks that everything needed is in place: the Screen Recording permission, permission to control TinyRecorder, the command on the PATH and the save folder. `config --show` prints the current settings.
+- `skill` prints a ready-to-paste usage guide for AI coding agents (`--json` wraps it in JSON). `completion zsh` and `completion bash` print shell completion scripts.
 
-Run `tinyrecorder help` for all commands and options. `list`, `screenshot`, `record area X,Y,WIDTH,HEIGHT`, `--id`, `--output`, `--format` and `--codec` need version 1.8.25 or later; `doctor`, `frames`, `config --show`, `--quiet`, `--no-countdown` and `--no-preview` need 1.8.26 or later.
+Run `tinyrecorder help` for all commands and options. `list`, `screenshot`, `record area X,Y,WIDTH,HEIGHT`, `--id`, `--output`, `--format` and `--codec` need version 1.8.25 or later; `doctor`, `frames`, `config --show`, `--quiet`, `--no-countdown` and `--no-preview` need 1.8.26 or later; `skill` and `completion` need 1.8.57 or later.
 
 ### Use with AI agents
 
@@ -165,6 +166,15 @@ Errors go to stderr with a non-zero exit status. Run `tinyrecorder help` for all
 ```
 
 macOS still asks you once for the Screen Recording permission and for permission to control TinyRecorder, and the menu bar shows while a recording runs, so nothing is recorded without you seeing it.
+
+## URL Scheme
+
+For Raycast, Alfred, Shortcuts, and Stream Deck, TinyRecorder also supports `tinyrecorder://` links (version 1.8.57 and later). Turn on **Allow URL Scheme Automation** in **Preferences → General** first (off by default so web links cannot trigger recordings).
+
+- `tinyrecorder://toggle` — start recording the last used (or active) screen, or stop the current recording
+- `tinyrecorder://toggle-copy` — toggle recording and copy the finished file to the clipboard
+- `tinyrecorder://record/screen`, `record/area`, `record/window`, `record/app`, `record/audio` — start recording or open a picker (supports `?display=N`, `?copy=1`, `?quiet=1`)
+- `tinyrecorder://stop`, `pause`, `resume`, `mute`, `discard`, `open-folder` — control an active recording or open the save folder
 
 ## Automation (AppleScript)
 

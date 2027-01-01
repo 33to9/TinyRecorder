@@ -144,8 +144,9 @@ tinyrecorder doctor                               # 檢查權限和儲存檔案�
 - `--quiet` 立即開始錄製，結束後也不顯示預覽，不會擋住錄製內容或下一張截圖（`--no-countdown` 和 `--no-preview` 各只做其中一項）。
 - `frames FILE` 從錄製中儲存靜態畫面（`--every 2`、`--count 8`，或用 `--sheet` 產生一張附時間的縮圖總覽），代理不必播放影片就能檢查錄到了什麼。
 - `doctor` 檢查所需的一切是否就緒：螢幕錄製權限、控制 TinyRecorder 的權限、PATH 中的指令，以及儲存檔案夾。`config --show` 印出目前設定。
+- `skill` 直接輸出給 AI 程式設計代理使用的指南（加 `--json` 回傳 JSON）。`completion zsh` 與 `completion bash` 輸出 Shell 自動補全指令碼。
 
-執行 `tinyrecorder help` 查看所有指令和選項。`list`、`screenshot`、`record area X,Y,WIDTH,HEIGHT`、`--id`、`--output`、`--format` 和 `--codec` 需要 1.8.25 及以上版本；`doctor`、`frames`、`config --show`、`--quiet`、`--no-countdown` 和 `--no-preview` 需要 1.8.26 及以上版本。
+執行 `tinyrecorder help` 查看所有指令和選項。`list`、`screenshot`、`record area X,Y,WIDTH,HEIGHT`、`--id`、`--output`、`--format` 和 `--codec` 需要 1.8.25 及以上版本；`doctor`、`frames`、`config --show`、`--quiet`、`--no-countdown` 和 `--no-preview` 需要 1.8.26 及以上版本；`skill` 與 `completion` 需要 1.8.57 及以上版本。
 
 ### 搭配 AI 代理使用
 
@@ -165,6 +166,15 @@ Claude Code、Codex、Cursor 等程式設計代理能執行終端機指令，所
 ```
 
 macOS 仍會請你授權一次螢幕錄製，以及允許終端機控制 TinyRecorder；錄製時選單列會顯示正在錄製，所以不會在你不知情的情況下錄製螢幕。
+
+## URL Scheme
+
+針對 Raycast、Alfred、捷徑與 Stream Deck，TinyRecorder 支援透過 `tinyrecorder://` 連結快速控制（1.8.57 及以上版本）。使用前請先在 **偏好設定 → 一般設定** 中開啟 **允許 URL Scheme 自動化**（預設關閉，防止網頁連結意外觸發錄影）。
+
+- `tinyrecorder://toggle` — 開始錄製上次選取（或目前游標所在）的螢幕，或停止進行中的錄製
+- `tinyrecorder://toggle-copy` — 開始／停止錄製，並在儲存完成後將檔案複製到剪貼簿
+- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 開始錄製或打開對應選擇器（支援 `?display=N`、`?copy=1`、`?quiet=1`）
+- `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 控制目前錄製或打開儲存檔案夾
 
 ## 自動化（AppleScript）
 

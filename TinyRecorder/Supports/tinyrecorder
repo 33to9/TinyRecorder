@@ -37,6 +37,8 @@ Usage:
   tinyrecorder frames FILE [OPTIONS]           Save still images from a recording (see below)
   tinyrecorder config [OPTIONS]                Change recording settings (see below)
   tinyrecorder config --show                   Print the current settings
+  tinyrecorder skill [show]                    Print an AI agent usage guide (CLAUDE.md / AGENTS.md)
+  tinyrecorder completion zsh|bash             Print shell completion script for zsh or bash
   tinyrecorder version                         Print the TinyRecorder version
   tinyrecorder help                            Show this help
 
@@ -808,14 +810,276 @@ end run" "${A[@]}") || exit 1
   if [ $JSON = 1 ]; then printf '{"files":%s}\n' "$out"; else printf '%s\n' "$out"; fi
 }
 
-cmd_version() {
+resolve_self_path() {
   # This script lives in TinyRecorder.app/Contents/Resources (possibly behind a symlink).
-  local src=$0 t plist version
+  local src=$0 t dir
   while [ -L "$src" ]; do
     t=$(readlink "$src")
     case $t in /*) src=$t ;; *) src=$(dirname "$src")/$t ;; esac
   done
-  plist="$(dirname "$src")/../Info.plist"
+  dir=$(cd "$(dirname "$src")" 2>/dev/null && pwd) || dir=$(dirname "$src")
+  printf '%s/%s' "$dir" "$(basename "$src")"
+}
+
+cmd_skill() {
+  if [ $# -gt 1 ] || { [ $# -eq 1 ] && [ "$1" != "show" ]; }; then
+    usage_error "usage: tinyrecorder skill [show]"
+  fi
+  local self_path guide
+  self_path=$(resolve_self_path)
+  guide=$(cat <<EOF
+# TinyRecorder CLI Guide for AI Agents
+
+Use \`tinyrecorder\` to record the Mac screen, capture screenshots, and extract frames for visual inspection (fallback path if not on PATH: \`${self_path}\`).
+
+## Recommended workflow
+1. Check permissions and readiness once:
+   \`tinyrecorder doctor --json\`
+2. Discover targets before recording a specific display, window, or app:
+   \`tinyrecorder list displays --json\`
+   \`tinyrecorder list windows --app Safari --json\`
+   \`tinyrecorder list apps --json\`
+3. Record hands-free (always pass \`--quiet\` to avoid countdowns/previews covering the UI):
+   \`tinyrecorder record window --id 1234 --duration 10 --quiet --output ~/Desktop/demo.mp4 --json\`
+   \`tinyrecorder record area 0,0,1280,720 --duration 8 --quiet --json\`
+   \`tinyrecorder record screen 1 --duration 10 --quiet --json\`
+   \`tinyrecorder record audio --no-mic --duration 10 --quiet --json\`
+   Or start with \`--no-wait\`, run your actions, then call \`tinyrecorder stop --json\`.
+4. Visually inspect what happened without a video player (returns PNG path(s)):
+   \`tinyrecorder frames ~/Desktop/demo.mp4 --sheet --json\`
+   \`tinyrecorder frames ~/Desktop/demo.mp4 --every 2 --json\`
+5. Capture a single screenshot (macOS 14+):
+   \`tinyrecorder screenshot window --id 1234 --output /tmp/shot.png --json\`
+
+## Notes
+- Add \`--json\` to any command for structured JSON output.
+- Put \`--\` before window/app titles that start with \`-\`.
+- Use \`tinyrecorder status --json\`, \`tinyrecorder pause\`, \`tinyrecorder resume\`, \`tinyrecorder discard\`, and \`tinyrecorder config --show --json\` to inspect or control sessions.
+- Exit codes: 0 = success, 1 = runtime/app error, 2 = invalid arguments.
+EOF
+)
+  if [ $JSON = 1 ]; then
+    printf '{"command":%s,"skill":%s}\n' "$(json_str "$self_path")" "$(json_str "$guide")"
+  else
+    printf '%s\n' "$guide"
+  fi
+}
+
+cmd_completion() {
+  [ $# -eq 1 ] || usage_error "completion needs a shell: zsh or bash"
+  case $1 in
+    zsh)
+      cat <<'EOF'
+#compdef tinyrecorder
+# Enable in ~/.zshrc: eval "$(tinyrecorder completion zsh)"
+
+_tinyrecorder() {
+  local -a commands record_targets list_targets screenshot_targets shells
+  commands=(
+    'doctor:Check permissions, save folder, and readiness'
+    'list:List displays, windows, or apps'
+    'record:Start a screen, window, app, area, or audio recording'
+    'stop:Stop recording and print saved file path'
+    'pause:Pause the active recording'
+    'resume:Resume the paused recording'
+    'discard:Stop and move the recording to Trash'
+    'status:Print recording state, kind, and elapsed seconds'
+    'screenshot:Capture a screenshot (macOS 14+)'
+    'frames:Extract PNG frames or a contact sheet from a recording'
+    'config:Show or change recording settings'
+    'skill:Print an AI agent usage guide'
+    'completion:Print shell completion script (zsh or bash)'
+    'version:Print the TinyRecorder version'
+    'help:Show help'
+  )
+  list_targets=('displays' 'windows' 'apps')
+  record_targets=('screen' 'window' 'app' 'area' 'audio')
+  screenshot_targets=('screen' 'window' 'app' 'area')
+  shells=('zsh' 'bash')
+
+  if (( CURRENT == 2 )); then
+    _describe 'command' commands
+    return
+  fi
+
+  case "${words[2]}" in
+    list|ls)
+      if (( CURRENT == 3 )); then
+        _values 'target' $list_targets
+      else
+        _arguments '--app[Filter windows by app name]:app:' '--json[Output JSON]'
+      fi
+      ;;
+    record)
+      if (( CURRENT == 3 )); then
+        _values 'target' $record_targets
+      else
+        _arguments \
+          '--app[App name]:app:' \
+          '--id[Window ID]:id:' \
+          '--display[Display number]:number:' \
+          '--mic[Record microphone]' \
+          '--no-mic[Do not record microphone]' \
+          '--output[Output file path]:file:_files' \
+          '-o[Output file path]:file:_files' \
+          '--quiet[No countdown or preview]' \
+          '-q[No countdown or preview]' \
+          '--no-countdown[Start immediately]' \
+          '--countdown[Countdown seconds]:seconds:' \
+          '--no-preview[Skip preview after saving]' \
+          '--duration[Recording duration in seconds]:seconds:' \
+          '--no-wait[Return immediately]' \
+          '--json[Output JSON]'
+      fi
+      ;;
+    stop)
+      _arguments '--no-wait[Return immediately]' '--json[Output JSON]'
+      ;;
+    screenshot|shot)
+      if (( CURRENT == 3 )); then
+        _values 'target' $screenshot_targets
+      else
+        _arguments \
+          '--app[App name]:app:' \
+          '--id[Window ID]:id:' \
+          '--display[Display number]:number:' \
+          '--output[Output path]:file:_files' \
+          '-o[Output path]:file:_files' \
+          '--json[Output JSON]'
+      fi
+      ;;
+    frames)
+      _arguments \
+        '--every[Interval in seconds]:seconds:' \
+        '--count[Number of frames]:count:' \
+        '--sheet[Generate a contact sheet]' \
+        '--width[Maximum width in pixels]:pixels:' \
+        '--output[Output folder]:folder:_files -/' \
+        '-o[Output folder]:folder:_files -/' \
+        '--json[Output JSON]' \
+        '*:video file:_files -g "*.(mp4|mov)"'
+      ;;
+    config|configure)
+      _arguments \
+        '--show[Print current settings]' \
+        '--countdown[Delay before recording (0-99)]:seconds:' \
+        '--preview[Show preview after saving]:state:(on off)' \
+        '--fps[Frame rate]:fps:(10 15 24 30 60 90 120 144 240)' \
+        '--quality[Video quality]:quality:(1 2 3)' \
+        '--format[Video format]:format:(mp4 mov)' \
+        '--codec[Video codec]:codec:(h264 h265)' \
+        '--hires[Retina resolution]:state:(on off)' \
+        '--cursor[Record cursor]:state:(on off)' \
+        '--sound[Record system sound]:state:(on off)' \
+        '--mic[Record microphone]:state:(on off)' \
+        '--mic-device[Microphone device name]:device:' \
+        '--hdr[Record HDR]:state:(on off)' \
+        '--folder[Output folder]:folder:_files -/' \
+        '--json[Output JSON]'
+      ;;
+    skill)
+      (( CURRENT == 3 )) && _values 'subcommand' 'show' || _arguments '--json[Output JSON]'
+      ;;
+    completion)
+      (( CURRENT == 3 )) && _values 'shell' $shells
+      ;;
+    doctor|status|pause|resume|discard|version)
+      _arguments '--json[Output JSON]'
+      ;;
+  esac
+}
+
+if [ -n "${ZSH_VERSION:-}" ]; then
+  if (( $+functions[compdef] )); then
+    compdef _tinyrecorder tinyrecorder
+  fi
+fi
+EOF
+      ;;
+    bash)
+      cat <<'EOF'
+# Enable in ~/.bashrc or ~/.bash_profile: eval "$(tinyrecorder completion bash)"
+_tinyrecorder_completions() {
+  local cur prev cmd
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev=""
+  [ "$COMP_CWORD" -gt 0 ] && prev="${COMP_WORDS[COMP_CWORD-1]}"
+  cmd=""
+  [ "${#COMP_WORDS[@]}" -gt 1 ] && cmd="${COMP_WORDS[1]}"
+
+  if [ "$COMP_CWORD" -eq 1 ]; then
+    COMPREPLY=( $(compgen -W "doctor list record stop pause resume discard status screenshot frames config skill completion version help" -- "$cur") )
+    return 0
+  fi
+
+  case "$prev" in
+    --format) COMPREPLY=( $(compgen -W "mp4 mov" -- "$cur") ); return 0 ;;
+    --codec) COMPREPLY=( $(compgen -W "h264 h265" -- "$cur") ); return 0 ;;
+    --preview|--hires|--cursor|--sound|--mic|--hdr) COMPREPLY=( $(compgen -W "on off" -- "$cur") ); return 0 ;;
+    --fps) COMPREPLY=( $(compgen -W "10 15 24 30 60 90 120 144 240" -- "$cur") ); return 0 ;;
+    --quality) COMPREPLY=( $(compgen -W "1 2 3" -- "$cur") ); return 0 ;;
+    --folder) COMPREPLY=( $(compgen -d -- "$cur") ); return 0 ;;
+    --output|-o) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
+  esac
+
+  case "$cmd" in
+    list|ls)
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=( $(compgen -W "displays windows apps" -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -W "--app --json" -- "$cur") )
+      fi
+      ;;
+    record)
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=( $(compgen -W "screen window app area audio" -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -W "--app --id --display --mic --no-mic --output --quiet --no-countdown --countdown --no-preview --duration --no-wait --json" -- "$cur") )
+      fi
+      ;;
+    stop)
+      COMPREPLY=( $(compgen -W "--no-wait --json" -- "$cur") )
+      ;;
+    screenshot|shot)
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=( $(compgen -W "screen window app area" -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -W "--app --id --display --output --json" -- "$cur") )
+      fi
+      ;;
+    frames)
+      case "$cur" in
+        -*) COMPREPLY=( $(compgen -W "--every --count --sheet --width --output --json" -- "$cur") ) ;;
+        *) COMPREPLY=( $(compgen -f -- "$cur") ) ;;
+      esac
+      ;;
+    config|configure)
+      COMPREPLY=( $(compgen -W "--show --countdown --preview --fps --quality --format --codec --hires --cursor --sound --mic --mic-device --hdr --folder --json" -- "$cur") )
+      ;;
+    skill)
+      COMPREPLY=( $(compgen -W "show --json" -- "$cur") )
+      ;;
+    completion)
+      COMPREPLY=( $(compgen -W "zsh bash" -- "$cur") )
+      ;;
+    doctor|status|pause|resume|discard|version)
+      COMPREPLY=( $(compgen -W "--json" -- "$cur") )
+      ;;
+  esac
+}
+complete -F _tinyrecorder_completions tinyrecorder
+EOF
+      ;;
+    *)
+      usage_error "unsupported shell \"$1\"; use zsh or bash"
+      ;;
+  esac
+}
+
+cmd_version() {
+  local self_path plist version
+  self_path=$(resolve_self_path)
+  plist="$(dirname "$self_path")/../Info.plist"
   version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null) || version=unknown
   if [ $JSON = 1 ]; then printf '{"version":%s}\n' "$(json_str "$version")"; else echo "$version"; fi
 }
@@ -851,6 +1115,8 @@ case $cmd in
   discard) [ $# = 0 ] || usage_error "discard takes no arguments"; simple_command "discard recording" ;;
   status) [ $# = 0 ] || usage_error "status takes no arguments"; cmd_status ;;
   config|configure) cmd_config "$@" ;;
+  skill) cmd_skill "$@" ;;
+  completion) cmd_completion "$@" ;;
   version|--version|-v) cmd_version ;;
   help|--help|-h) usage ;;
   *) usage_error "unknown command: $cmd" ;;

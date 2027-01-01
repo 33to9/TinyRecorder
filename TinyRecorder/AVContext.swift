@@ -74,6 +74,9 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     /// Tracks files for which `SCContext.beginFinalization()` was called so overlapping
     /// iDevice recordings never lose or double-decrement `pendingMixes`. Accessed on sessionQueue.
     private var pendingFinalizationURLs = Set<URL>()
+    /// Files requested to be copied to the clipboard on finish (e.g. `tinyrecorder://toggle-copy`).
+    /// Guarded by `fileIDsLock`.
+    private var pendingCopyURLs = Set<URL>()
 
     private func setRecordingID(_ id: String, for url: URL) {
         fileIDsLock.lock(); defer { fileIDsLock.unlock() }
@@ -180,6 +183,8 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
         // Reserve finalization synchronously on caller (main thread during applicationShouldTerminate)
         // so macOS waits for AVCaptureMovieFileOutput to flush before terminating the process.
         let startedFinalization = (SCContext.streamType == .idevice)
+        let copyOnSave = SCContext.recCopyToClipboard
+        SCContext.recCopyToClipboard = false
         if startedFinalization { SCContext.beginFinalization() }
         sessionQueue.async {
             let wasRunning = SCContext.captureSession?.isRunning == true
@@ -201,6 +206,11 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             if waitingForFileCallback && startedFinalization, let trackedURL {
                 self.pendingFinalizationURLs.insert(trackedURL)
                 deferredFinalization = true
+                if copyOnSave {
+                    self.fileIDsLock.lock()
+                    self.pendingCopyURLs.insert(trackedURL)
+                    self.fileIDsLock.unlock()
+                }
             }
             if let session = SCContext.captureSession, session.isRunning {
                 self.output?.stopRecording()
@@ -278,8 +288,12 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 }
             }
         }
+        let copyOnSave: Bool = {
+            fileIDsLock.lock(); defer { fileIDsLock.unlock() }
+            return pendingCopyURLs.remove(outputFileURL.standardizedFileURL) != nil
+        }()
         if succeeded {
-            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id)
+            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id, copyToClipboard: copyOnSave)
             SCContext.showNotification(title: "Recording Completed".local,
                                        body: String(format: "File saved to: %@".local, outputFileURL.path),
                                        id: "quickrecorder.completed.\(UUID().uuidString)")

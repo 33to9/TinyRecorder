@@ -120,6 +120,7 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
 struct GeneralView: View {
     @AppStorage("showOnDock") private var showOnDock: Bool = true
     @AppStorage("showMenubar") private var showMenubar: Bool = true
+    @AppStorage(allowURLSchemeKey) private var allowURLScheme: Bool = false
     @AppStorage(Analytics.enabledKey) private var shareUsageData: Bool = true
     
     @State private var launchAtLogin: Bool = {
@@ -197,6 +198,9 @@ struct GeneralView: View {
                         tips: "Adds the tinyrecorder command to Terminal, so scripts and AI agents can control TinyRecorder.") {
                     CommandLineTool.install()
                 }
+                SDivider()
+                SToggle("Allow URL Scheme Automation", isOn: $allowURLScheme,
+                        tips: "Lets apps like Raycast, Alfred, Shortcuts, and Stream Deck control TinyRecorder via tinyrecorder:// links. Keep this off if you don't use URL automation.")
             }
             SGroupBox(label: "Update") {
                 UpdaterSettingsView(updater: updaterController.updater)

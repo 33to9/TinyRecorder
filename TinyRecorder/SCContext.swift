@@ -86,6 +86,12 @@ class SCContext {
     /// trimmer or "completed" notification. prepRecord() moves it to recQuiet.
     static var nextQuiet = false
     static var recQuiet = false
+    /// One-shot override to copy the finished recording to the clipboard (e.g.
+    /// `tinyrecorder://toggle-copy` or `?copy=1`). prepRecord() moves `nextCopyToClipboard`
+    /// to `recCopyToClipboard`; `stopRecording()` snapshots and clears it so later recordings
+    /// are never affected.
+    static var nextCopyToClipboard = false
+    static var recCopyToClipboard = false
     static let audioEngine = AVAudioEngine()
     static let AECEngine = AECAudioStream(sampleRate: 48000)
     static var backgroundColor: CGColor = CGColor.black
@@ -777,7 +783,7 @@ class SCContext {
 
     /// Called once a recording file is saved: reports it and optionally copies it to the
     /// clipboard (#289). `recordingID` is the one captured when the recording stopped.
-    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?) {
+    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false) {
         // Counted as saved only once the file is really there
         if fd.fileExists(atPath: url.path) {
             Analytics.recordingSaved(type, id: recordingID)
@@ -785,11 +791,11 @@ class SCContext {
             Analytics.recordingFailed(stage: "saving", step: "saving", type: type, error: nil, reason: "fileMissing", id: recordingID)
         }
         savingFinished(recordingID: recordingID, file: url, error: nil)
-        copyRecordingToClipboard(url)
+        copyRecordingToClipboard(url, force: copyToClipboard)
     }
 
-    private static func copyRecordingToClipboard(_ url: URL) {
-        guard ud.bool(forKey: "copyToClipboard") else { return }
+    private static func copyRecordingToClipboard(_ url: URL, force: Bool = false) {
+        guard force || ud.bool(forKey: "copyToClipboard") else { return }
         DispatchQueue.main.async {
             guard fd.fileExists(atPath: url.path) else { return }
             NSPasteboard.general.clearContents()
@@ -839,6 +845,8 @@ class SCContext {
         let trimAfter = ud.bool(forKey: "trimAfterRecord")
         let quiet = recQuiet
         recQuiet = false
+        let copyOnSave = recCopyToClipboard
+        recCopyToClipboard = false
         let needsPreviewImage = !shouldDiscard && !quiet && currentType != .systemaudio && ud.bool(forKey: "showPreview") && !(remuxVideo && trimAfter)
         let previewImage: NSImage? = needsPreviewImage ? firstFrame?.nsImage : nil
         // Saving finishes asynchronously, after the recording state is reset below
@@ -936,7 +944,7 @@ class SCContext {
                         if !hasSpaceToMix(videoPath: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
                             Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: nil, reason: "lowDiskSpace", id: recordingID)
-                            recordingSaved(finalURL, type: currentType, recordingID: recordingID)
+                            recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                             let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, finalURL.path)
                             showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                             DispatchQueue.main.async {
@@ -955,7 +963,7 @@ class SCContext {
                                 switch result {
                                 case .success(let url):
                                     finalURL = url
-                                    recordingSaved(url, type: currentType, recordingID: recordingID)
+                                    recordingSaved(url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                                     print("Exported video to \(String(describing: url.path))")
                                     if !quiet && !ud.bool(forKey: "showPreview") {
                                         showNotification(title: "Recording Completed".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.completed.\(UUID().uuidString)")
@@ -965,7 +973,7 @@ class SCContext {
                                     finalURL = recoverUnmixedRecording(videoURL: path.url)
                                     // The recording is kept, only without the mixed audio
                                     Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
-                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID)
+                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                                     let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
                                     showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                                 }
@@ -982,7 +990,7 @@ class SCContext {
                             }
                         }
                     } else {
-                        recordingSaved(path.url, type: currentType, recordingID: recordingID)
+                        recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                         DispatchQueue.main.async {
                             endFinalization()
                             if !quiet && !ud.bool(forKey: "showPreview") {
@@ -1009,13 +1017,13 @@ class SCContext {
                     finishWriter(writer, sessionStarted: hadSession) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
-                            finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet) {
+                            finalizeQmaRecording(path: path, micSaved: ok, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave) {
                                 endFinalization()
                             }
                         }
                     }
                 } else {
-                    finalizeQmaRecording(path: path, micSaved: false, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet)
+                    finalizeQmaRecording(path: path, micSaved: false, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave)
                 }
             } else if audioFmt == AudioFormat.mp3.rawValue {
                 beginFinalization()
@@ -1027,7 +1035,7 @@ class SCContext {
                     let outPutUrl = path.hasSuffix(".mp3") ? path.url : (String(path.dropLast(4)) + ".mp3").url
                     do {
                         try await m4a2mp3(inputUrl: path1.url, outputUrl: outPutUrl)
-                        recordingSaved(outPutUrl, type: currentType, recordingID: recordingID)
+                        recordingSaved(outPutUrl, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                         if !quiet && !ud.bool(forKey: "showPreview") {
                             let title = "Recording Completed".local
                             let body = String(format: "File saved to: %@".local, outPutUrl.path)
@@ -1043,7 +1051,7 @@ class SCContext {
                     }
                 }
             } else {
-                recordingSaved(path.url, type: currentType, recordingID: recordingID)
+                recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave)
                 if !quiet && !ud.bool(forKey: "showPreview") {
                     let title = "Recording Completed".local
                     let body = String(format: "File saved to: %@".local, path)
@@ -1057,7 +1065,7 @@ class SCContext {
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
-    private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, onComplete: (() -> Void)? = nil) {
+    private static func finalizeQmaRecording(path: String, micSaved: Bool, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, onComplete: (() -> Void)? = nil) {
         guard micSaved else {
             Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: error,
                                       reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
@@ -1094,11 +1102,12 @@ class SCContext {
                     if let exportedURL {
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
-                        copyRecordingToClipboard(exportedURL)
+                        copyRecordingToClipboard(exportedURL, force: copyToClipboard)
                     } else {
                         // Fall back to keeping the .qma package if mixing failed
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: fileURL, error: nil)
+                        copyRecordingToClipboard(fileURL, force: copyToClipboard)
                         if let exportError {
                             print("Failed to mix .qma audio tracks: \(exportError.localizedDescription)")
                         }
@@ -1108,6 +1117,7 @@ class SCContext {
             } catch {
                 Analytics.recordingSaved(.systemaudio, id: recordingID)
                 savingFinished(recordingID: recordingID, file: path.url, error: nil)
+                copyRecordingToClipboard(path.url, force: copyToClipboard)
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                 onComplete?()
@@ -1115,7 +1125,7 @@ class SCContext {
         } else {
             Analytics.recordingSaved(.systemaudio, id: recordingID)
             savingFinished(recordingID: recordingID, file: path.url, error: nil)
-            copyRecordingToClipboard(path.url)
+            copyRecordingToClipboard(path.url, force: copyToClipboard)
             if !quiet && !ud.bool(forKey: "showPreview") {
                 let title = "Recording Completed".local
                 let body = String(format: "File saved to: %@".local, path)

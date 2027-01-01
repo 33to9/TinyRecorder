@@ -144,8 +144,9 @@ tinyrecorder doctor                               # 権限と保存先フォル�
 - `--quiet` を付けるとすぐに収録を始め、終了後もプレビューを表示しないので、収録や次のスクリーンショットの邪魔になりません（`--no-countdown` と `--no-preview` はそれぞれ片方だけを行います）。
 - `frames FILE` は収録から静止画を保存します（`--every 2`、`--count 8`、または時刻付きのコンタクトシートを 1 枚作る `--sheet`）。エージェントは動画を再生せずに、収録内容を確認できます。
 - `doctor` は必要なものがそろっているかを確認します：画面収録の権限、TinyRecorder を操作する権限、PATH 上のコマンド、保存先フォルダ。`config --show` は現在の設定を表示します。
+- `skill` は AI コーディングエージェント向けの使い方ガイドを出力します（`--json` で JSON 出力）。`completion zsh` および `completion bash` はシェル補完スクリプトを出力します。
 
-すべてのコマンドとオプションは `tinyrecorder help` で確認できます。`list`、`screenshot`、`record area X,Y,WIDTH,HEIGHT`、`--id`、`--output`、`--format`、`--codec` にはバージョン 1.8.25 以降が必要です。`doctor`、`frames`、`config --show`、`--quiet`、`--no-countdown`、`--no-preview` には 1.8.26 以降が必要です。
+すべてのコマンドとオプションは `tinyrecorder help` で確認できます。`list`、`screenshot`、`record area X,Y,WIDTH,HEIGHT`、`--id`、`--output`、`--format`、`--codec` にはバージョン 1.8.25 以降が必要です。`doctor`、`frames`、`config --show`、`--quiet`、`--no-countdown`、`--no-preview` には 1.8.26 以降が必要です。`skill` と `completion` には 1.8.57 以降が必要です。
 
 ### AI エージェントから使う
 
@@ -165,6 +166,15 @@ Claude Code、Codex、Cursor などのコーディングエージェントはタ
 ```
 
 macOS は画面収録の許可と、ターミナルが TinyRecorder を操作する許可を一度だけ求めます。収録中はメニューバーに表示されるので、知らないうちに収録されることはありません。
+
+## URL スキーム
+
+Raycast、Alfred、ショートカット、Stream Deck などから操作できる `tinyrecorder://` リンクに対応しています（バージョン 1.8.57 以降）。Web リンクから意図せず収録が開始されないよう初期設定ではオフになっているため、先に **「設定」→「一般」** で **「URL スキームによる自動化を許可」** をオンにしてください。
+
+- `tinyrecorder://toggle` — 前回選択した（またはカーソルのある）画面の収録を開始、収録中なら停止
+- `tinyrecorder://toggle-copy` — 収録の開始／停止を切り替え、保存後にファイルをクリップボードへコピー
+- `tinyrecorder://record/screen`、`record/area`、`record/window`、`record/app`、`record/audio` — 収録を開始または選択画面を開く（`?display=N`、`?copy=1`、`?quiet=1` に対応）
+- `tinyrecorder://stop`、`pause`、`resume`、`mute`、`discard`、`open-folder` — 収録の操作や保存先フォルダを開く
 
 ## 自動化（AppleScript）
 

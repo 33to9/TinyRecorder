@@ -127,6 +127,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var mainPanelCloseObserver: NSObjectProtocol?
     private var qmaWindows: [URL: NSWindow] = [:]
     private var qmaWindowCloseObservers: [URL: NSObjectProtocol] = [:]
+    private var pendingSchemeURLs: [URL] = []
     var filter: SCContentFilter?
     var isResizing = false
 
@@ -331,12 +332,196 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            if url.scheme?.lowercased() == "tinyrecorder" {
+                if singleInstanceStarted {
+                    handleSchemeURL(url)
+                } else {
+                    pendingSchemeURLs.append(url)
+                }
+                continue
+            }
+            guard url.isFileURL else { continue }
             if url.pathExtension.lowercased() == "qma" {
                 openQmaPlayer(url: url)
                 continue
             }
             openVideoTrimmer(url: url, random: true)
             closeMainWindow()
+        }
+    }
+
+    /// Handles `tinyrecorder://` automation links (Raycast, Alfred, Shortcuts, Stream Deck).
+    /// Gated behind an opt-in preference (`allowURLSchemeKey`, default off) so arbitrary web
+    /// links can never silently trigger recordings.
+    func handleSchemeURL(_ url: URL) {
+        guard ud.bool(forKey: allowURLSchemeKey) else {
+            SCContext.showNotification(
+                title: "URL Scheme Automation Disabled".local,
+                body: "Enable \"Allow URL Scheme Automation\" in Preferences → General to use tinyrecorder:// links.".local,
+                id: "quickrecorder.urlscheme.disabled"
+            )
+            return
+        }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        let host = (components.host ?? "").lowercased()
+        let pathParts = components.path.split(separator: "/").map { $0.lowercased() }
+        let action = host.isEmpty ? (pathParts.first ?? "") : host
+        let subtarget = host.isEmpty ? pathParts.dropFirst().first : pathParts.first
+
+        var query: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            query[item.name.lowercased()] = item.value ?? "1"
+        }
+        let boolQuery: (String) -> Bool = { key in
+            guard let raw = query[key]?.lowercased() else { return false }
+            return raw.isEmpty || raw == "1" || raw == "true" || raw == "yes"
+        }
+        let wantCopy = boolQuery("copy")
+        let wantQuiet = boolQuery("quiet")
+        var displayNumber: Int? = nil
+        if let rawDisplay = query["display"], !rawDisplay.isEmpty {
+            guard let parsed = Int(rawDisplay), parsed >= 1 else { return }
+            displayNumber = parsed
+        }
+
+        switch action {
+        case "toggle", "toggle-copy":
+            let copy = wantCopy || (action == "toggle-copy")
+            if SCContext.streamType != nil || countdownPanel.isVisible {
+                if copy && SCContext.streamType != nil {
+                    SCContext.recCopyToClipboard = true
+                }
+                dockStopRecording()
+            } else {
+                startSchemeScreenRecording(displayNumber: displayNumber, copy: copy, quiet: wantQuiet)
+            }
+        case "stop":
+            if SCContext.streamType != nil || countdownPanel.isVisible {
+                if wantCopy && SCContext.streamType != nil {
+                    SCContext.recCopyToClipboard = true
+                }
+                dockStopRecording()
+            }
+        case "pause":
+            if SCContext.stream != nil && !SCContext.isPaused {
+                SCContext.pauseRecording()
+            }
+        case "resume":
+            if SCContext.stream != nil && SCContext.isPaused {
+                SCContext.pauseRecording()
+            }
+        case "pause-resume", "toggle-pause":
+            if SCContext.stream != nil {
+                SCContext.pauseRecording()
+            }
+        case "mute", "toggle-mic":
+            SCContext.toggleMicrophoneMute()
+        case "discard":
+            if SCContext.stream != nil {
+                SCContext.discardRecording()
+            }
+        case "open-folder", "open-recordings":
+            let dir = SCContext.resolvedSaveDirectory
+            var isDir: ObjCBool = false
+            if !fd.fileExists(atPath: dir, isDirectory: &isDir) {
+                try? fd.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: nil)
+                _ = fd.fileExists(atPath: dir, isDirectory: &isDir)
+            }
+            if isDir.boolValue {
+                NSWorkspace.shared.open(URL(fileURLWithPath: dir, isDirectory: true))
+            }
+        case "record", "start":
+            guard SCContext.streamType == nil && !countdownPanel.isVisible else { return }
+            let target = subtarget ?? "screen"
+            switch target {
+            case "screen", "display":
+                startSchemeScreenRecording(displayNumber: displayNumber, copy: wantCopy, quiet: wantQuiet)
+            case "area":
+                withFreshScreenContent {
+                    guard SCContext.streamType == nil && !countdownPanel.isVisible else { return }
+                    closeAllWindow()
+                    Analytics.recordingSource = "url"
+                    SCContext.nextCopyToClipboard = wantCopy
+                    SCContext.nextQuiet = wantQuiet
+                    AppDelegate.shared.startAreaSelection()
+                }
+            case "window":
+                closeAllWindow()
+                Analytics.recordingSource = "url"
+                createNewWindow(view: WinSelector(), title: "Window Selector".local)
+            case "app", "application":
+                closeAllWindow()
+                Analytics.recordingSource = "url"
+                createNewWindow(view: AppSelector(), title: "App Selector".local)
+            case "audio", "system-audio":
+                guard #available(macOS 13, *) else { return }
+                startSchemeAudioRecording(copy: wantCopy, quiet: wantQuiet)
+            default:
+                break
+            }
+        default:
+            break
+        }
+    }
+
+    private func startSchemeScreenRecording(displayNumber: Int?, copy: Bool, quiet: Bool) {
+        Analytics.recordingSource = "url"
+        let requestID = Analytics.recordingRequested(.screen)
+        withFreshScreenContent(onFailure: { step in
+            Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError, id: requestID)
+        }) {
+            guard requestID == Analytics.pendingRequestID else { return }
+            if SCContext.streamType != nil || countdownPanel.isVisible {
+                Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
+                return
+            }
+            let targetDisplay: SCDisplay?
+            if let displayNumber {
+                targetDisplay = ScriptTargets.display(displayNumber)
+            } else {
+                let savedID = ud.integer(forKey: lastDisplayIDKey)
+                let saved = savedID > 0
+                    ? SCContext.availableContent?.displays.first(where: { Int($0.displayID) == savedID })
+                    : nil
+                targetDisplay = saved ?? SCContext.getSCDisplayWithMouse()
+            }
+            guard let display = targetDisplay else {
+                Analytics.startFailed(step: "content", type: .screen, reason: "targetUnavailable", id: requestID)
+                return
+            }
+            closeAllWindow()
+            AppDelegate.shared.createCountdownPanel(screen: display, seconds: quiet ? 0 : nil) {
+                SCContext.autoStop = 0
+                SCContext.nextQuiet = quiet
+                SCContext.nextCopyToClipboard = copy
+                AppDelegate.shared.prepRecord(type: "display", screens: display, windows: nil, applications: nil)
+            }
+        }
+    }
+
+    @available(macOS 13, *)
+    private func startSchemeAudioRecording(copy: Bool, quiet: Bool) {
+        Analytics.recordingSource = "url"
+        let requestID = Analytics.recordingRequested(.systemaudio)
+        withFreshScreenContent(onFailure: { step in
+            Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID)
+        }) {
+            guard requestID == Analytics.pendingRequestID else { return }
+            if SCContext.streamType != nil || countdownPanel.isVisible {
+                Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID)
+                return
+            }
+            guard let display = SCContext.getSCDisplayWithMouse() else {
+                Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable", id: requestID)
+                return
+            }
+            closeAllWindow()
+            AppDelegate.shared.createCountdownPanel(screen: display, seconds: quiet ? 0 : nil) {
+                SCContext.autoStop = 0
+                SCContext.nextQuiet = quiet
+                SCContext.nextCopyToClipboard = copy
+                AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
+            }
         }
     }
 
@@ -465,7 +650,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 "copyToClipboard": false,
                 "autoCamera": "",
                 "cameraShape": "rounded",
-                "savedArea": [String: [String: CGFloat]]()
+                "savedArea": [String: [String: CGFloat]](),
+                allowURLSchemeKey: false
             ]
         )
         
@@ -669,14 +855,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         Analytics.prepareFirstRecordingFlag(setupDone: ud.bool(forKey: firstRunSetupKey))
         if !ud.bool(forKey: firstRunSetupKey) {
+            pendingSchemeURLs.removeAll()
             // 首次使用：一个分步引导窗完成 权限 → 麦克风 → 格式 → 怎么开始录。
             // 授权后需要重启，重启后引导窗会从下一步继续（见 OnboardingView.init）。
             // 引导期间不显示底部工具栏，最后一步「开始使用」再打开它。
             showOnboarding()
         } else if !scPerm {
+            pendingSchemeURLs.removeAll()
             // 无录屏权限时不显示底部工具栏：工具栏在悬浮层，小屏幕上会盖住引导窗的
             // 「点击授权」按钮。引导完成授权并重启后，下次启动正常显示工具栏。
             showScreenPermissionGuide()
+        } else if !pendingSchemeURLs.isEmpty {
+            let queued = pendingSchemeURLs
+            pendingSchemeURLs.removeAll()
+            for url in queued {
+                handleSchemeURL(url)
+            }
         } else if showOnDock || !showMenubar {
             // Dock 图标和菜单栏图标都关掉时，启动后也要显示录制工具栏，否则看起来像没打开
             Analytics.toolbarWillOpen(from: "launch")
@@ -1778,6 +1972,10 @@ let mainPanelOriginKey = "mainPanelOrigin"
 let areaPanelOriginKey = "areaPanelOrigin"
 /// UserDefaults key for the selected window's Start toolbar's last position on each display
 let windowStartBarOriginKey = "windowStartBarOrigin"
+/// UserDefaults key for the last display picked in ScreenSelector
+let lastDisplayIDKey = "lastDisplayID"
+/// UserDefaults key enabling tinyrecorder:// URL scheme automation (opt-in, off by default)
+let allowURLSchemeKey = "allowURLScheme"
 /// Title of the Start toolbar shown after clicking a window (Window Area / click to select)
 let windowStartBarTitle = "Window Start Bar"
 
@@ -1792,6 +1990,9 @@ func refreshRecordingMainMenu() {
 @discardableResult
 func cancelActiveCountdown(reason: String = "user") -> Bool {
     guard countdownPanel.isVisible else { return false }
+    SCContext.nextOutputBase = nil
+    SCContext.nextQuiet = false
+    SCContext.nextCopyToClipboard = false
     Analytics.recordingCancelled(step: "countdown", reason: reason)
     for w in NSApp.windows.filter({
         $0.title == "Countdown Panel".local || $0.title == "Area Overlayer".local

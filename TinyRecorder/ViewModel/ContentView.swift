@@ -346,6 +346,9 @@ struct CountdownView: View {
                 .offset(y: -10)
             Button(action: {
                 timer?.invalidate()
+                SCContext.nextOutputBase = nil
+                SCContext.nextQuiet = false
+                SCContext.nextCopyToClipboard = false
                 Analytics.recordingCancelled(step: "countdown", reason: "user", id: attemptID)
                 for w in NSApp.windows.filter({
                     $0.title == "Countdown Panel".local ||
@@ -459,6 +462,10 @@ extension AppDelegate {
     func closeAreaSelection() {
         // Left without starting (after Start the session has already ended)
         Analytics.pickerClosed("area")
+        if SCContext.streamType == nil && !countdownPanel.isVisible {
+            SCContext.nextQuiet = false
+            SCContext.nextCopyToClipboard = false
+        }
         for w in NSApp.windows.filter({ $0.title == "Area Selector".local || $0.title == "Start Recording".local }) {
             if w.isVisible { w.close() }
             w.contentView = nil

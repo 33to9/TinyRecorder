@@ -416,3 +416,7 @@
 "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps." = "Hide macOS notification banners (and desktop widgets on macOS 14+) from screen and area recordings. Does not mute notification sounds from other apps.";
 "Failed to move file to Trash" = "Failed to move file to Trash";
 "Update Available (v%@)…" = "Update Available (v%@)…";
+"Allow URL Scheme Automation" = "Allow URL Scheme Automation";
+"Lets apps like Raycast, Alfred, Shortcuts, and Stream Deck control TinyRecorder via tinyrecorder:// links. Keep this off if you don't use URL automation." = "Lets apps like Raycast, Alfred, Shortcuts, and Stream Deck control TinyRecorder via tinyrecorder:// links. Keep this off if you don't use URL automation.";
+"URL Scheme Automation Disabled" = "URL Scheme Automation Disabled";
+"Enable \"Allow URL Scheme Automation\" in Preferences → General to use tinyrecorder:// links." = "Enable \"Allow URL Scheme Automation\" in Preferences → General to use tinyrecorder:// links.";

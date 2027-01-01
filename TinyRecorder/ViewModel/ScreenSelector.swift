@@ -83,6 +83,7 @@ struct ScreenSelector: View {
                                                     let isSelected = selectedDisplayID == item.screen.displayID
                                                     Button(action: {
                                                         selectedDisplayID = item.screen.displayID
+                                                        ud.set(Int(item.screen.displayID), forKey: lastDisplayIDKey)
                                                         Analytics.pickerTargetSelected("screen")
                                                     }, label: {
                                                         ZStack {
@@ -208,7 +209,32 @@ struct ScreenSelector: View {
             }
             .padding(.top, -5)
         }.frame(width: 780, height:555)
+        .onAppear {
+            if viewModel.phase == .ready { restoreInitialSelection() }
+        }
+        .onChange(of: viewModel.phase) { phase in
+            if phase == .ready { restoreInitialSelection() }
+        }
         .onDisappear { viewModel.invalidate() }
+    }
+
+    private func restoreInitialSelection() {
+        let screens = viewModel.screenThumbnails
+        guard !screens.isEmpty else {
+            selectedDisplayID = nil
+            return
+        }
+        if let current = selectedDisplayID,
+           screens.contains(where: { $0.screen.displayID == current }) {
+            return
+        }
+        let saved = ud.integer(forKey: lastDisplayIDKey)
+        if saved != 0,
+           let matched = screens.first(where: { Int($0.screen.displayID) == saved }) {
+            selectedDisplayID = matched.screen.displayID
+            return
+        }
+        selectedDisplayID = screens.count == 1 ? screens[0].screen.displayID : nil
     }
     
     func startRecording() {
@@ -217,6 +243,7 @@ struct ScreenSelector: View {
         viewModel.invalidate()
         closeAllWindow()
         if let screen = selectedScreen {
+            ud.set(Int(screen.displayID), forKey: lastDisplayIDKey)
             appDelegate.createCountdownPanel(screen: screen) {
                 SCContext.autoStop = autoStop
                 appDelegate.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
