@@ -717,10 +717,12 @@ class SCContext {
             guard stillRecording else { return }
             do {
                 try startMicTap()
+                Analytics.micFallback(trigger: "configChange", result: "ok")
             } catch {
                 if attempt < 2 {
                     attemptMicTapRecovery(generation: generation, attempt: attempt + 1)
                 } else {
+                    Analytics.micFallback(trigger: "configChange", result: "failed")
                     AudioLevelMonitor.shared.resetLive()
                     showNotification(title: "Microphone Unavailable".local,
                                      body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
@@ -1876,6 +1878,7 @@ enum PostRecordAction {
                 }
                 guard isValidScript(at: "/usr/bin/shortcuts") else {
                     try? errHandle.close()
+                    Analytics.postRecordAction(mode: mode, result: "missing")
                     SCContext.showNotification(
                         title: "Post-Recording Action Failed".local,
                         body: "The macOS Shortcuts command-line tool is unavailable.".local,
@@ -1892,6 +1895,7 @@ enum PostRecordAction {
                 }
                 guard isValidScript(at: scriptPath) else {
                     try? errHandle.close()
+                    Analytics.postRecordAction(mode: mode, result: "missing")
                     SCContext.showNotification(
                         title: "Post-Recording Action Failed".local,
                         body: "The selected script is missing or not executable.".local,
@@ -1954,6 +1958,7 @@ enum PostRecordAction {
                 try? errPipe.fileHandleForWriting.close()
                 readSource.cancel()
                 _ = eofGroup.wait(timeout: .now() + 0.5)
+                Analytics.postRecordAction(mode: mode, result: "failed")
                 SCContext.showNotification(
                     title: "Post-Recording Action Failed".local,
                     body: error.localizedDescription,
@@ -1976,6 +1981,7 @@ enum PostRecordAction {
             errLock.unlock()
 
             if task.terminationStatus != 0 {
+                Analytics.postRecordAction(mode: mode, result: "failed")
                 let firstLine = String(decoding: errData, as: UTF8.self)
                     .components(separatedBy: .newlines)
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1987,6 +1993,8 @@ enum PostRecordAction {
                     body: detail,
                     id: "quickrecorder.postaction.error"
                 )
+            } else {
+                Analytics.postRecordAction(mode: mode, result: "ok")
             }
         }
     }

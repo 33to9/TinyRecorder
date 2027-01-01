@@ -450,6 +450,12 @@ enum Analytics {
         // microphone for one recording); iPhone/iPad recordings don't capture the Mac microphone.
         if type != .idevice {
             params["microphone"] = SCContext.recMic ? "on" : "off"
+            if SCContext.recMic {
+                params["micGain"] = String(Int((AudioLevelMonitor.shared.currentGain * 100).rounded()))
+            }
+        }
+        if type == .screen || type == .screenarea {
+            params["hideNotifications"] = ud.bool(forKey: "hideNotifications") ? "on" : "off"
         }
         if attempt.source == "toolbar" { params["toolbarOpenedFrom"] = attempt.toolbarOpenedFrom ?? toolbarOpenedFrom }
         if ud.string(forKey: firstRecordingKey) == "pending" {
@@ -789,5 +795,26 @@ enum Analytics {
         var params = ["kind": kind, "reason": reason]
         if reason == "error" { addError(error, to: &params) }
         signal("Export.failed", parameters: params, deferrable: true)
+    }
+
+    // MARK: - Post-recording hooks, window resize presets & mic fallback
+
+    /// A configured post-recording Shortcut or custom script finished (or could not run).
+    /// `mode`: "shortcut" or "script"; `result`: "ok", "failed", or "missing".
+    /// Never sends shortcut names, script paths, file paths, or stderr output.
+    static func postRecordAction(mode: String, result: String) {
+        signal("PostRecord.ran", parameters: ["mode": mode, "result": result], deferrable: true)
+    }
+
+    /// A window resize preset was clicked in Window Selector.
+    /// `preset`: e.g. "720p", "1080p"; `result`: "ok", "needsPermission", or "failed".
+    static func windowResized(preset: String, result: String) {
+        signal("Window.resized", parameters: ["preset": preset, "result": result])
+    }
+
+    /// Automatic microphone fallback or mid-recording default-mic recovery attempt.
+    /// `trigger`: "disconnected", "startMissing", or "configChange"; `result`: "ok" or "failed".
+    static func micFallback(trigger: String, result: String) {
+        signal("Mic.fallback", parameters: ["trigger": trigger, "result": result], deferrable: true)
     }
 }

@@ -423,6 +423,7 @@ struct WinSelector: View {
     private func applyWindowPreset(_ preset: WindowResizer.Preset, to window: SCWindow) {
         switch WindowResizer.resize(window: window, on: selectedDisplay, to: preset.size) {
         case .resized:
+            Analytics.windowResized(preset: preset.id, result: "ok")
             let keepID = window.windowID
             let keepDisplayID = selectedDisplay?.displayID ?? 0
             let token = UUID()
@@ -432,8 +433,10 @@ struct WinSelector: View {
                 self.viewModel.setupStreams(filter: !self.disableFilter, capture: !self.donotCapture)
             }
         case .needsPermission:
+            Analytics.windowResized(preset: preset.id, result: "needsPermission")
             showAccessibilityAlert = true
         case .failed:
+            Analytics.windowResized(preset: preset.id, result: "failed")
             showResizeFailedAlert = true
         }
     }

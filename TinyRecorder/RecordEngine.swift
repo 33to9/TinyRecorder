@@ -1058,7 +1058,13 @@ extension AppDelegate {
         } else {
             // Selected external mic is disconnected (e.g. unplugged before a hotkey/CLI/URL start):
             // fall back cleanly to the default microphone instead of aborting the recording.
-            try SCContext.startMicTap()
+            do {
+                try SCContext.startMicTap()
+                Analytics.micFallback(trigger: "startMissing", result: "ok")
+            } catch {
+                Analytics.micFallback(trigger: "startMissing", result: "failed")
+                throw error
+            }
             if !SCContext.recQuiet {
                 SCContext.showNotification(
                     title: "Switched to Default Microphone".local,
@@ -1408,6 +1414,7 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
             guard stillRecording else { return }
             do {
                 try SCContext.startMicTap()
+                Analytics.micFallback(trigger: "disconnected", result: "ok")
                 SCContext.showNotification(
                     title: "Switched to Default Microphone".local,
                     body: "The selected microphone disconnected. Recording continues with the default microphone.".local,
@@ -1417,6 +1424,7 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
                 if attempt < 2 {
                     self.attemptDefaultMicFallback(generation: generation, attempt: attempt + 1)
                 } else {
+                    Analytics.micFallback(trigger: "disconnected", result: "failed")
                     SCContext.showNotification(
                         title: "Microphone Unavailable".local,
                         body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
