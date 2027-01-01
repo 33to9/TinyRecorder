@@ -443,6 +443,7 @@
 "Exit code %d" = "Codice di uscita %d";
 "Live microphone input level" = "Livello di ingresso del microfono in tempo reale";
 "Live system audio level" = "Livello dell'audio di sistema in tempo reale";
+"Microphone Muted" = "Microfono disattivato";
 "Microphone Gain" = "Guadagno microfono";
 "No Shortcuts Found" = "Nessun comando rapido trovato";
 "None" = "Nessuno";

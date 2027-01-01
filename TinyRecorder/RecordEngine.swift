@@ -7,6 +7,7 @@
 
 import Foundation
 import os.lock
+import QuartzCore
 import CoreAudio
 import UserNotifications
 import ScreenCaptureKit
@@ -513,6 +514,7 @@ extension AppDelegate {
                 if SCContext.streamType == nil {
                     SCContext.stopMicCapture()
                     SleepPreventer.shared.allowSleep()
+                    MicPreviewMonitor.shared.setRecordingSuspended(false)
                 }
             }
         }
@@ -1611,31 +1613,32 @@ final class AudioLevelMonitor: @unchecked Sendable {
     private struct ChannelState {
         var history: (Float, Float, Float, Float) = (0, 0, 0, 0)
         var pendingPeak: Float = 0
-        var lastPushAt: CFAbsoluteTime = 0
-        var lastShiftAt: CFAbsoluteTime = 0
+        var lastPushAt: CFTimeInterval = 0
+        var lastShiftAt: CFTimeInterval = 0
 
-        mutating func push(_ rawLevel: Float, at now: CFAbsoluteTime) {
+        mutating func push(_ rawLevel: Float, at now: CFTimeInterval) {
             let clamped = min(max(rawLevel, 0), 1)
             if lastPushAt == 0 || (now - lastPushAt) >= 0.26 {
                 history = (0, 0, 0, clamped)
-                pendingPeak = clamped
+                pendingPeak = 0
                 lastShiftAt = now
                 lastPushAt = now
                 return
             }
-            if clamped > pendingPeak {
-                pendingPeak = clamped
-            }
-            // Advance the 4-bar window every ~50 ms so speech/audio visibly ripples across bars.
+            // Advance the 4-bar window every ~50 ms so speech/audio visibly ripples across bars
+            // without duplicating boundary spikes into two adjacent bars.
             if (now - lastShiftAt) >= 0.05 {
-                history = (history.1, history.2, history.3, pendingPeak)
-                pendingPeak = clamped
+                let slot = max(pendingPeak, clamped)
+                history = (history.1, history.2, history.3, slot)
+                pendingPeak = 0
                 lastShiftAt = now
+            } else if clamped > pendingPeak {
+                pendingPeak = clamped
             }
             lastPushAt = now
         }
 
-        func read(at now: CFAbsoluteTime) -> WaveformBars {
+        func read(at now: CFTimeInterval) -> WaveformBars {
             let age = now - lastPushAt
             guard lastPushAt > 0, age >= 0, age < 0.26 else { return .zero }
             let decay: Float = age > 0.06 ? expf(-Float(age - 0.06) / 0.07) : 1.0
@@ -1694,16 +1697,14 @@ final class AudioLevelMonitor: @unchecked Sendable {
     }
 
     func pushLiveLevel(_ level: Float) {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        live.push(level, at: now)
+        live.push(level, at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
     }
 
     func readLiveBars() -> WaveformBars {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let bars = live.read(at: now)
+        let bars = live.read(at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
         return bars
     }
@@ -1715,16 +1716,14 @@ final class AudioLevelMonitor: @unchecked Sendable {
     }
 
     func pushSystemLevel(_ level: Float) {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        system.push(level, at: now)
+        system.push(level, at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
     }
 
     func readSystemBars() -> WaveformBars {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let bars = system.read(at: now)
+        let bars = system.read(at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
         return bars
     }
@@ -1736,16 +1735,14 @@ final class AudioLevelMonitor: @unchecked Sendable {
     }
 
     func pushPreviewLevel(_ level: Float) {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        preview.push(level, at: now)
+        preview.push(level, at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
     }
 
     func readPreviewBars() -> WaveformBars {
-        let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let bars = preview.read(at: now)
+        let bars = preview.read(at: CACurrentMediaTime())
         os_unfair_lock_unlock(lock)
         return bars
     }
@@ -2014,7 +2011,6 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     private let queue = DispatchQueue(label: "com.33to9.TinyRecorder.micPreview", qos: .utility)
     private let stateLock: os_unfair_lock_t
     private var _recordingSuspended = false
-    private var _miniaturizedPaused = false
     private var activeClients = Set<UUID>()
     private var session: AVCaptureSession?
     private var audioOutput: AVCaptureAudioDataOutput?
@@ -2038,29 +2034,6 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         let s = _recordingSuspended
         os_unfair_lock_unlock(stateLock)
         return s
-    }
-
-    private var isMiniaturizedPaused: Bool {
-        os_unfair_lock_lock(stateLock)
-        let p = _miniaturizedPaused
-        os_unfair_lock_unlock(stateLock)
-        return p
-    }
-
-    func setMiniaturizedPaused(_ paused: Bool) {
-        os_unfair_lock_lock(stateLock)
-        _miniaturizedPaused = paused
-        os_unfair_lock_unlock(stateLock)
-        queue.async { [weak self] in
-            guard let self else { return }
-            if paused {
-                self.pendingReconcile?.cancel()
-                self.pendingReconcile = nil
-                self.tearDownOnQueue()
-            } else {
-                self.scheduleReconcileOnQueue(forceRestart: false)
-            }
-        }
     }
 
     func setRecordingSuspended(_ suspended: Bool) {
@@ -2149,7 +2122,6 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     private func reconcileOnQueue(forceRestart: Bool = false) {
         let shouldRun = !activeClients.isEmpty
             && !isRecordingSuspended
-            && !isMiniaturizedPaused
             && ud.bool(forKey: "recordMic")
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         guard shouldRun else {
@@ -2182,6 +2154,11 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
               newSession.canAddInput(input) else { return }
         newSession.addInput(input)
         let output = AVCaptureAudioDataOutput()
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMBitDepthKey: 32,
+        ]
         output.setSampleBufferDelegate(self, queue: queue)
         guard newSession.canAddOutput(output) else { return }
         newSession.addOutput(output)

@@ -432,7 +432,11 @@ struct PreviewView: View {
         guard !isClosed, !isClosingExplicitly, !isExporting, !isCheckingDuration else { return }
         if fd.fileExists(atPath: activePath) {
             Analytics.previewAction("open", fileKind: activeFileKind)
-            NSWorkspace.shared.open(activePath.url)
+            if activePath.pathExtension.lowercased() == "qma" {
+                AppDelegate.shared.openQmaPlayer(url: activePath.url)
+            } else {
+                NSWorkspace.shared.open(activePath.url)
+            }
             closeWindow()
         }
     }

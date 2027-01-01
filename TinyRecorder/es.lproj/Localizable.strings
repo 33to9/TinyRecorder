@@ -426,6 +426,7 @@
 "Exit code %d" = "Código de salida %d";
 "Live microphone input level" = "Nivel de entrada del micrófono en directo";
 "Live system audio level" = "Nivel de audio del sistema en directo";
+"Microphone Muted" = "Micrófono silenciado";
 "Microphone Gain" = "Ganancia del micrófono";
 "No Shortcuts Found" = "No se encontraron atajos";
 "None" = "Ninguno";

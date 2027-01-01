@@ -296,6 +296,7 @@ struct OptionsView: View {
     @State private var micList = SCContext.getMicrophone()
     @State private var previewToken = UUID()
     @State private var isMounted = false
+    @State private var isWindowVisible = false
     @State private var micCheckTask: Task<Void, Never>?
     
     @AppStorage("frameRate")      private var frameRate: Int = 60
@@ -425,11 +426,15 @@ struct OptionsView: View {
                         .toggleStyle(.checkbox)
                         .onChange(of: recordMic) { newValue in
                             micCheckTask?.cancel()
+                            guard isWindowVisible else {
+                                MicPreviewMonitor.shared.setClient(previewToken, active: false)
+                                return
+                            }
                             micCheckTask = Task {
                                 await SCContext.performMicCheck()
                                 guard !Task.isCancelled else { return }
                                 await MainActor.run {
-                                    guard isMounted else { return }
+                                    guard isMounted && isWindowVisible else { return }
                                     MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
                                 }
                             }
@@ -452,9 +457,9 @@ struct OptionsView: View {
                             if !list.contains(micDevice) { micDevice = "default" }
                         }
                         .onChange(of: micDevice) { _ in
-                            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+                            if isMounted && isWindowVisible && recordMic { MicPreviewMonitor.shared.refreshDevice() }
                         }
-                        PreRecordMicMeterView(enabled: recordMic)
+                        PreRecordMicMeterView(enabled: recordMic && isWindowVisible)
                             .opacity(recordMic ? 1 : 0)
                             .padding(.leading, 3)
                         Spacer().frame(width: 4)
@@ -473,29 +478,41 @@ struct OptionsView: View {
                 }
             }
         }
+        .background(
+            WindowAccessor(onVisibilityChange: { visible in
+                isWindowVisible = visible
+                if !visible {
+                    micCheckTask?.cancel()
+                    micCheckTask = nil
+                }
+                MicPreviewMonitor.shared.setClient(previewToken, active: isMounted && visible && recordMic)
+            })
+        )
         .onAppear {
             isMounted = true
-            if recordMic {
+            if isWindowVisible && recordMic {
                 MicPreviewMonitor.shared.setClient(previewToken, active: true)
             }
         }
         .onDisappear {
             isMounted = false
+            isWindowVisible = false
             micCheckTask?.cancel()
             micCheckTask = nil
             MicPreviewMonitor.shared.setClient(previewToken, active: false)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
-            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+            if isMounted && isWindowVisible && recordMic { MicPreviewMonitor.shared.refreshDevice() }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
             if micList.isEmpty { recordMic = false }
             if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
             if isMounted {
-                MicPreviewMonitor.shared.setClient(previewToken, active: recordMic)
-                if recordMic { MicPreviewMonitor.shared.refreshDevice() }
+                let active = isWindowVisible && recordMic
+                MicPreviewMonitor.shared.setClient(previewToken, active: active)
+                if active { MicPreviewMonitor.shared.refreshDevice() }
             }
         }
     }
@@ -538,7 +555,6 @@ struct PreRecordMicMeterView: View {
                 hotColor: .orange,
                 idleColor: Color.secondary.opacity(0.32)
             )
-            .help("Live microphone input level".local)
         }
     }
 }

@@ -425,6 +425,7 @@
 "Exit code %d" = "終了コード %d";
 "Live microphone input level" = "リアルタイムのマイク入力レベル";
 "Live system audio level" = "リアルタイムのシステム音声レベル";
+"Microphone Muted" = "マイクミュート中";
 "Microphone Gain" = "マイクゲイン";
 "No Shortcuts Found" = "ショートカットが見つかりません";
 "None" = "なし";

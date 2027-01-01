@@ -220,6 +220,7 @@ struct ToolbarMicControlView: View {
     @State private var micList = SCContext.getMicrophone()
     @State private var previewToken = UUID()
     @State private var isMounted = false
+    @State private var isWindowVisible = false
     @State private var micCheckTask: Task<Void, Never>? = nil
     @AppStorage("enableAEC") private var enableAEC: Bool = false
     @AppStorage("recordMic") private var recordMic: Bool = false
@@ -244,11 +245,15 @@ struct ToolbarMicControlView: View {
                 .buttonStyle(.plain)
                 .onChange(of: recordMic) { newValue in
                     micCheckTask?.cancel()
+                    guard isWindowVisible else {
+                        MicPreviewMonitor.shared.setClient(previewToken, active: false)
+                        return
+                    }
                     micCheckTask = Task {
                         await SCContext.performMicCheck()
                         guard !Task.isCancelled else { return }
                         await MainActor.run {
-                            guard isMounted else { return }
+                            guard isMounted && isWindowVisible else { return }
                             MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
                         }
                     }
@@ -279,26 +284,27 @@ struct ToolbarMicControlView: View {
                     Image(systemName: "mic.fill")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(recordMic ? .primary : .secondary)
-                        .frame(width: 16)
-                        .padding(.leading, 3)
+                        .frame(width: recordMic ? 16 : 24)
+                        .padding(.leading, recordMic ? 3 : 1)
                 }
-                PreRecordMicMeterView(
-                    enabled: recordMic,
-                    barWidth: 2.8,
-                    spacing: 2.2,
-                    maxHeight: 15.0,
-                    minHeight: 3.0
-                )
-                .opacity(recordMic ? 1 : 0)
-                .padding(.leading, 4)
-                .padding(.trailing, 3)
+                if recordMic {
+                    PreRecordMicMeterView(
+                        enabled: isWindowVisible,
+                        barWidth: 2.8,
+                        spacing: 2.2,
+                        maxHeight: 15.0,
+                        minHeight: 3.0
+                    )
+                    .padding(.leading, 4)
+                    .padding(.trailing, 3)
+                }
                 if #available(macOS 14, *) {
                     Picker("", selection: $micDevice) {
                         Text("Default".local).tag("default")
                         ForEach(micList, id: \.self) { device in
                             Text(device.localizedName).tag(device.localizedName)
                         }
-                    }.frame(width: 76)
+                    }.frame(width: recordMic ? 76 : 90)
                         .background(
                             ZStack {
                                 Color.primary
@@ -306,16 +312,16 @@ struct ToolbarMicControlView: View {
                                     .cornerRadius(4)
                                     .padding(.vertical, -1)
                                     .padding(.horizontal, 3)
-                                    .padding(.trailing, -14)
+                                    .padding(.trailing, recordMic ? -14 : -16)
                                 Image(systemName: "chevron.up.chevron.down")
-                                    .offset(x: 42)
+                                    .offset(x: recordMic ? 42 : 50)
                             }
                         )
                         .disabled(!recordMic)
                         .padding(.leading, -10)
-                        .frame(width: 85)
+                        .frame(width: recordMic ? 85 : 99)
                 } else {
-                    Spacer().frame(width: 4)
+                    Spacer().frame(width: recordMic ? 4 : 6)
                     Picker("", selection: $micDevice) {
                         Text("Default".local).tag("default")
                         ForEach(micList, id: \.self) { device in
@@ -324,7 +330,7 @@ struct ToolbarMicControlView: View {
                     }
                     .disabled(!recordMic)
                     .padding(.leading, -7.5)
-                    .frame(width: 84)
+                    .frame(width: recordMic ? 84 : 100)
                 }
             }.padding(.leading, -5)
         }
@@ -333,8 +339,18 @@ struct ToolbarMicControlView: View {
         .padding(.bottom, 4)
         .frame(width: 110)
         .background(.primary.opacity(0.00001))
+        .background(
+            WindowAccessor(onVisibilityChange: { visible in
+                isWindowVisible = visible
+                if !visible {
+                    micCheckTask?.cancel()
+                    micCheckTask = nil
+                }
+                MicPreviewMonitor.shared.setClient(previewToken, active: isMounted && visible && recordMic)
+            })
+        )
         .onChange(of: micDevice) { _ in
-            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+            if isMounted && isWindowVisible && recordMic { MicPreviewMonitor.shared.refreshDevice() }
         }
         .onAppear {
             isMounted = true
@@ -342,27 +358,29 @@ struct ToolbarMicControlView: View {
             if micList.isEmpty { recordMic = false }
             let list = micList.map { $0.localizedName }
             if !list.contains(micDevice) { micDevice = "default" }
-            if recordMic {
+            if isWindowVisible && recordMic {
                 MicPreviewMonitor.shared.setClient(previewToken, active: true)
             }
         }
         .onDisappear {
             isMounted = false
+            isWindowVisible = false
             micCheckTask?.cancel()
             micCheckTask = nil
             MicPreviewMonitor.shared.setClient(previewToken, active: false)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
-            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+            if isMounted && isWindowVisible && recordMic { MicPreviewMonitor.shared.refreshDevice() }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
             micList = SCContext.getMicrophone()
             if micList.isEmpty { recordMic = false }
             if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
             if isMounted {
-                MicPreviewMonitor.shared.setClient(previewToken, active: recordMic)
-                if recordMic { MicPreviewMonitor.shared.refreshDevice() }
+                let active = isWindowVisible && recordMic
+                MicPreviewMonitor.shared.setClient(previewToken, active: active)
+                if active { MicPreviewMonitor.shared.refreshDevice() }
             }
         }
     }
@@ -376,9 +394,6 @@ var areaSelectionGeneration = 0
 var areaSelectorLocalScreenMonitor: Any?
 /// The open picker window's willClose observer, which reports leaving the picker (main thread).
 private var pickerWindowCloseObserver: NSObjectProtocol?
-/// Stops pre-record mic preview when a picker window is minimized into the Dock.
-private var pickerWindowMiniaturizeObserver: NSObjectProtocol?
-private var pickerWindowDeminiaturizeObserver: NSObjectProtocol?
 
 struct CountdownView: View {
     @State var countdownValue: Int = 00
@@ -648,26 +663,8 @@ extension AppDelegate {
             // One picker window at a time: the previous one's observer isn't needed any more
             // (opening this picker already ended its session)
             if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
-            if let oldMin = pickerWindowMiniaturizeObserver { NotificationCenter.default.removeObserver(oldMin) }
-            if let oldDemin = pickerWindowDeminiaturizeObserver { NotificationCenter.default.removeObserver(oldDemin) }
-            MicPreviewMonitor.shared.setMiniaturizedPaused(false)
-            pickerWindowMiniaturizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willMiniaturizeNotification, object: window, queue: .main) { _ in
-                MicPreviewMonitor.shared.setMiniaturizedPaused(true)
-            }
-            pickerWindowDeminiaturizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: window, queue: .main) { _ in
-                MicPreviewMonitor.shared.setMiniaturizedPaused(false)
-            }
             pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
-                MicPreviewMonitor.shared.setMiniaturizedPaused(false)
-                if let minObs = pickerWindowMiniaturizeObserver {
-                    NotificationCenter.default.removeObserver(minObs)
-                    pickerWindowMiniaturizeObserver = nil
-                }
-                if let deminObs = pickerWindowDeminiaturizeObserver {
-                    NotificationCenter.default.removeObserver(deminObs)
-                    pickerWindowDeminiaturizeObserver = nil
-                }
                 // Release the NSHostingView on close so SwiftUI reliably fires .onDisappear
                 // and tears down thumbnail capture streams even with isReleasedWhenClosed = false.
                 DispatchQueue.main.async { window.contentView = nil }

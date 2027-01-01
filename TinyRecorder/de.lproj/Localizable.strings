@@ -425,6 +425,7 @@
 "Exit code %d" = "Exit-Code %d";
 "Live microphone input level" = "Aktueller Mikrofon-Eingangspegel";
 "Live system audio level" = "Aktueller Systemaudio-Pegel";
+"Microphone Muted" = "Mikrofon stummgeschaltet";
 "Microphone Gain" = "Mikrofonverstärkung";
 "No Shortcuts Found" = "Keine Kurzbefehle gefunden";
 "None" = "Keins";

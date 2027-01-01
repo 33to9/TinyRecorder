@@ -10,13 +10,7 @@ import AVFoundation
 import ScreenCaptureKit
 
 struct ContentViewNew: View {
-    @State private var window: NSWindow?
-    @State private var xmarkGlowing = false
-    @State private var infoGlowing = false
-    @State private var micGlowing = false
     @State private var isPopoverShowing = false
-    @AppStorage("showOnDock") private var showOnDock: Bool = true
-    @AppStorage("showMenubar") private var showMenubar: Bool = true
     @ObservedObject private var sparkleDelegate = SparkleUpdaterDelegate.shared
 
     var appDelegate = AppDelegate.shared

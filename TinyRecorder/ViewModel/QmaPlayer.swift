@@ -595,6 +595,7 @@ class AudioPlayerManager: ObservableObject {
         DispatchQueue.main.async { self.exporting = true }
         
         exportQueue.async {
+            var createdRenderFile = false
             do {
                 guard let audioFile1 = self.audioFile1, let audioFile2 = self.audioFile2 else {
                     throw NSError(domain: "QmaExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Audio files are not loaded.".local])
@@ -611,6 +612,7 @@ class AudioPlayerManager: ObservableObject {
                 // before optional MP3 conversion reads `renderURL`.
                 do {
                     let outputFile = try AVAudioFile(forWriting: renderURL, settings: audioSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
+                    createdRenderFile = true
                     self.engine.stop()
                     self.setupAudioEngine(startEngine: false)
                     try self.engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 4096)
@@ -660,7 +662,9 @@ class AudioPlayerManager: ObservableObject {
                             }
                             DispatchQueue.main.async { completion?(finalURL, nil) }
                         } catch {
-                            SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                            if notifyOnCompletion {
+                                SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                            }
                             DispatchQueue.main.async { completion?(nil, error) }
                         }
                     }
@@ -676,17 +680,19 @@ class AudioPlayerManager: ObservableObject {
                     DispatchQueue.main.async { completion?(finalURL, nil) }
                 }
             } catch is CancellationError {
-                try? fd.removeItem(at: renderURL)
+                if createdRenderFile || saveAsMP3 { try? fd.removeItem(at: renderURL) }
                 self.restoreEngineAfterExport(startRealtime: false)
                 DispatchQueue.main.async {
                     self.exporting = false
                     completion?(nil, nil)
                 }
             } catch {
-                if saveAsMP3 { try? fd.removeItem(at: renderURL) }
+                if createdRenderFile || saveAsMP3 { try? fd.removeItem(at: renderURL) }
                 self.restoreEngineAfterExport(startRealtime: restoreRealtimeEngine)
                 DispatchQueue.main.async { self.exporting = false }
-                SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                if notifyOnCompletion {
+                    SCContext.showNotification(title: "Failed to save file".local, body: "\(error.localizedDescription)", id: "quickrecorder.error.\(UUID().uuidString)")
+                }
                 DispatchQueue.main.async { completion?(nil, error) }
             }
         }

@@ -494,10 +494,18 @@ private struct LiveMicControlBody: View, Equatable {
             Button(action: {
                 SCContext.toggleMicrophoneMute()
             }, label: {
-                Image(systemName: isMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(isMuted ? .red : (!showBars && bars.isActive ? Color(red: 0.30, green: 0.94, blue: 0.50) : .white))
-                    .frame(width: 16, alignment: .center)
+                if isMuted {
+                    Image(systemName: "mic.slash.circle.fill")
+                        .font(.system(size: 16))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .red)
+                        .frame(width: 16, alignment: .center)
+                } else {
+                    Image(systemName: "mic.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(!showBars && bars.isActive ? Color(red: 0.30, green: 0.94, blue: 0.50) : .white)
+                        .frame(width: 16, alignment: .center)
+                }
             })
             .buttonStyle(.plain)
             .help((isMuted ? "Unmute Microphone" : "Mute Microphone").local)
@@ -576,13 +584,21 @@ private struct LiveMiniAudioIndicator: View {
             : Color(red: 0.35, green: 0.92, blue: 0.98)
     }
 
+    private var activeLabel: String {
+        kind == .mic
+            ? "Live microphone input level".local
+            : "Live system audio level".local
+    }
+
     var body: some View {
         if kind == .mic && isMuted {
-            Image(systemName: "mic.slash.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.red)
+            Image(systemName: "mic.slash.circle.fill")
+                .font(.system(size: 13))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .red)
                 .frame(width: 14, height: 11, alignment: .center)
-                .accessibilityLabel(Text("Mute Microphone".local))
+                .help("Microphone Muted".local)
+                .accessibilityLabel(Text("Microphone Muted".local))
         } else if isPaused {
             AudioWaveformBarsView(
                 bars: .zero,
@@ -594,6 +610,9 @@ private struct LiveMiniAudioIndicator: View {
                 hotColor: .yellow,
                 idleColor: Color.white.opacity(0.32)
             )
+            .help(activeLabel)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(activeLabel))
         } else {
             TimelineView(.periodic(from: .now, by: 1.0 / 16.0)) { _ in
                 AudioWaveformBarsView(
@@ -609,6 +628,9 @@ private struct LiveMiniAudioIndicator: View {
                     idleColor: Color.white.opacity(0.32)
                 )
             }
+            .help(activeLabel)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(activeLabel))
         }
     }
 }

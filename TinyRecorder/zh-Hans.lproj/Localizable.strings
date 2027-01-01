@@ -451,7 +451,8 @@
 "Custom Script" = "自定义脚本";
 "Exit code %d" = "退出码 %d";
 "Live microphone input level" = "实时麦克风输入音量";
-"Live system audio level" = "实时系统声音音量";
+"Live system audio level" = "实时系统音量";
+"Microphone Muted" = "麦克风已静音";
 "Microphone Gain" = "麦克风增益";
 "No Shortcuts Found" = "未找到快捷指令";
 "None" = "无";

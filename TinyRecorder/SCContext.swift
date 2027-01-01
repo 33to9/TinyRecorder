@@ -359,6 +359,8 @@ class SCContext {
         return backgroundColor
     }
     
+    private static var isMicPermissionAlertShowing = false
+
     static func performMicCheck() async {
         guard ud.bool(forKey: "recordMic") == true else { return }
         // Report only a real system prompt or a refusal, not every recording with access already granted
@@ -372,6 +374,9 @@ class SCContext {
 
         ud.setValue(false, forKey: "recordMic")
         DispatchQueue.main.async {
+            guard !isMicPermissionAlertShowing else { return }
+            isMicPermissionAlertShowing = true
+            defer { isMicPermissionAlertShowing = false }
             let alert = createAlert(title: "Permission Required",
                                                        message: "TinyRecorder needs permission to record your microphone.",
                                                        button1: "Open Settings",
@@ -1254,14 +1259,20 @@ class SCContext {
                         }
                     } else {
                         // Fall back to keeping the .qma package if mixing failed
+                        Analytics.recordingFailed(stage: "mixing", step: "mixing", type: .systemaudio, error: exportError, id: recordingID)
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: fileURL, error: nil)
                         copyRecordingToClipboard(fileURL, force: copyToClipboard)
                         if !quiet && fd.fileExists(atPath: fileURL.path) {
                             PostRecordAction.runIfConfigured(for: fileURL, type: .systemaudio)
                         }
-                        if !quiet && ud.bool(forKey: "showPreview") {
-                            showPreview(path: fileURL.path, image: NSImage(named: "qmaIcon"))
+                        if !quiet {
+                            let detail = exportError.map { "\n" + $0.localizedDescription } ?? ""
+                            let body = String(format: "File saved to: %@".local, fileURL.path) + detail
+                            showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                            if ud.bool(forKey: "showPreview") {
+                                showPreview(path: fileURL.path, image: NSImage(named: "qmaIcon"))
+                            }
                         }
                         if let exportError {
                             print("Failed to mix .qma audio tracks: \(exportError.localizedDescription)")
