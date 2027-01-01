@@ -477,3 +477,12 @@
 " (Trimmed)" = " (トリミング済み)";
 "Unsupported video format." = "対応していないビデオ形式です。";
 "Exporting trimmed clip…" = "トリミングしたクリップを書き出し中…";
+" (Compact)" = " (圧縮版)";
+"Transparent background requires MOV and H.265." = "透過背景の録画には MOV 形式と H.265 エンコーダが必要です。";
+"HDR recording requires H.265 and cannot be combined with Alpha Channel." = "HDR 録画には H.265 エンコーダが必要で、アルファチャンネルと併用できません。";
+"Unavailable while Recording with Alpha Channel is enabled." = "アルファチャンネル録画が有効な間は使用できません。";
+"Discard this recording?" = "この録画を破棄しますか？";
+"The in-progress recording will be permanently deleted." = "進行中の録画は完全に削除されます。";
+"Discard" = "破棄";
+"Saved" = "保存しました";
+"Export Completed" = "書き出し完了";

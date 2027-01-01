@@ -537,7 +537,17 @@ enum MediaExporter {
                 : 350_000
             let videoBitrate = max(minReadableBitrate, effectiveCap)
 
-            let outputURL = uniqueOutputURL(near: sourceURL, suffix: " (Compact)", extension: "mp4")
+            let outputURL = uniqueOutputURL(near: sourceURL, suffix: " (Compact)".local, extension: "mp4")
+            let sourceCodecIsH264: Bool = {
+                guard let first = videoTrack.formatDescriptions.first else { return false }
+                let desc = first as! CMFormatDescription
+                return CMFormatDescriptionGetMediaSubType(desc) == kCMVideoCodecType_H264
+            }()
+            let sourceAlreadyUniversalMP4 = sourceURL.pathExtension.lowercased() == "mp4"
+                && sourceCodecIsH264
+                && audioTracks.count <= 1
+                && outW == max(2, Int(srcW.rounded()) & ~1)
+                && outH == max(2, Int(srcH.rounded()) & ~1)
 
             let reader: AVAssetReader
             let writer: AVAssetWriter
@@ -889,8 +899,9 @@ enum MediaExporter {
                         return
                     }
                     if writer.status == .completed {
-                        // Never hand back a "compact" MP4 that ended up larger than an already-compact MP4 source.
-                        if sourceURL.pathExtension.lowercased() == "mp4",
+                        // Only reject as "already compact" when the source is ALREADY a single-track
+                        // H.264 MP4 at the same dimensions; always keep H.265/MOV -> H.264 conversions.
+                        if sourceAlreadyUniversalMP4,
                            sourceFileSize > 0,
                            let outSize = DiskSpace.fileSize(at: outputURL.path),
                            outSize >= sourceFileSize {

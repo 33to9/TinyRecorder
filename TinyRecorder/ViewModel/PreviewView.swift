@@ -40,6 +40,8 @@ struct PreviewView: View {
 
     @State private var activePath: String
     @State private var activeDerivativeKind: ExportKind? = nil
+    @State private var exportedGIFPath: String? = nil
+    @State private var exportedCompactPath: String? = nil
     @State private var activeSize: String = ""
     @State private var isHovered: Bool = false
     @State private var isThumbHovered: Bool = false
@@ -57,7 +59,6 @@ struct PreviewView: View {
     @State private var isClosed: Bool = false
     @State private var nsWindow: NSWindow?
     @State private var opacity: Double = 0.0
-    @AppStorage("trimAfterRecord") private var trimAfterRecord: Bool = false
     @AppStorage("copyToClipboard") private var copyToClipboard: Bool = false
 
     init(frame: NSImage, filePath: String, generation: Int = 0) {
@@ -171,12 +172,10 @@ struct PreviewView: View {
             .disabled(isExporting || isCheckingDuration)
             if isOriginalVideo {
                 Divider()
-                if !trimAfterRecord {
-                    Button("Trim") {
-                        openTrimmer()
-                    }
-                    .disabled(isExporting || isCheckingDuration)
+                Button("Trim") {
+                    openTrimmer()
                 }
+                .disabled(isExporting || isCheckingDuration)
                 Button("Make GIF") {
                     startGIFExport()
                 }
@@ -355,14 +354,12 @@ struct PreviewView: View {
             )
 
             if isOriginalVideo {
-                if !trimAfterRecord {
-                    PreviewIconButton(
-                        systemName: "scissors",
-                        disabled: isExporting || isCheckingDuration,
-                        helpText: "Trim".local,
-                        action: { openTrimmer() }
-                    )
-                }
+                PreviewIconButton(
+                    systemName: "scissors",
+                    disabled: isExporting || isCheckingDuration,
+                    helpText: "Trim".local,
+                    action: { openTrimmer() }
+                )
 
                 let gifActive = (activeDerivativeKind == .gif)
                 Button(action: { startGIFExport() }) {
@@ -477,6 +474,14 @@ struct PreviewView: View {
 
     private func startGIFExport() {
         guard !isClosed, !isClosingExplicitly, !isExporting, !isCheckingDuration, activeDerivativeKind != .gif else { return }
+        if let existing = exportedGIFPath, fd.fileExists(atPath: existing) {
+            activePath = existing
+            activeDerivativeKind = .gif
+            refreshFileSize()
+            updateAutoDismiss()
+            return
+        }
+        exportedGIFPath = nil
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         isCheckingDuration = true
         cancelDismiss()
@@ -518,6 +523,14 @@ struct PreviewView: View {
 
     private func startCompactExport() {
         guard !isClosed, !isClosingExplicitly, !isExporting, !isCheckingDuration, activeDerivativeKind != .compact else { return }
+        if let existing = exportedCompactPath, fd.fileExists(atPath: existing) {
+            activePath = existing
+            activeDerivativeKind = .compact
+            refreshFileSize()
+            updateAutoDismiss()
+            return
+        }
+        exportedCompactPath = nil
         guard fd.fileExists(atPath: filePath) else { closeWindow(); return }
         runExport(kind: .compact)
     }
@@ -556,8 +569,19 @@ struct PreviewView: View {
                     pasteboard.writeObjects([outputURL as NSURL])
                 }
                 if isCurrent && nsWindow?.isVisible == true {
+                    switch kind {
+                    case .gif: exportedGIFPath = outputURL.path
+                    case .compact: exportedCompactPath = outputURL.path
+                    }
                     activePath = outputURL.path
                     activeDerivativeKind = kind
+                    if copyToClipboard {
+                        copiedWorkItem?.cancel()
+                        copiedFeedback = true
+                        let item = DispatchWorkItem { copiedFeedback = false }
+                        copiedWorkItem = item
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: item)
+                    }
                     refreshFileSize()
                     updateAutoDismiss()
                 } else {
@@ -639,7 +663,9 @@ struct PreviewView: View {
             updateAutoDismiss()
             return
         }
-        // If user trashed an exported GIF/Compact copy, return cleanly to the untouched original.
+        // If user trashed an exported GIF/Compact copy, clear its cache and return to the untouched original.
+        if targetPath == exportedGIFPath { exportedGIFPath = nil }
+        if targetPath == exportedCompactPath { exportedCompactPath = nil }
         if targetPath != filePath && fd.fileExists(atPath: filePath) {
             activePath = filePath
             activeDerivativeKind = nil

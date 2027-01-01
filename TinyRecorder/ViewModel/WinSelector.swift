@@ -143,9 +143,8 @@ struct WinSelector: View {
                             Text("Screen recording permission is required.")
                                 .foregroundStyle(.secondary)
                             Button("Open Settings") {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                                    NSWorkspace.shared.open(url)
-                                }
+                                closeAllWindow()
+                                AppDelegate.shared.showScreenPermissionGuide()
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

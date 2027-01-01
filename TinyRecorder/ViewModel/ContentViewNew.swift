@@ -39,7 +39,7 @@ struct ContentViewNew: View {
                     Button(action: {
                         PopoverState.shared.isShowing = false
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: ScreenSelector(), title: "Screen Selector".local)
+                        appDelegate.openPickerWindow(view: ScreenSelector(), title: "Screen Selector".local)
                     }, label: {
                         SelectorView(title: "Screen".local, symbol: "tv.inset.filled").cornerRadius(8)
                     }).buttonStyle(.plain)
@@ -57,7 +57,7 @@ struct ContentViewNew: View {
                     Button(action: {
                         PopoverState.shared.isShowing = false
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: AppSelector(), title: "App Selector".local)
+                        appDelegate.openPickerWindow(view: AppSelector(), title: "App Selector".local)
                     }, label: {
                         SelectorView(title: "Application".local, symbol: "app", overlayer: "App")
                             .cornerRadius(8)
@@ -66,7 +66,7 @@ struct ContentViewNew: View {
                     Button(action: {
                         PopoverState.shared.isShowing = false
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: WinSelector(), title: "Window Selector".local)
+                        appDelegate.openPickerWindow(view: WinSelector(), title: "Window Selector".local)
                     }, label: {
                         SelectorView(title: "Window".local, symbol: "macwindow").cornerRadius(8)
                     }).buttonStyle(.plain)

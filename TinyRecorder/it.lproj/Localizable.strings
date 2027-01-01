@@ -495,3 +495,12 @@
 " (Trimmed)" = " (Tagliato)";
 "Unsupported video format." = "Formato video non supportato.";
 "Exporting trimmed clip…" = "Esportazione della clip tagliata…";
+" (Compact)" = " (Compatto)";
+"Transparent background requires MOV and H.265." = "Lo sfondo trasparente richiede MOV e H.265.";
+"HDR recording requires H.265 and cannot be combined with Alpha Channel." = "La registrazione HDR richiede H.265 e non è combinabile con il canale alfa.";
+"Unavailable while Recording with Alpha Channel is enabled." = "Non disponibile mentre è attiva la registrazione con canale alfa.";
+"Discard this recording?" = "Scartare questa registrazione?";
+"The in-progress recording will be permanently deleted." = "La registrazione in corso verrà eliminata definitivamente.";
+"Discard" = "Scarta";
+"Saved" = "Salvato";
+"Export Completed" = "Esportazione completata";

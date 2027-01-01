@@ -32,6 +32,7 @@ extension AppDelegate {
         let work = {
             print("Recording aborted: \(reason)")
             let quiet = SCContext.recQuiet
+            let fromScript = SCContext.recFromScript
             let recordingID = Analytics.recordingID
             let failedType = SCContext.streamType
             let failedPath = SCContext.filePath
@@ -40,9 +41,13 @@ extension AppDelegate {
             SCContext.recAudioOutputBase = nil
             SCContext.nextMicOverride = nil
             SCContext.recQuiet = false
+            SCContext.recFromScript = false
             SCContext.recCopyToClipboard = false
             SCContext.discardRequested = false
             SCContext.autoStop = 0
+            if fromScript {
+                SCContext.lastPrepError = reason.local
+            }
             AudioLevelMonitor.shared.resetLive()
             AudioLevelMonitor.shared.resetSystem()
             MicPreviewMonitor.shared.setRecordingSuspended(false)
@@ -95,7 +100,7 @@ extension AppDelegate {
             SCContext.application = nil
             self.stopGlobalMouseMonitor()
             updateStatusBar()
-            if quiet {
+            if quiet || fromScript {
                 SCContext.showNotification(title: "Failed to Record".local, body: reason.local, id: "quickrecorder.error.\(UUID().uuidString)")
             } else {
                 _ = createAlert(level: .critical, title: "Failed to Record", message: reason, button1: "OK").runModal()
@@ -109,6 +114,7 @@ extension AppDelegate {
             SCContext.nextOutputBase = nil
             SCContext.nextMicOverride = nil
             SCContext.nextQuiet = false
+            SCContext.nextFromScript = false
             SCContext.nextCopyToClipboard = false
             return
         }
@@ -117,10 +123,13 @@ extension AppDelegate {
         MicPreviewMonitor.shared.stopAll()
         AudioLevelMonitor.shared.syncGainFromDefaults()
         // A script's output path belongs to this recording only.
+        SCContext.lastPrepError = nil
         SCContext.recOutputBase = SCContext.nextOutputBase
         SCContext.nextOutputBase = nil
         SCContext.recQuiet = SCContext.nextQuiet
         SCContext.nextQuiet = false
+        SCContext.recFromScript = SCContext.nextFromScript
+        SCContext.nextFromScript = false
         SCContext.recCopyToClipboard = SCContext.nextCopyToClipboard
         SCContext.nextCopyToClipboard = false
         switch type {
@@ -150,23 +159,28 @@ extension AppDelegate {
         SCContext.recRemuxAudio = remuxAudio
         SCContext.recAudioFormat = audioFormat.rawValue
         // HDR needs a 10-bit HEVC hardware encoder; without one the writer produces an empty
-        // file (#144, #94). The toggle is disabled in that case, this covers old settings.
-        if recordHDR && !hevcHardwareEncoderAvailable { recordHDR = false }
+        // file (#144, #94). Alpha channel and HDR are also mutually exclusive.
+        if recordHDR && (!hevcHardwareEncoderAvailable || withAlpha) { recordHDR = false }
         let failEarly = { (step: String, reason: String, error: Error?, message: String?) in
             let quiet = SCContext.recQuiet
+            let fromScript = SCContext.recFromScript
             SCContext.streamType = nil
             SCContext.recOutputBase = nil
             SCContext.recAudioOutputBase = nil
             SCContext.nextMicOverride = nil
             SCContext.recQuiet = false
+            SCContext.recFromScript = false
             SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
             MicPreviewMonitor.shared.setRecordingSuspended(false)
             closeRecordingController()
             closeAreaOverlayers()
             Analytics.startFailed(step: step, type: requestedType, error: error, reason: reason)
+            if fromScript {
+                SCContext.lastPrepError = message ?? "Failed to Record".local
+            }
             if let message {
-                if quiet {
+                if quiet || fromScript {
                     SCContext.showNotification(title: "Failed to Record".local, body: message, id: "quickrecorder.error.\(UUID().uuidString)")
                 } else {
                     _ = createAlert(title: "Failed to Record".local, message: message, button1: "OK").runModal()
@@ -521,7 +535,7 @@ extension AppDelegate {
             )
             if let session { VTCompressionSessionInvalidate(session) }
             
-            if status != noErr && !SCContext.recQuiet {
+            if status != noErr && !SCContext.recQuiet && !SCContext.recFromScript {
                 let button = showAlertSyncOnMainThread(
                     level: .critical,
                     title: "Encoder Warning",
@@ -1019,7 +1033,11 @@ extension AppDelegate {
             "\(fileEnding).\(fileEnding).\(fileEnding)",
         ])
         if SCContext.recRemuxAudio && SCContext.recMic && SCContext.recWinSound {
-            SCContext.filePath = "\(basePath).\(fileEnding).\(fileEnding).\(fileEnding)"
+            // Stage in a same-folder hidden dotfile so Desktop recordings never show a visible
+            // `.mp4.mp4.mp4` temp file while keeping same-volume atomic move and crash recovery.
+            let baseURL = URL(fileURLWithPath: basePath)
+            let hiddenName = ".\(baseURL.lastPathComponent).\(fileEnding).\(fileEnding).\(fileEnding)"
+            SCContext.filePath = baseURL.deletingLastPathComponent().appendingPathComponent(hiddenName).path
         } else {
             SCContext.filePath = "\(basePath).\(fileEnding)"
         }

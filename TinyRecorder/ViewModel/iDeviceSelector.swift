@@ -11,7 +11,10 @@ import Combine
 
 extension AppDelegate {
     func startDeviceOverlayer(size: NSSize = NSSize(width: 200, height: 200)){
-        guard let screen = SCContext.getScreenWithMouse() else { return }
+        let targetScreen = (SCContext.streamType != nil && SCContext.streamType != .idevice)
+            ? (SCContext.screen?.nsScreen ?? SCContext.getScreenWithMouse())
+            : SCContext.getScreenWithMouse()
+        guard let screen = targetScreen else { return }
         let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.visibleFrame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.visibleFrame.minY, width: size.width, height: size.height)
         deviceWindow.contentView = NSHostingView(rootView: SwiftCameraView(type: .idevice))
         deviceWindow.setFrame(frame, display: true)

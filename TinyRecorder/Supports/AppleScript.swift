@@ -274,13 +274,15 @@ class selectScreen: NSScriptCommand {
             let screen = screens[index - 1]
             let output = self.scriptRecordingOutput()
             if let error = output.error { return error }
+            SCContext.lastPrepError = nil
             AppDelegate.shared.createCountdownPanel(screen: screen, seconds: self.scriptCountdown) {
                 SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextFromScript = true
                 AppDelegate.shared.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
             }
-            return nil
+            return SCContext.lastPrepError
         }
     }
 }
@@ -320,13 +322,15 @@ class selectArea: NSScriptCommand {
             overlay.backgroundColor = .clear
             overlay.contentView = NSHostingView(rootView: DashWindow())
             overlay.orderFront(nil)
+            SCContext.lastPrepError = nil
             AppDelegate.shared.createCountdownPanel(screen: screen, seconds: self.scriptCountdown) {
                 SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextFromScript = true
                 AppDelegate.shared.prepRecord(type: "area", screens: screen, windows: nil, applications: nil)
             }
-            return nil
+            return SCContext.lastPrepError
         }
     }
 }
@@ -364,13 +368,15 @@ class selectApps: NSScriptCommand {
             }
             let output = self.scriptRecordingOutput()
             if let error = output.error { return error }
+            SCContext.lastPrepError = nil
             AppDelegate.shared.createCountdownPanel(screen: s[0], seconds: self.scriptCountdown) {
                 SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextFromScript = true
                 AppDelegate.shared.prepRecord(type: "application", screens: s[0], windows: nil, applications: [app])
             }
-            return nil
+            return SCContext.lastPrepError
         }
     }
 }
@@ -397,13 +403,15 @@ class selectWindows: NSScriptCommand {
             // Show the countdown on the pointer's screen if the window is on it, else on
             // the window's screen.
             let countdownScreen = SCContext.getSCDisplayWithMouse().flatMap { s.contains($0) ? $0 : nil } ?? s[0]
+            SCContext.lastPrepError = nil
             AppDelegate.shared.createCountdownPanel(screen: countdownScreen, seconds: self.scriptCountdown) {
                 SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextFromScript = true
                 AppDelegate.shared.prepRecord(type: "window", screens: s[0], windows: [window], applications: nil)
             }
-            return nil
+            return SCContext.lastPrepError
         }
     }
 }
@@ -423,14 +431,16 @@ class recordAudio: NSScriptCommand {
                 return "Invalid screen number!".local
             }
             closeAllWindow()
+            SCContext.lastPrepError = nil
             AppDelegate.shared.createCountdownPanel(screen: display, seconds: self.scriptCountdown) {
                 SCContext.autoStop = 0
                 SCContext.nextOutputBase = output.base
                 SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextFromScript = true
                 SCContext.nextMicOverride = mic
                 AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
             }
-            return nil
+            return SCContext.lastPrepError
         }
     }
 }
@@ -524,13 +534,20 @@ class setPreferences: NSScriptCommand {
         if let fps, ![240, 144, 120, 90, 60, 30, 24, 15, 10].contains(fps) {
             return scriptFail("Invalid frame rate! Allowed values: 240, 144, 120, 90, 60, 30, 24, 15, 10")
         }
+        let alphaEnabled = UserDefaults.standard.bool(forKey: "withAlpha")
         let format = (args["format"] as? String)?.lowercased()
         if let format, VideoFormat(rawValue: format) == nil {
             return scriptFail("Invalid file format! Allowed values: mp4, mov")
         }
+        if alphaEnabled && format == VideoFormat.mp4.rawValue {
+            return scriptFail("Cannot use MP4 while Recording with Alpha Channel is enabled (MOV is required).")
+        }
         let codec = (args["codec"] as? String)?.lowercased().replacingOccurrences(of: ".", with: "")
         if let codec, Encoder(rawValue: codec) == nil {
             return scriptFail("Invalid video codec! Allowed values: h264, h265")
+        }
+        if alphaEnabled && codec == Encoder.h264.rawValue {
+            return scriptFail("Cannot use H.264 while Recording with Alpha Channel is enabled (H.265 is required).")
         }
         let countdown = args["countdown"] as? Int
         if let countdown, !(0...99).contains(countdown) {
@@ -565,6 +582,9 @@ class setPreferences: NSScriptCommand {
         }
         let hdr = args["hdr"] as? Bool
         if let hdr, hdr {
+            if alphaEnabled {
+                return scriptFail("Cannot enable HDR while Recording with Alpha Channel is enabled.")
+            }
             guard #available(macOS 15.0, *) else {
                 return scriptFail("HDR recording needs macOS 15 or later.")
             }
@@ -847,6 +867,8 @@ class diagnoseCommand: NSScriptCommand {
         setting("preview", onOff("showPreview"))
         setting("trim-after-recording", onOff("trimAfterRecord"))
         setting("b-frames", onOff("allowBFrames"))
+        setting("with-alpha", onOff("withAlpha"))
+        setting("remux-audio", onOff("remuxAudio"))
         setting("audio-format", ud.string(forKey: "audioFormat") ?? "aac")
 
         if scriptArgs["json"] as? Bool == true { return ScriptTargets.json(rows) }

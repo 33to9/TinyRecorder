@@ -12,9 +12,25 @@ import AVFoundation
 
 extension AppDelegate {
     func startCameraOverlayer(size: NSSize = NSSize(width: 200, height: 200)){
-        guard let screen = SCContext.getScreenWithMouse() else { return }
+        guard let screen = SCContext.screen?.nsScreen ?? SCContext.getScreenWithMouse() else { return }
         camWindow.contentView = NSHostingView(rootView: SwiftCameraView(type: .camera))
-        let frame = NSRect(x: (screen.visibleFrame.width-size.width)/2+screen.visibleFrame.minX, y: (screen.visibleFrame.height-size.height)/2+screen.visibleFrame.minY, width: size.width, height: size.height)
+        let frame: NSRect
+        if SCContext.streamType == .screenarea, let area = SCContext.screenArea, area.width >= 40, area.height >= 40 {
+            let w = min(size.width, max(80, area.width - 16))
+            let h = min(size.height, max(80, area.height - 16))
+            let side = (ud.string(forKey: "cameraShape") == "circle") ? min(w, h) : w
+            let finalW = (ud.string(forKey: "cameraShape") == "circle") ? side : w
+            let finalH = (ud.string(forKey: "cameraShape") == "circle") ? side : h
+            let rawX = screen.frame.minX + area.origin.x + (area.width - finalW) / 2
+            let rawY = screen.frame.minY + area.origin.y + (area.height - finalH) / 2
+            let x = min(max(rawX, screen.visibleFrame.minX), max(screen.visibleFrame.minX, screen.visibleFrame.maxX - finalW))
+            let y = min(max(rawY, screen.visibleFrame.minY), max(screen.visibleFrame.minY, screen.visibleFrame.maxY - finalH))
+            frame = NSRect(x: x, y: y, width: finalW, height: finalH)
+        } else {
+            frame = NSRect(x: (screen.visibleFrame.width - size.width) / 2 + screen.visibleFrame.minX,
+                           y: (screen.visibleFrame.height - size.height) / 2 + screen.visibleFrame.minY,
+                           width: size.width, height: size.height)
+        }
         camWindow.setFrame(frame, display: true)
         //camWindow.setFrameOrigin(NSPoint(x: screen.visibleFrame.width/2-100, y: screen.visibleFrame.height/2-100))
         camWindow.contentView?.wantsLayer = true

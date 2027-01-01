@@ -17,7 +17,12 @@ struct qmaPlayerView: View {
     @State private var overStop: Bool = false
     @State private var overSave: Bool = false
     @State private var overExport: Bool = false
+    @State private var savedFeedback: Bool = false
     @StateObject private var audioPlayerManager = AudioPlayerManager()
+
+    private var hasUnsavedChanges: Bool {
+        abs(info.sysVol - audioPlayerManager.sysVol) > 0.001 || abs(info.micVol - audioPlayerManager.micVol) > 0.001
+    }
 
     init(info: qmaPackageHandle.Info, fileURL: URL) {
         self._info = State(initialValue: info)
@@ -86,7 +91,7 @@ struct qmaPlayerView: View {
                     .accessibilityLabel(Text("Play / Pause"))
                     .frame(width: 35, height: 35)
                     .padding(.leading, 2)
-                    .disabled(audioPlayerManager.exporting)
+                    .disabled(audioPlayerManager.exporting || audioPlayerManager.loadError != nil)
                     .onHover { hovering in overPlay = hovering }
                     
                     Button {
@@ -96,18 +101,25 @@ struct qmaPlayerView: View {
                             Rectangle()
                                 .cornerRadius(6)
                                 .foregroundColor(.secondary.opacity(overSave ? 0.1 : 0.00001))
-                            Image("save")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 16.5)
-                                .foregroundColor(.primary)
+                            if savedFeedback {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.green)
+                            } else {
+                                Image("save")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 16.5)
+                                    .foregroundColor(.primary)
+                                    .opacity(hasUnsavedChanges ? 1.0 : 0.4)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
-                    .help("Save Changes")
-                    .accessibilityLabel(Text("Save Changes"))
+                    .help(savedFeedback ? "Saved".local : "Save Changes".local)
+                    .accessibilityLabel(Text(savedFeedback ? "Saved".local : "Save Changes".local))
                     .frame(width: 30, height: 30)
-                    .disabled(audioPlayerManager.exporting)
+                    .disabled(audioPlayerManager.exporting || audioPlayerManager.loadError != nil || (!hasUnsavedChanges && !savedFeedback))
                     .onHover { hovering in overSave = hovering }
                     
                     Spacer()
@@ -134,28 +146,36 @@ struct qmaPlayerView: View {
                     .help("Export")
                     .accessibilityLabel(Text("Export"))
                     .frame(width: 30, height: 30)
-                    .disabled(audioPlayerManager.exporting)
+                    .disabled(audioPlayerManager.exporting || audioPlayerManager.loadError != nil)
                     .onHover { hovering in overExport = hovering }
                 }
                 
-                Button {} label: {
-                    HStack(spacing: 14) {
-                        HStack(spacing: 2) {
-                            Image(systemName: "speaker.wave.2.fill")
-                            Text("\(Int(audioPlayerManager.sysVol * 100))%").foregroundColor(.secondary).frame(width: 40)
-                            VolumeSlider(percentage: $audioPlayerManager.sysVol, maxValue: 4){ editing in }
-                                .frame(height: 16)
-                                .disabled(audioPlayerManager.exporting)
+                if let loadError = audioPlayerManager.loadError {
+                    Label(loadError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Button {} label: {
+                        HStack(spacing: 14) {
+                            HStack(spacing: 2) {
+                                Image(systemName: "speaker.wave.2.fill")
+                                Text("\(Int(audioPlayerManager.sysVol * 100))%").foregroundColor(.secondary).frame(width: 40)
+                                VolumeSlider(percentage: $audioPlayerManager.sysVol, maxValue: 4){ editing in }
+                                    .frame(height: 16)
+                                    .disabled(audioPlayerManager.exporting)
+                            }
+                            HStack(spacing: 2) {
+                                Image(systemName: "mic.fill")
+                                Text("\(Int(audioPlayerManager.micVol * 100))%").foregroundColor(.secondary).frame(width: 40)
+                                VolumeSlider(percentage: $audioPlayerManager.micVol, maxValue: 4){ editing in }
+                                    .frame(height: 16)
+                                    .disabled(audioPlayerManager.exporting)
+                            }
                         }
-                        HStack(spacing: 2) {
-                            Image(systemName: "mic.fill")
-                            Text("\(Int(audioPlayerManager.micVol * 100))%").foregroundColor(.secondary).frame(width: 40)
-                            VolumeSlider(percentage: $audioPlayerManager.micVol, maxValue: 4){ editing in }
-                                .frame(height: 16)
-                                .disabled(audioPlayerManager.exporting)
-                        }
-                    }
-                }.buttonStyle(.plain)
+                    }.buttonStyle(.plain)
+                }
             }.padding().padding(.top, -14)
         }
         .onAppear {
@@ -178,11 +198,15 @@ struct qmaPlayerView: View {
     }
     
     func saveQMA() {
-        guard info.sysVol != audioPlayerManager.sysVol || info.micVol != audioPlayerManager.micVol else { return }
+        guard hasUnsavedChanges else { return }
         info.sysVol = audioPlayerManager.sysVol
         info.micVol = audioPlayerManager.micVol
         do {
             try qmaPackageHandle.saveInfo(info, to: fileURL)
+            savedFeedback = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                savedFeedback = false
+            }
         } catch {
             SCContext.showNotification(
                 title: "Failed to save file".local,
@@ -342,6 +366,7 @@ class AudioPlayerManager: ObservableObject {
     @Published var shouldPlay: Bool = false
     @Published var exporting: Bool = false
     @Published var audioLength: TimeInterval = 0
+    @Published var loadError: String? = nil
     @Published var sysVol: Float = 1.0 {
         didSet {
             updateSysVol()
@@ -366,6 +391,7 @@ class AudioPlayerManager: ObservableObject {
     private var audioFile2: AVAudioFile?
     private var isSeeking = false
     private var exportMP3 = false
+    private var pendingPanelExportMP3 = false
     private var fileFormat = "m4a"
     private var fileEncoder = "aac"
     private var packageURL: URL?
@@ -424,6 +450,7 @@ class AudioPlayerManager: ObservableObject {
     
     func loadAudioFiles(format: String, package: URL, encoder: String, saveMP3: Bool) {
         do {
+            loadError = nil
             fileFormat = format
             fileEncoder = encoder
             exportMP3 = saveMP3
@@ -443,6 +470,7 @@ class AudioPlayerManager: ObservableObject {
             updateMicVol()
         } catch {
             print("Error loading audio data: \(error)")
+            loadError = error.localizedDescription
         }
     }
     
@@ -732,9 +760,12 @@ class AudioPlayerManager: ObservableObject {
                                 return
                             }
                             try Self.installExportedFile(from: tempMP3URL, to: finalURL)
+                            if completion == nil {
+                                SCContext.copyRecordingToClipboard(finalURL)
+                            }
                             if !quiet && notifyOnCompletion {
                                 SCContext.showNotification(
-                                    title: "Recording Completed".local,
+                                    title: "Export Completed".local,
                                     body: String(format: "File saved to: %@".local, finalURL.path),
                                     id: "quickrecorder.completed.\(UUID().uuidString)"
                                 )
@@ -761,9 +792,12 @@ class AudioPlayerManager: ObservableObject {
                 } else {
                     try Self.installExportedFile(from: renderURL, to: finalURL)
                     DispatchQueue.main.async { self.exporting = false }
+                    if completion == nil {
+                        SCContext.copyRecordingToClipboard(finalURL)
+                    }
                     if !quiet && notifyOnCompletion {
                         SCContext.showNotification(
-                            title: "Recording Completed".local,
+                            title: "Export Completed".local,
                             body: String(format: "File saved to: %@".local, finalURL.path),
                             id: "quickrecorder.completed.\(UUID().uuidString)"
                         )
@@ -815,12 +849,26 @@ class AudioPlayerManager: ObservableObject {
         playerNode2.volume = micVol
     }
     
+    private static let knownAudioExtensions: Set<String> = ["m4a", "mp3", "flac", "caf", "ogg"]
+
+    private func allowedContentType(exportAsMP3: Bool) -> UTType {
+        if exportAsMP3 { return .mp3 }
+        switch fileFormat.lowercased() {
+        case "m4a": return .mpeg4Audio
+        default: return UTType(filenameExtension: fileFormat) ?? .audio
+        }
+    }
+
     private func showSavePanel(defaultFileName: String, exportMP3: Bool, completion: @escaping (URL?, Bool) -> Void) {
         // ARC 已持有 panel；设为 true 会在 close() 时被 AppKit 再释放一次（勾选“导出为 MP3”时崩溃）
         let panel = NSSavePanel()
         self.panel = panel
+        self.pendingPanelExportMP3 = exportMP3
         panel.isReleasedWhenClosed = false
+        panel.directoryURL = packageURL?.deletingLastPathComponent()
         panel.nameFieldStringValue = defaultFileName
+        panel.allowedContentTypes = [allowedContentType(exportAsMP3: exportMP3)]
+        panel.allowsOtherFileTypes = false
         panel.canCreateDirectories = true
         panel.title = "Export Recording".local
         
@@ -836,6 +884,7 @@ class AudioPlayerManager: ObservableObject {
             self?.panel = nil
             if response == .OK {
                 let exportAsMP3 = (checkBox.state == .on)
+                self?.exportMP3 = exportAsMP3
                 completion(panel.url, exportAsMP3)
             } else {
                 completion(nil, false)
@@ -844,10 +893,13 @@ class AudioPlayerManager: ObservableObject {
     }
     
     @objc private func checkBoxToggled(_ sender: NSButton) {
-        exportMP3 = (sender.state == .on)
+        pendingPanelExportMP3 = (sender.state == .on)
         guard let panel else { return }
-        let ext = exportMP3 ? "mp3" : fileFormat
-        let base = (panel.nameFieldStringValue as NSString).deletingPathExtension
+        let ext = pendingPanelExportMP3 ? "mp3" : fileFormat
+        panel.allowedContentTypes = [allowedContentType(exportAsMP3: pendingPanelExportMP3)]
+        let current = panel.nameFieldStringValue
+        let currentExt = (current as NSString).pathExtension.lowercased()
+        let base = Self.knownAudioExtensions.contains(currentExt) ? (current as NSString).deletingPathExtension : current
         if !base.isEmpty {
             panel.nameFieldStringValue = "\(base).\(ext)"
         }

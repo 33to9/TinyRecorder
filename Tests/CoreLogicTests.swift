@@ -208,6 +208,22 @@ struct CoreLogicTests {
                 check(false, "exportGIF outputs valid GIF file")
             }
             check(SCContext.pendingMixes == 0, "exportGIF balances begin/endFinalization")
+
+            // Test real compact MP4 conversion of a small .mov succeeds instead of falsely
+            // rejecting as .alreadyCompact (non-MP4 / H.265 sources must still convert to H.264 MP4).
+            let compactToken = ExportCancellation()
+            var compactResult: Result<URL, Error>?
+            MediaExporter.exportCompactMP4(from: synthURL, cancellation: compactToken, progress: { _ in }) { res in
+                compactResult = res
+            }
+            let compactDone = waitMain(30) { compactResult != nil && SCContext.pendingMixes == 0 }
+            check(compactDone, "exportCompactMP4 completes on .mov source within timeout")
+            if case .success(let mp4URL)? = compactResult {
+                check(mp4URL.pathExtension.lowercased() == "mp4" && (DiskSpace.fileSize(at: mp4URL.path) ?? 0) > 0, "exportCompactMP4 converts small .mov to non-empty .mp4")
+            } else {
+                check(false, "exportCompactMP4 converts small .mov to non-empty .mp4")
+            }
+            check(SCContext.pendingMixes == 0, "exportCompactMP4 balances begin/endFinalization")
         }
 
         print("== Swift Core Tests Summary: \(passed) passed, \(failed) failed ==")

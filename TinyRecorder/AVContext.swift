@@ -78,6 +78,7 @@ extension AppDelegate {
 class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let shared = AVOutputClass()
     private let sessionQueue = DispatchQueue(label: "com.33to9.TinyRecorder.avoutput")
+    private var previewDisconnectObserver: NSObjectProtocol?
     var output: AVCaptureMovieFileOutput!
     var dataOutput: AVCaptureVideoDataOutput!
     /// The recording ID of each recording file (statistics). Its start and its result arrive
@@ -127,12 +128,18 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             let attemptID = didOutput ? Analytics.beginStart(.idevice) : nil
             let reportSetupError: (String, String, String) -> Void = { step, reason, message in
                 if let attemptID { Analytics.startFailed(step: step, type: .idevice, reason: reason, id: attemptID) }
+                if !didOutput {
+                    SCContext.recordDevice = ""
+                    SCContext.syncCameraRunningState()
+                }
                 if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
                     SCContext.requestCameraPermission()
                 } else if didOutput {
                     DispatchQueue.main.async {
                         _ = createAlert(level: .critical, title: "Failed to Record", message: message, button1: "OK").runModal()
                     }
+                } else {
+                    SCContext.showNotification(title: "Failed to Record".local, body: message, id: "quickrecorder.error.\(UUID().uuidString)")
                 }
             }
             if let old = SCContext.previewSession, old.isRunning { old.stopRunning() }
@@ -232,6 +239,23 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                 return
             }
             newPreviewSession.startRunning()
+            if !didOutput {
+                DispatchQueue.main.async {
+                    if let prev = self.previewDisconnectObserver {
+                        NotificationCenter.default.removeObserver(prev)
+                        self.previewDisconnectObserver = nil
+                    }
+                    self.previewDisconnectObserver = NotificationCenter.default.addObserver(
+                        forName: .AVCaptureDeviceWasDisconnected,
+                        object: device,
+                        queue: .main
+                    ) { _ in
+                        guard SCContext.previewSession === newPreviewSession else { return }
+                        SCContext.recordDevice = ""
+                        AVOutputClass.shared.closePreview()
+                    }
+                }
+            }
             SCContext.syncCameraRunningState()
             DispatchQueue.main.async {
                 guard didOutput || SCContext.streamType != nil else {
@@ -330,6 +354,12 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
     }
     
     func closePreview() {
+        DispatchQueue.main.async {
+            if let obs = self.previewDisconnectObserver {
+                NotificationCenter.default.removeObserver(obs)
+                self.previewDisconnectObserver = nil
+            }
+        }
         sessionQueue.async {
             if let preview = SCContext.previewSession, preview.isRunning {
                 preview.stopRunning()

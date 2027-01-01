@@ -504,3 +504,12 @@
 " (Trimmed)" = " (已裁剪)";
 "Unsupported video format." = "不支持的视频格式。";
 "Exporting trimmed clip…" = "正在导出裁剪片段…";
+" (Compact)" = " (压缩版)";
+"Transparent background requires MOV and H.265." = "透明背景录制需要固定使用 MOV 格式与 H.265 编码器。";
+"HDR recording requires H.265 and cannot be combined with Alpha Channel." = "HDR 录制需要 H.265 编码器，且无法与 Alpha 透明通道同时开启。";
+"Unavailable while Recording with Alpha Channel is enabled." = "开启 Alpha 透明通道录制时不可用。";
+"Discard this recording?" = "确定丢弃本次录制？";
+"The in-progress recording will be permanently deleted." = "当前进行中的录制将被永久删除。";
+"Discard" = "丢弃";
+"Saved" = "已保存";
+"Export Completed" = "导出完成";

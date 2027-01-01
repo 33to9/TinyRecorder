@@ -81,7 +81,7 @@ struct ContentView: View {
                     Button(action: {
                         if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: ScreenSelector(), title: "Screen Selector".local)
+                        appDelegate.openPickerWindow(view: ScreenSelector(), title: "Screen Selector".local)
                     }, label: {
                         SelectorView(title: "Screen".local, symbol: "tv.inset.filled").cornerRadius(8)
                     }).buttonStyle(.plain)
@@ -99,7 +99,7 @@ struct ContentView: View {
                     Button(action: {
                         if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: AppSelector(), title: "App Selector".local)
+                        appDelegate.openPickerWindow(view: AppSelector(), title: "App Selector".local)
                     }, label: {
                         SelectorView(title: "Application".local, symbol: "app", symbolSize: 38, overlayer: "App")
                             .cornerRadius(8)
@@ -108,7 +108,7 @@ struct ContentView: View {
                     Button(action: {
                         if fromStatusBar { PopoverState.shared.isShowing = false }
                         closeMainWindow()
-                        appDelegate.createNewWindow(view: WinSelector(), title: "Window Selector".local)
+                        appDelegate.openPickerWindow(view: WinSelector(), title: "Window Selector".local)
                     }, label: {
                         SelectorView(title: "Window".local, symbol: "macwindow").cornerRadius(8)
                     }).buttonStyle(.plain)
@@ -661,6 +661,16 @@ extension AppDelegate {
         }
     }
     
+    /// Opens a Screen / App / Window picker if Screen Recording permission is granted,
+    /// otherwise opens the full interactive permission guide instead of a dead-end empty picker.
+    func openPickerWindow(view: some View, title: String) {
+        guard CGPreflightScreenCaptureAccess() else {
+            showScreenPermissionGuide()
+            return
+        }
+        createNewWindow(view: view, title: title)
+    }
+
     func createNewWindow(view: some View, title: String, random: Bool = false, only: Bool = true) {
         guard let screen = SCContext.getScreenWithMouse() else { return }
         if only { closeAllWindow() }

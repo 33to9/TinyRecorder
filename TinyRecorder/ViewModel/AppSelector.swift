@@ -53,9 +53,8 @@ struct AppSelector: View {
                             Text("Screen recording permission is required.")
                                 .foregroundStyle(.secondary)
                             Button("Open Settings") {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                                    NSWorkspace.shared.open(url)
-                                }
+                                closeAllWindow()
+                                AppDelegate.shared.showScreenPermissionGuide()
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -389,9 +388,11 @@ struct OptionsView: View {
                             }
                         }
                         .toggleStyle(.checkbox)
-                        // HDR needs a hardware HEVC encoder; without one recording fails (#144)
-                        .disabled(!hevcHardwareEncoderAvailable)
-                        .help(hevcHardwareEncoderAvailable ? "" : "This Mac has no hardware H.265 encoder, which HDR recording needs.".local)
+                        // HDR needs a hardware HEVC encoder (#144) and cannot combine with Alpha Channel
+                        .disabled(!hevcHardwareEncoderAvailable || withAlpha)
+                        .help(withAlpha
+                              ? "Unavailable while Recording with Alpha Channel is enabled.".local
+                              : (hevcHardwareEncoderAvailable ? "" : "This Mac has no hardware H.265 encoder, which HDR recording needs.".local))
                     }
                     Toggle(isOn: $showMouse) {
                         HStack(spacing: 0){

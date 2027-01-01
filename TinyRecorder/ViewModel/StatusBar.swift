@@ -96,6 +96,7 @@ struct StatusBarItem: View {
     }
     @State private var deviceWindowIsShowing = true
     @State private var isCameraPopoverShowing = false
+    @State private var isDiscardPopoverShowing = false
     @State private var isHovering = false
     @State private var recordingLength = "00:00"
     //@State private var isPassed = SCContext.isPaused
@@ -223,6 +224,39 @@ struct StatusBarItem: View {
                                     }).buttonStyle(.plain)
                                         .help((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local)
                                         .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
+                                    Button(action: {
+                                        isDiscardPopoverShowing = true
+                                    }, label: {
+                                        Image(systemName: "trash.circle.fill")
+                                            .font(.system(size: 16))
+                                            .foregroundStyle(.white.opacity(0.9))
+                                            .frame(width: 16, alignment: .center)
+                                    }).buttonStyle(.plain)
+                                        .help("Discard Recording".local)
+                                        .accessibilityLabel(Text("Discard Recording".local))
+                                        .popover(isPresented: $isDiscardPopoverShowing, arrowEdge: .bottom) {
+                                            VStack(alignment: .leading, spacing: 10) {
+                                                Text("Discard this recording?")
+                                                    .font(.headline)
+                                                Text("The in-progress recording will be permanently deleted.")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                HStack {
+                                                    Spacer()
+                                                    Button("Cancel") {
+                                                        isDiscardPopoverShowing = false
+                                                    }
+                                                    Button("Discard", role: .destructive) {
+                                                        isDiscardPopoverShowing = false
+                                                        discardActiveRecording()
+                                                    }
+                                                    .keyboardShortcut(.defaultAction)
+                                                }
+                                            }
+                                            .padding(12)
+                                            .frame(width: 240)
+                                        }
                                     if SCContext.recMic {
                                         LiveMicControlView(isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused, showBars: true)
                                     } else if SCContext.streamType == .systemaudio {
@@ -381,6 +415,7 @@ struct StatusBarItem: View {
             if newValue == nil {
                 statusBarOccludedSince = nil
                 isCameraPopoverShowing = false
+                isDiscardPopoverShowing = false
             }
         }
         .onHover { hovering in

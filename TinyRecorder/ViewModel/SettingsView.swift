@@ -564,6 +564,7 @@ struct OutputView: View {
     @AppStorage("AECLevel")         private var AECLevel: String = "mid"
     @AppStorage(micGainKey)         private var micGain: Double = 1.0
     @AppStorage("withAlpha")        private var withAlpha: Bool = false
+    @AppStorage("recordHDR")        private var recordHDR: Bool = false
     @AppStorage("allowBFrames")     private var allowBFrames: Bool = false
     @AppStorage("saveDirectory")    private var saveDirectory: String?
 
@@ -634,11 +635,25 @@ struct OutputView: View {
                     Text("MP4").tag(VideoFormat.mp4)
                 }.disabled(withAlpha)
                 SDivider()
-                SPicker("Encoder", selection: $encoder) {
+                SPicker("Encoder", selection: Binding(
+                    get: { (withAlpha || recordHDR) ? .h265 : encoder },
+                    set: { encoder = $0 }
+                )) {
                     Text("H.264").tag(Encoder.h264)
                     Text("H.265").tag(Encoder.h265)
-                }.disabled(withAlpha)
-                if (encoder == .h265 || withAlpha) && !hevcHardwareEncoderAvailable {
+                }.disabled(withAlpha || recordHDR)
+                if withAlpha {
+                    Text("Transparent background requires MOV and H.265.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if recordHDR {
+                    Text("HDR recording requires H.265 and cannot be combined with Alpha Channel.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if (encoder == .h265 || withAlpha || recordHDR) && !hevcHardwareEncoderAvailable {
                     Label("This Mac has no hardware H.265 encoder. Recording in H.265 will use much more CPU.".local,
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -672,7 +687,7 @@ struct OutputView: View {
             }
         }.onChange(of: withAlpha) {alpha in
             if alpha {
-                encoder = Encoder.h265; videoFormat = VideoFormat.mov
+                encoder = Encoder.h265; videoFormat = VideoFormat.mov; recordHDR = false
             } else {
                 if background == .clear { background = .wallpaper }
             }

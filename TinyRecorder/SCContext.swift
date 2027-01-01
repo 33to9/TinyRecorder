@@ -117,6 +117,11 @@ class SCContext {
     /// trimmer or "completed" notification. prepRecord() moves it to recQuiet.
     static var nextQuiet = false
     static var recQuiet = false
+    /// Set by AppleScript/CLI commands before prepRecord(): suppresses blocking NSAlert dialogs
+    /// and captures synchronous start errors in `lastPrepError`.
+    static var nextFromScript = false
+    static var recFromScript = false
+    static var lastPrepError: String?
     /// One-shot override to copy the finished recording to the clipboard (e.g.
     /// `tinyrecorder://toggle-copy` or `?copy=1`). prepRecord() moves `nextCopyToClipboard`
     /// to `recCopyToClipboard`; `stopRecording()` snapshots and clears it so later recordings
@@ -924,6 +929,8 @@ class SCContext {
             recAudioOutputBase = nil
             nextMicOverride = nil
             recQuiet = false
+            nextFromScript = false
+            recFromScript = false
             recCopyToClipboard = false
             discardRequested = false
             autoStop = 0
@@ -1016,10 +1023,21 @@ class SCContext {
         }
     }
     
-    /// 混音失败（或只有一条音轨无需混音）时，把中间文件 xxx.mp4.mp4.mp4 改回正常文件名，避免录制丢失
+    /// Converts a staging triple-extension recording URL (either hidden `.Name.mp4.mp4.mp4`
+    /// or legacy `Name.mp4.mp4.mp4`) back to its visible final URL (`Name.mp4`).
+    static func finalOutputURL(fromStagingURL stagingURL: URL) -> URL {
+        let stripped = stagingURL.deletingPathExtension().deletingPathExtension()
+        let name = stripped.lastPathComponent
+        if name.hasPrefix(".") && name.count > 1 {
+            return stripped.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst()))
+        }
+        return stripped
+    }
+
+    /// 混音失败（或只有一条音轨无需混音）时，把中间文件改回正常文件名，避免录制丢失
     static func recoverUnmixedRecording(videoURL: URL) -> URL {
         let partialAudioURL = videoURL.deletingPathExtension()
-        let targetURL = partialAudioURL.deletingPathExtension()
+        let targetURL = finalOutputURL(fromStagingURL: videoURL)
         guard fd.fileExists(atPath: videoURL.path) else { return targetURL }
         if fd.fileExists(atPath: partialAudioURL.path) { try? fd.removeItem(at: partialAudioURL) }
         if fd.fileExists(atPath: targetURL.path) { try? fd.removeItem(at: targetURL) }
@@ -1050,8 +1068,8 @@ class SCContext {
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
-    /// A quit or crash while mixing leaves the temporary "X.mp4.mp4.mp4" (video with separate
-    /// microphone and system audio tracks) in the save folder. Gives it its real name at launch.
+    /// A quit or crash while mixing leaves the temporary hidden ".X.mp4.mp4.mp4" (or legacy
+    /// "X.mp4.mp4.mp4") in the save folder. Restores its real visible name at launch.
     static func recoverLeftoverMixFiles() {
         // Never touch mix temp files while another TinyRecorder instance is running.
         guard AppDelegate.otherRunningInstances().isEmpty else { return }
@@ -1061,7 +1079,7 @@ class SCContext {
             guard let ext = ["mp4", "mov"].first(where: { name.hasSuffix(".\($0).\($0).\($0)") }) else { continue }
             let url = URL(fileURLWithPath: dir).appendingPathComponent(name)
             let partialAudioURL = url.deletingPathExtension()
-            let targetURL = partialAudioURL.deletingPathExtension()
+            let targetURL = finalOutputURL(fromStagingURL: url)
             guard targetURL.pathExtension == ext, !fd.fileExists(atPath: targetURL.path) else { continue }
             if fd.fileExists(atPath: partialAudioURL.path) { try? fd.removeItem(at: partialAudioURL) }
             try? fd.moveItem(at: url, to: targetURL)
@@ -1146,6 +1164,7 @@ class SCContext {
         let trimAfter = ud.bool(forKey: "trimAfterRecord")
         let quiet = recQuiet
         recQuiet = false
+        recFromScript = false
         let copyOnSave = recCopyToClipboard
         recCopyToClipboard = false
         let needsPreviewImage = !shouldDiscard && !quiet && currentType != .systemaudio && ud.bool(forKey: "showPreview") && !(remuxVideo && trimAfter)
@@ -1916,7 +1935,7 @@ class SCContext {
     static func mixAudioTracks(videoURL: URL, quiet: Bool = false, completion: @escaping (Result<URL, Error>) -> Void) {
         let asset = AVAsset(url: videoURL)
         let audioOutputURL = videoURL.deletingPathExtension()
-        let outputURL = audioOutputURL.deletingPathExtension()
+        let outputURL = finalOutputURL(fromStagingURL: videoURL)
         let audioOnlyComposition = AVMutableComposition()
         
         let fileEnding = videoURL.pathExtension.lowercased()

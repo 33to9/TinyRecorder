@@ -475,14 +475,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 urlSchemeStartInFlight = false
                 closeAllWindow()
                 Analytics.recordingSource = "url"
-                createNewWindow(view: WinSelector(), title: "Window Selector".local)
+                openPickerWindow(view: WinSelector(), title: "Window Selector".local)
                 NSApp.activate(ignoringOtherApps: true)
             case "app", "application":
                 urlSchemeGeneration += 1
                 urlSchemeStartInFlight = false
                 closeAllWindow()
                 Analytics.recordingSource = "url"
-                createNewWindow(view: AppSelector(), title: "App Selector".local)
+                openPickerWindow(view: AppSelector(), title: "App Selector".local)
                 NSApp.activate(ignoringOtherApps: true)
             case "audio", "system-audio":
                 guard #available(macOS 13, *) else { return }
@@ -2285,6 +2285,9 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     default: width = mini ? 78.0 : 158.0
     }
     if SCContext.streamType != nil && SCContext.streamType != .idevice {
+        if !mini {
+            width += 20.0
+        }
         if SCContext.recMic {
             width += mini ? 20.0 : 38.0
         } else if SCContext.streamType == .systemaudio {
