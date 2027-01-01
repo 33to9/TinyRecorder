@@ -106,7 +106,7 @@ struct TinyRecorderApp: App {
     }
 }
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate, SCStreamDelegate, SCStreamOutput, AVCaptureVideoDataOutputSampleBufferDelegate  {
     private static var _shared: AppDelegate?
     static var shared: AppDelegate {
         if let existing = _shared { return existing }
@@ -118,6 +118,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private var recordingSubmenu: NSMenu?
     private var recordingPauseMenuItem: NSMenuItem?
     private var recordingMicMenuItem: NSMenuItem?
+    private var recordingControllerMenuItem: NSMenuItem?
     private var helpMainMenuItem: NSMenuItem?
     private var singleInstanceStarted = false
     private var isMagnifierCaptureInFlight = false
@@ -196,7 +197,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func screenMagnifierReLocation(event: NSEvent) {
-        if !SCContext.isMagnifierEnabled || hideScreenMagnifier {
+        if !SCContext.isMagnifierEnabled || hideScreenMagnifier
+            || SCContext.streamType == .window
+            || SCContext.streamType == .windows
+            || SCContext.streamType == .systemaudio {
             pendingMagnifierEvent = nil
             screenMagnifier.orderOut(nil)
             return
@@ -571,7 +575,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @discardableResult
-    func openVideoTrimmer(url: URL, random: Bool = false) -> Bool {
+    func openVideoTrimmer(url: URL, random: Bool = false, fromAutoTrim: Bool = false, recordingType: StreamType? = nil, copyToClipboardOverride: Bool = false) -> Bool {
         let stdURL = url.standardizedFileURL
         if SCContext.trimingList.contains(stdURL) {
             if let existing = NSApp.windows.first(where: {
@@ -586,7 +590,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return false
         }
         SCContext.trimingList.append(stdURL)
-        createNewWindow(view: VideoTrimmerView(videoURL: stdURL), title: stdURL.lastPathComponent, random: random, only: false)
+        createNewWindow(
+            view: VideoTrimmerView(
+                videoURL: stdURL,
+                fromAutoTrim: fromAutoTrim,
+                recordingType: recordingType,
+                copyToClipboardOverride: copyToClipboardOverride
+            ),
+            title: stdURL.lastPathComponent,
+            random: random,
+            only: false
+        )
         return true
     }
 
@@ -708,6 +722,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         if showOnDock { NSApp.setActivationPolicy(.regular) }
         if isMacOS12 { showPreview = false; remuxAudio = false }
         
+        UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             if let error = error { print("Notification authorization denied: \(error.localizedDescription)") }
         }
@@ -774,19 +789,49 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         previewWindow.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
     @MainActor
     private func registerHotkeys() {
         KeyboardShortcuts.onKeyDown(for: .showPanel) {
             Analytics.toolbarWillOpen(from: "hotkey")
-            _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true)
-            if SCContext.streamType == nil { NSApp.activate(ignoringOtherApps: true) }
-        }
-        KeyboardShortcuts.onKeyDown(for: .saveFrame) {
-            if SCContext.stream != nil {
-                SCContext.streamQueue.async { SCContext.saveFrame = true }
+            if SCContext.streamType != nil {
+                if controlPanel.isVisible {
+                    PopoverState.shared.isControlPanelPinned = false
+                    closeRecordingController()
+                } else {
+                    showRecordingController(pinned: true)
+                }
+                self.refreshRecordingMenu()
+            } else if !countdownPanel.isVisible {
+                self.showMainPanel(opener: "hotkey")
+                NSApp.activate(ignoringOtherApps: true)
             }
         }
-        KeyboardShortcuts.onKeyDown(for: .screenMagnifier) { if SCContext.stream != nil { SCContext.isMagnifierEnabled.toggle() }}
+        KeyboardShortcuts.onKeyDown(for: .saveFrame) {
+            guard SCContext.stream != nil, SCContext.streamType != .systemaudio else { return }
+            let isHDR = self.recordHDR
+            SCContext.streamQueue.async {
+                if let latest = SCContext.latestScreenPixelBuffer {
+                    self.saveFrameBuffer(latest, isHDR: isHDR)
+                } else {
+                    SCContext.saveFrame = true
+                }
+            }
+        }
+        KeyboardShortcuts.onKeyDown(for: .screenMagnifier) {
+            guard SCContext.stream != nil,
+                  SCContext.streamType != .window,
+                  SCContext.streamType != .windows,
+                  SCContext.streamType != .systemaudio else { return }
+            SCContext.isMagnifierEnabled.toggle()
+            if !SCContext.isMagnifierEnabled {
+                self.pendingMagnifierEvent = nil
+                screenMagnifier.orderOut(nil)
+            }
+        }
         KeyboardShortcuts.onKeyDown(for: .stop) { self.dockStopRecording() }
         KeyboardShortcuts.onKeyDown(for: .discard) { discardActiveRecording() }
         KeyboardShortcuts.onKeyDown(for: .pauseResume) { if SCContext.stream != nil { SCContext.pauseRecording() }}
@@ -804,9 +849,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .systemaudio, error: SCContext.lastContentError, id: requestID) }) {
                 guard requestID == Analytics.pendingRequestID else { return }
                 if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
+                guard let screen = SCContext.getSCDisplayWithMouse() ?? SCContext.availableContent?.displays.first else {
+                    Analytics.startFailed(step: "content", type: .systemaudio, reason: "targetUnavailable", id: requestID)
+                    return
+                }
                 closeAllWindow()
-                SCContext.autoStop = 0
-                AppDelegate.shared.prepRecord(type: "audio", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
+                AppDelegate.shared.createCountdownPanel(screen: screen) {
+                    SCContext.autoStop = 0
+                    AppDelegate.shared.prepRecord(type: "audio", screens: screen, windows: nil, applications: nil)
+                }
             }
         }
         KeyboardShortcuts.onKeyDown(for: .startWithScreen) {
@@ -817,9 +868,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             AppDelegate.shared.withFreshScreenContent(onFailure: { step in Analytics.startFailed(step: step, type: .screen, error: SCContext.lastContentError, id: requestID) }) {
                 guard requestID == Analytics.pendingRequestID else { return }
                 if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
+                guard let screen = SCContext.getSCDisplayWithMouse() ?? SCContext.availableContent?.displays.first else {
+                    Analytics.startFailed(step: "content", type: .screen, reason: "targetUnavailable", id: requestID)
+                    return
+                }
                 closeAllWindow()
-                SCContext.autoStop = 0
-                AppDelegate.shared.prepRecord(type: "display", screens: SCContext.getSCDisplayWithMouse(), windows: nil, applications: nil, fastStart: true)
+                AppDelegate.shared.createCountdownPanel(screen: screen) {
+                    SCContext.autoStop = 0
+                    AppDelegate.shared.prepRecord(type: "display", screens: screen, windows: nil, applications: nil)
+                }
             }
         }
         KeyboardShortcuts.onKeyDown(for: .startWithArea) {
@@ -842,14 +899,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 guard requestID == Analytics.pendingRequestID else { return }
                 if SCContext.streamType != nil || countdownPanel.isVisible { Analytics.recordingCancelled(step: "starting", reason: "superseded", id: requestID); return }
                 // Validate the target window BEFORE closing any open windows so a missing target doesn't disrupt the user
-                guard let pid = frontmostApp?.processIdentifier,
-                      let scWindow = SCContext.getWindows().first(where: { $0.owningApplication?.processID == pid && $0.title != "" && $0.isOnScreen }) else {
+                let candidates = SCContext.getWindows()
+                let scWindow: SCWindow? = frontmostApp.flatMap { app in
+                    let pid = app.processIdentifier
+                    return candidates.first(where: { $0.owningApplication?.processID == pid && !($0.title ?? "").isEmpty })
+                        ?? candidates.first(where: { $0.owningApplication?.processID == pid })
+                }
+                guard let scWindow else {
+                    Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable", id: requestID)
+                    NSSound.beep()
+                    SCContext.showNotification(
+                        title: "No Recordable Window".local,
+                        body: "Switch to a window you want to record and try again.".local,
+                        id: "quickrecorder.error.\(UUID().uuidString)"
+                    )
+                    return
+                }
+                let intersecting = SCContext.availableContent?.displays.filter { NSIntersectsRect($0.frame, scWindow.frame) } ?? []
+                let targetScreen = intersecting.first ?? SCContext.getSCDisplayWithMouse() ?? SCContext.availableContent?.displays.first
+                guard let targetScreen else {
                     Analytics.startFailed(step: "content", type: .window, reason: "targetUnavailable", id: requestID)
                     return
                 }
+                let countdownScreen = SCContext.getSCDisplayWithMouse().flatMap { intersecting.contains($0) ? $0 : nil } ?? targetScreen
                 closeAllWindow()
-                SCContext.autoStop = 0
-                AppDelegate.shared.prepRecord(type: "window", screens: SCContext.getSCDisplayWithMouse(), windows: [scWindow], applications: nil, fastStart: true)
+                AppDelegate.shared.createCountdownPanel(screen: countdownScreen) {
+                    SCContext.autoStop = 0
+                    AppDelegate.shared.prepRecord(type: "window", screens: targetScreen, windows: [scWindow], applications: nil)
+                }
             }
         }
     }
@@ -1116,6 +1193,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             let controllerItem = NSMenuItem(title: "Show Recording Controller".local, action: #selector(dockShowRecordingController), keyEquivalent: "")
             controllerItem.target = self
             m.addItem(controllerItem)
+            recordingControllerMenuItem = controllerItem
 
             let openItem = NSMenuItem(title: "Open Main Panel".local, action: #selector(menuOpenMainPanel), keyEquivalent: "")
             openItem.target = self
@@ -1206,6 +1284,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         guard menu === recordingSubmenu else { return }
         recordingPauseMenuItem?.title = SCContext.isPaused ? "Resume Recording".local : "Pause Recording".local
         recordingMicMenuItem?.title = SCContext.isMicMuted ? "Unmute Microphone".local : "Mute Microphone".local
+        recordingControllerMenuItem?.title = controlPanel.isVisible ? "Hide Recording Controller".local : "Show Recording Controller".local
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -1254,7 +1333,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
             menu.addItem(NSMenuItem.separator())
 
-            let controllerItem = NSMenuItem(title: "Show Recording Controller".local, action: #selector(dockShowRecordingController), keyEquivalent: "")
+            let controllerTitle = controlPanel.isVisible ? "Hide Recording Controller".local : "Show Recording Controller".local
+            let controllerItem = NSMenuItem(title: controllerTitle, action: #selector(dockShowRecordingController), keyEquivalent: "")
             controllerItem.target = self
             menu.addItem(controllerItem)
         } else if countdownPanel.isVisible {
@@ -1290,7 +1370,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func dockShowRecordingController() {
-        showRecordingController(pinned: true)
+        if controlPanel.isVisible {
+            PopoverState.shared.isControlPanelPinned = false
+            closeRecordingController()
+        } else {
+            showRecordingController(pinned: true)
+        }
+        refreshRecordingMenu()
     }
 
     @objc func dockOpenMainPanel() {
@@ -2195,7 +2281,7 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     case nil: width = mini ? 36.0 : 36.0
     case .idevice: width = mini ? 68.0 : 138.0
     case .systemaudio: width = mini ? 68.0 : 114.0
-    case .window: width = mini ? 78.0 : 114.0
+    case .window, .windows: width = mini ? 78.0 : 114.0
     default: width = mini ? 78.0 : 158.0
     }
     if SCContext.streamType != nil && SCContext.streamType != .idevice {
@@ -2204,6 +2290,9 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
         } else if SCContext.streamType == .systemaudio {
             width += mini ? 18.0 : 34.0
         }
+    }
+    if forceExpanded && SCContext.streamType != nil {
+        width += 24.0
     }
     return width
 }

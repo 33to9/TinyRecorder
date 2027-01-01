@@ -6,13 +6,21 @@ import AVKit
 
 class RecorderPlayerModel: NSObject, ObservableObject {
     @Published var playerView: AVPlayerView
+    @Published var isExporting: Bool = false
+    @Published var exportProgress: Double = 0
     var asset: AVAsset?
     var fileUrl: URL?
     var playerItem: AVPlayerItem!
     weak var nsWindow: NSWindow?
+    var fromAutoTrim: Bool = false
+    var recordingType: StreamType? = nil
+    var copyToClipboardOverride: Bool = false
     private var observedItem: AVPlayerItem?
     private var trimmingCancellable: AnyCancellable?
+    private var exportProgressTimer: Timer?
+    private weak var activeExportSession: AVAssetExportSession?
     private var didBeginTrimming = false
+    private var didResolveAutoTrim = false
     
     override init() {
         self.playerView = AVPlayerView()
@@ -32,11 +40,14 @@ class RecorderPlayerModel: NSObject, ObservableObject {
         }
         trimmingCancellable?.cancel()
         trimmingCancellable = nil
+        exportProgressTimer?.invalidate()
+        exportProgressTimer = nil
     }
     
     func loadVideo(fromUrl: URL, completion: @escaping () -> Void) {
         removeObservers()
         didBeginTrimming = false
+        didResolveAutoTrim = false
         fileUrl = fromUrl
         asset = AVAsset(url: fromUrl)
         guard let asset = asset else { return }
@@ -73,12 +84,34 @@ class RecorderPlayerModel: NSObject, ObservableObject {
             if status == .failed {
                 let err = playerItem.error?.localizedDescription ?? "Unknown Error".local
                 SCContext.showNotification(title: "Failed to open file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
+                self.resolveAutoTrimWithOriginal(showCompletionFeedback: false)
                 self.nsWindow?.close()
                 return
             }
             if self.playerView.canBeginTrimming {
                 self.startTrimmingIfReady()
             }
+        }
+    }
+
+    private func resolveAutoTrimWithOriginal(showCompletionFeedback: Bool) {
+        guard fromAutoTrim, !didResolveAutoTrim, let originalURL = fileUrl else { return }
+        didResolveAutoTrim = true
+        SCContext.copyRecordingToClipboard(originalURL, force: copyToClipboardOverride)
+        if fd.fileExists(atPath: originalURL.path) {
+            PostRecordAction.runIfConfigured(for: originalURL, type: recordingType)
+        }
+        guard showCompletionFeedback else { return }
+        if ud.bool(forKey: "showPreview") {
+            DispatchQueue.main.async {
+                SCContext.showPreview(path: originalURL.path)
+            }
+        } else {
+            SCContext.showNotification(
+                title: "Recording Completed".local,
+                body: String(format: "File saved to: %@".local, originalURL.path),
+                id: "quickrecorder.completed.\(UUID().uuidString)"
+            )
         }
     }
 
@@ -98,6 +131,7 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                 let startTime = playerItem.reversePlaybackEndTime.isNumeric ? playerItem.reversePlaybackEndTime : .zero
                 let endTime = playerItem.forwardPlaybackEndTime.isNumeric ? playerItem.forwardPlaybackEndTime : playerItem.duration
                 guard endTime.isNumeric, CMTimeCompare(endTime, startTime) > 0 else {
+                    self.resolveAutoTrimWithOriginal(showCompletionFeedback: true)
                     self.nsWindow?.close()
                     return
                 }
@@ -108,77 +142,91 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                 case VideoFormat.mov.rawValue: fileType = .mov
                 case VideoFormat.mp4.rawValue: fileType = .mp4
                 default:
-                    SCContext.showNotification(title: "Failed to save file".local, body: "loaded unknown video format".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                    SCContext.showNotification(title: "Failed to save file".local, body: "Unsupported video format.".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                    self.resolveAutoTrimWithOriginal(showCompletionFeedback: false)
                     self.nsWindow?.close()
                     return
                 }
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "y-MM-dd HH.mm.ss"
-                let basePath = fileUrl.deletingPathExtension().path
-                let stamp = dateFormatter.string(from: Date())
-                var filePath = basePath + " (Cropped in ".local + "\(stamp))." + fileEnding
-                if fd.fileExists(atPath: filePath) {
-                    var n = 2
-                    repeat {
-                        filePath = basePath + " (Cropped in ".local + "\(stamp) \(n))." + fileEnding
-                        n += 1
-                    } while fd.fileExists(atPath: filePath)
-                }
+                let outputURL = MediaExporter.uniqueOutputURL(near: fileUrl, suffix: " (Trimmed)".local, extension: fileEnding)
+                let filePath = outputURL.path
                 guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
                     SCContext.showNotification(title: "Failed to save file".local, body: "Unable to create export session.".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                    self.resolveAutoTrimWithOriginal(showCompletionFeedback: false)
                     self.nsWindow?.close()
                     return
                 }
-                session.outputURL = filePath.url
+                session.outputURL = outputURL
                 session.outputFileType = fileType
                 session.timeRange = timeRange
+                self.activeExportSession = session
+                self.isExporting = true
+                self.exportProgress = 0
+                self.playerView.player?.pause()
+                self.exportProgressTimer?.invalidate()
+                self.exportProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self, weak session] _ in
+                    guard let self, let session else { return }
+                    self.exportProgress = Double(session.progress)
+                }
                 SCContext.beginFinalization()
-                session.exportAsynchronously {
+                session.exportAsynchronously { [weak self] in
                     defer { SCContext.endFinalization() }
-                    if session.status != .completed {
-                        if fd.fileExists(atPath: filePath) {
-                            try? fd.removeItem(atPath: filePath)
-                        }
-                        let err = session.error?.localizedDescription ?? "Unknown Error".local
-                        print("Error: \(err)")
-                        SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
-                    } else {
-                        print("Trimmed video exported successfully.")
-                        if ud.bool(forKey: "copyToClipboard") {
-                            DispatchQueue.main.async {
-                                if fd.fileExists(atPath: filePath) {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.writeObjects([filePath.url as NSURL])
-                                }
+                    let status = session.status
+                    let error = session.error
+                    DispatchQueue.main.async {
+                        self?.exportProgressTimer?.invalidate()
+                        self?.exportProgressTimer = nil
+                        self?.activeExportSession = nil
+                        self?.isExporting = false
+                        self?.exportProgress = 1.0
+                        if status != .completed {
+                            if fd.fileExists(atPath: filePath) {
+                                try? fd.removeItem(atPath: filePath)
                             }
-                        }
-                        if ud.bool(forKey: "showPreview") {
-                            DispatchQueue.main.async {
-                                SCContext.showPreview(path: filePath)
+                            if status != .cancelled {
+                                let err = error?.localizedDescription ?? "Unknown Error".local
+                                print("Error: \(err)")
+                                SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
                             }
+                            self?.resolveAutoTrimWithOriginal(showCompletionFeedback: status == .cancelled)
                         } else {
-                            let content = UNMutableNotificationContent()
-                            content.title = "Clip Saved".local
-                            content.body = String(format: "File saved to: %@".local, filePath)
-                            content.sound = UNNotificationSound.default
-                            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-                            let request = UNNotificationRequest(identifier: "quickrecorder.completed.\(UUID().uuidString)", content: content, trigger: trigger)
-                            UNUserNotificationCenter.current().add(request) { error in
-                                if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
+                            print("Trimmed video exported successfully.")
+                            let isAuto = self?.fromAutoTrim ?? false
+                            let recType = self?.recordingType
+                            let forceCopy = self?.copyToClipboardOverride ?? false
+                            self?.didResolveAutoTrim = true
+                            SCContext.copyRecordingToClipboard(outputURL, force: forceCopy)
+                            if isAuto && fd.fileExists(atPath: filePath) {
+                                PostRecordAction.runIfConfigured(for: outputURL, type: recType)
+                            }
+                            if ud.bool(forKey: "showPreview") {
+                                SCContext.showPreview(path: filePath)
+                            } else {
+                                SCContext.showNotification(
+                                    title: "Clip Saved".local,
+                                    body: String(format: "File saved to: %@".local, filePath),
+                                    id: "quickrecorder.completed.\(UUID().uuidString)"
+                                )
                             }
                         }
+                        self?.nsWindow?.close()
                     }
                 }
-                self.nsWindow?.close()
             } else {
+                self.resolveAutoTrimWithOriginal(showCompletionFeedback: true)
                 self.nsWindow?.close()
             }
         }
     }
     
     func cleanup() {
+        if let session = activeExportSession, session.status == .exporting || session.status == .waiting {
+            session.cancelExport()
+            activeExportSession = nil
+        }
+        resolveAutoTrimWithOriginal(showCompletionFeedback: true)
         // 移除所有观察者
         removeObservers()
+        isExporting = false
         playerView.player?.pause()
         playerView.player = nil // 移除 player 对象
         playerItem = nil
@@ -202,6 +250,9 @@ struct RecorderPlayerView: NSViewRepresentable {
 
 struct VideoTrimmerView: View {
     let videoURL: URL
+    var fromAutoTrim: Bool = false
+    var recordingType: StreamType? = nil
+    var copyToClipboardOverride: Bool = false
     @StateObject var playerViewModel: RecorderPlayerModel = .init()
 
     var body: some View {
@@ -218,13 +269,32 @@ struct VideoTrimmerView: View {
             .padding(.horizontal, 76)
             ZStack {
                 RecorderPlayerView(playerView: playerViewModel.playerView)
-                    .onAppear {playerViewModel.loadVideo(fromUrl: videoURL) {}}
+                    .onAppear {
+                        playerViewModel.fromAutoTrim = fromAutoTrim
+                        playerViewModel.recordingType = recordingType
+                        playerViewModel.copyToClipboardOverride = copyToClipboardOverride
+                        playerViewModel.loadVideo(fromUrl: videoURL) {}
+                    }
                     .padding(4)
                     .background(
                         Rectangle()
                             .foregroundStyle(.black)
                             .cornerRadius(5)
                     )
+                    .disabled(playerViewModel.isExporting)
+                if playerViewModel.isExporting {
+                    VStack(spacing: 10) {
+                        ProgressView(value: min(1.0, max(0.02, playerViewModel.exportProgress)))
+                            .progressViewStyle(.linear)
+                            .frame(width: 220)
+                        Text("Exporting trimmed clip…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
             }.padding([.bottom, .leading, .trailing])
         }
         .padding(.top, -22)

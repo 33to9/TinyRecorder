@@ -38,6 +38,7 @@ extension AppDelegate {
             let failedPath1 = SCContext.filePath1
             SCContext.recOutputBase = nil
             SCContext.recAudioOutputBase = nil
+            SCContext.nextMicOverride = nil
             SCContext.recQuiet = false
             SCContext.recCopyToClipboard = false
             SCContext.discardRequested = false
@@ -55,6 +56,7 @@ extension AppDelegate {
                 SCContext.isPresenterON = false
                 SCContext.isCameraReady = false
                 SCContext.presenterType = "OFF"
+                SCContext.latestScreenPixelBuffer = nil
             }
             HiddenAppsWatcher.stop()
             if let stream = SCContext.stream { stream.stopCapture() }
@@ -105,6 +107,7 @@ extension AppDelegate {
     @objc func prepRecord(type: String, screens: SCDisplay?, windows: [SCWindow]?, applications: [SCRunningApplication]?, fastStart: Bool = false) {
         guard SCContext.streamType == nil else {
             SCContext.nextOutputBase = nil
+            SCContext.nextMicOverride = nil
             SCContext.nextQuiet = false
             SCContext.nextCopyToClipboard = false
             return
@@ -139,8 +142,10 @@ extension AppDelegate {
         let requestedType = SCContext.streamType
         Analytics.beginStart(requestedType)
         // 重置上一次录制遗留的状态，并对本次录制相关设置做快照（停止时使用快照而不是当前设置）
+        let micOverride = SCContext.nextMicOverride
+        SCContext.nextMicOverride = nil
         SCContext.resetForNewRecording()
-        SCContext.recMic = recordMic
+        SCContext.recMic = micOverride ?? recordMic
         SCContext.recWinSound = recordWinSound
         SCContext.recRemuxAudio = remuxAudio
         SCContext.recAudioFormat = audioFormat.rawValue
@@ -152,6 +157,7 @@ extension AppDelegate {
             SCContext.streamType = nil
             SCContext.recOutputBase = nil
             SCContext.recAudioOutputBase = nil
+            SCContext.nextMicOverride = nil
             SCContext.recQuiet = false
             SCContext.recCopyToClipboard = false
             SCContext.autoStop = 0
@@ -425,6 +431,7 @@ extension AppDelegate {
             if !recordHDR {
                 conf.pixelFormat = kCVPixelFormatType_32BGRA
                 conf.colorSpaceName = CGColorSpace.sRGB
+                conf.queueDepth = 5
                 //if withAlpha { conf.pixelFormat = kCVPixelFormatType_32BGRA }
             } else {
                 // For recording HDR in a BT2020 PQ container
@@ -653,7 +660,7 @@ extension AppDelegate {
             case AudioFormat.aac.rawValue: fallthrough
             case AudioFormat.alac.rawValue: fileEnding = "m4a"
             case AudioFormat.flac.rawValue: fileEnding = "flac"; fileType = .caf
-            case AudioFormat.opus.rawValue: fileEnding = "ogg"; fileType = .caf
+            case AudioFormat.opus.rawValue: fileEnding = "caf"; fileType = .caf
             default: assertionFailure("loaded unknown audio format: ".local + fileEnding)
         }
         let pathExts: [String]
@@ -1079,7 +1086,11 @@ extension AppDelegate {
         // Only add the system audio track when system audio is captured; otherwise the file
         // got an empty audio track (#51)
         if #available(macOS 13, *), conf.capturesAudio {
-            let audioInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: SCContext.updateAudioSettings(forVideo: true))
+            var audioSettings = SCContext.updateAudioSettings(forVideo: true)
+            if !writer.canApply(outputSettings: audioSettings, forMediaType: .audio) {
+                audioSettings = SCContext.updateAudioSettings(format: AudioFormat.aac.rawValue, forVideo: true)
+            }
+            let audioInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: audioSettings)
             audioInput.expectsMediaDataInRealTime = true
             guard writer.canAdd(audioInput) else { throw RecordingError("Unable to add the audio track to the recording.", code: "audioTrack") }
             writer.add(audioInput)
@@ -1088,7 +1099,10 @@ extension AppDelegate {
 
         if SCContext.recMic {
             let sampleRate = (micDevice == "default" && enableAEC) ? 48000 : (SCContext.getSampleRate() ?? 48000)
-            let settings = SCContext.updateAudioSettings(rate: sampleRate, forVideo: true)
+            var settings = SCContext.updateAudioSettings(rate: sampleRate, forVideo: true)
+            if !writer.canApply(outputSettings: settings, forMediaType: .audio) {
+                settings = SCContext.updateAudioSettings(format: AudioFormat.aac.rawValue, rate: sampleRate, forVideo: true)
+            }
             
             let micInput = AVAssetWriterInput(mediaType: AVMediaType.audio, outputSettings: settings)
             micInput.expectsMediaDataInRealTime = true
@@ -1195,6 +1209,49 @@ extension AppDelegate {
     private static let frameSaveCIContext = CIContext()
     private static let frameSaveQueue = DispatchQueue(label: "com.33to9.TinyRecorder.frameSave", qos: .userInitiated)
 
+    /// Renders a screen `CVPixelBuffer` immediately (so SCStream's IOSurface isn't pinned) and
+    /// writes PNG off `streamQueue`, then notifies the user whether the frame was saved.
+    func saveFrameBuffer(_ imageBuffer: CVPixelBuffer, isHDR: Bool) {
+        let url = "\(SCContext.uniqueFilePath(capture: true, extensions: ["png"])).png".url
+        let baseCI = CIImage(cvPixelBuffer: imageBuffer)
+        if !isHDR {
+            guard let cgImage = Self.frameSaveCIContext.createCGImage(baseCI, from: baseCI.extent) else {
+                SCContext.showNotification(title: "Failed to save file".local, body: "Unable to render the current frame.".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                return
+            }
+            Self.frameSaveQueue.async {
+                if let error = ScriptTargets.writeImage(cgImage, to: url.path) {
+                    print("Error saving frame: \(error)")
+                    SCContext.showNotification(title: "Failed to save file".local, body: error, id: "quickrecorder.error.\(UUID().uuidString)")
+                } else {
+                    SCContext.showNotification(title: "Frame Saved".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.frame.\(UUID().uuidString)")
+                }
+            }
+        } else {
+            let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
+            // Image exposure needs to be increased by one stop to match the original
+            let adjusted = baseCI.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
+            guard let cgImage = Self.frameSaveCIContext.createCGImage(adjusted, from: adjusted.extent, format: .RGBA16, colorSpace: colorSpace) else {
+                SCContext.showNotification(title: "Failed to save file".local, body: "Unable to render the current frame.".local, id: "quickrecorder.error.\(UUID().uuidString)")
+                return
+            }
+            Self.frameSaveQueue.async {
+                let outCI = CIImage(cgImage: cgImage)
+                do {
+                    if #available(macOS 14.0, *) {
+                        try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGB10, colorSpace: colorSpace)
+                    } else {
+                        try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGBA8, colorSpace: colorSpace)
+                    }
+                    SCContext.showNotification(title: "Frame Saved".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.frame.\(UUID().uuidString)")
+                } catch {
+                    print("Error saving HDR frame: \(error)")
+                    SCContext.showNotification(title: "Failed to save file".local, body: error.localizedDescription, id: "quickrecorder.error.\(UUID().uuidString)")
+                }
+            }
+        }
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         // 运行在 streamQueue 上：只处理当前录制的 stream，忽略已放弃的旧 stream
         if SCContext.activeStream != ObjectIdentifier(stream) { return }
@@ -1221,39 +1278,11 @@ extension AppDelegate {
                   status == .complete else { return }
             // 名单内 App 正在被排除：这段画面不写入，录像停在上一帧（见 HiddenAppsWatcher）
             if HiddenAppsWatcher.shouldDropFrame(SampleBuffer) { return }
-            if SCContext.saveFrame, let imageBuffer = SampleBuffer.imageBuffer {
-                SCContext.saveFrame = false
-                let isHDR = recordHDR
-                let url = "\(SCContext.uniqueFilePath(capture: true, extensions: ["png"])).png".url
-                let baseCI = CIImage(cvPixelBuffer: imageBuffer)
-                if !isHDR {
-                    // Render CGImage immediately so SCStream's IOSurface buffer is returned right away,
-                    // then encode PNG and write to disk off streamQueue to avoid dropping live frames.
-                    if let cgImage = Self.frameSaveCIContext.createCGImage(baseCI, from: baseCI.extent) {
-                        Self.frameSaveQueue.async {
-                            if let error = ScriptTargets.writeImage(cgImage, to: url.path) {
-                                print("Error saving frame: \(error)")
-                            }
-                        }
-                    }
-                } else {
-                    let colorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpaceCreateDeviceRGB()
-                    // Image exposure needs to be increased by one stop to match the original
-                    let adjusted = baseCI.applyingFilter("CIExposureAdjust", parameters: ["inputEV": 1.0])
-                    if let cgImage = Self.frameSaveCIContext.createCGImage(adjusted, from: adjusted.extent, format: .RGBA16, colorSpace: colorSpace) {
-                        Self.frameSaveQueue.async {
-                            let outCI = CIImage(cgImage: cgImage)
-                            do {
-                                if #available(macOS 14.0, *) {
-                                    try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGB10, colorSpace: colorSpace)
-                                } else {
-                                    try Self.frameSaveCIContext.writePNGRepresentation(of: outCI, to: url, format: .RGBA8, colorSpace: colorSpace)
-                                }
-                            } catch {
-                                print("Error saving HDR frame: \(error)")
-                            }
-                        }
-                    }
+            if let imageBuffer = SampleBuffer.imageBuffer {
+                SCContext.latestScreenPixelBuffer = imageBuffer
+                if SCContext.saveFrame {
+                    SCContext.saveFrame = false
+                    saveFrameBuffer(imageBuffer, isHDR: recordHDR)
                 }
             }
             if !SCContext.consumeResume(SampleBuffer) { return }

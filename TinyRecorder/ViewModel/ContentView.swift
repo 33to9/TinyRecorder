@@ -631,11 +631,16 @@ extension AppDelegate {
 
     /// `seconds` overrides the Delay Before Recording setting (a script's --no-countdown).
     func createCountdownPanel(screen: SCDisplay, seconds: Int? = nil, action: @escaping () -> Void) {
-        guard let screen = screen.nsScreen else {
+        guard let nsScreen = screen.nsScreen else {
             closeAreaOverlayers()
             Analytics.startFailed(step: "content", type: nil, reason: "targetUnavailable")
             return
         }
+        createCountdownPanel(nsScreen: nsScreen, seconds: seconds, action: action)
+    }
+
+    /// Shows the countdown panel on `nsScreen` (or runs `action` immediately when delay is 0).
+    func createCountdownPanel(nsScreen screen: NSScreen, seconds: Int? = nil, action: @escaping () -> Void) {
         let countdown = seconds ?? ud.integer(forKey: "countdown")
         if countdown <= 0 {
             action()

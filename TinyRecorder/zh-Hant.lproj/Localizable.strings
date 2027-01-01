@@ -493,3 +493,14 @@
 "Failed to create export session." = "無法建立匯出工作。";
 "Export failed for an unknown reason." = "因未知原因匯出失敗。";
 "Export finished with unexpected status." = "匯出以意外狀態結束。";
+"The recording was discarded." = "已捨棄本次錄製。";
+"Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio." = "純音訊 Opus 錄製會儲存為 .caf 檔案；影片錄製使用 AAC 音訊。";
+"Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV)." = "僅用於純音訊錄製；影片錄製使用 AAC 音訊（MOV 格式亦支援 ALAC）。";
+"Hide Recording Controller" = "隱藏錄製控制器";
+"No Recordable Window" = "沒有可錄製的視窗";
+"Switch to a window you want to record and try again." = "請先切換至要錄製的視窗後再試。";
+"Frame Saved" = "已儲存目前影格";
+"Unable to render the current frame." = "無法算繪目前影格。";
+" (Trimmed)" = " (已裁切)";
+"Unsupported video format." = "不支援的影片格式。";
+"Exporting trimmed clip…" = "正在匯出裁切片段…";

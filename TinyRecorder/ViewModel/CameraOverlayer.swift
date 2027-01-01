@@ -252,7 +252,7 @@ struct CameraPopoverView: View {
                     }
                 }).buttonStyle(.plain)
             }
-            if SCContext.streamType != .window {
+            if SCContext.streamType != .window && SCContext.streamType != .windows {
                 if !devices.isEmpty { Divider().padding(.vertical, 4) }
                 ForEach(devices, id: \.uniqueID) { device in
                     Button(action: {

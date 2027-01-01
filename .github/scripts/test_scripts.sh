@@ -374,6 +374,14 @@ if [ "$rc" -eq 2 ]; then pass "cli frames --every AppleScript int overflow rejec
 rc=0; run_cli record screen 1 --countdown 100 --no-wait >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then pass "cli record --countdown > 99 rejected"; else fail "cli record --countdown 100 exited $rc"; fi
 
+if run_cli record audio --countdown 3 --no-wait >/dev/null 2>&1 \
+  && grep -q 'record system audio countdown ((item 1 of argv) as integer)' "$MOCK_LOG" \
+  && grep -q 'ARGS: 3' "$MOCK_LOG"; then
+  pass "cli record audio forwards --countdown to AppleScript"
+else
+  fail "cli record audio --countdown not forwarded"
+fi
+
 if run_cli record window --no-wait -- --json >/dev/null 2>&1 && grep -q 'ARGS: --json' "$MOCK_LOG"; then
   pass "cli preserves literal --json after --"
 else

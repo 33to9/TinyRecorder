@@ -194,7 +194,9 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
                     return
                 }
                 self.output.setOutputSettings(videoSettings, for: connection)
-                let fileEnding = ud.string(forKey: "videoFormat") ?? VideoFormat.mp4.rawValue
+                // AVCaptureMovieFileOutput always writes a QuickTime .mov container regardless of filename;
+                // use .mov so the extension matches the real container and passthrough trimming succeeds.
+                let fileEnding = VideoFormat.mov.rawValue
                 SCContext.recOutputBase = nil // scripts can't choose the path of an iPhone / iPad recording
                 let outPath = "\(SCContext.uniqueFilePath(extensions: [fileEnding])).\(fileEnding)"
                 let outURL = outPath.url
@@ -381,11 +383,13 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
             return pendingCopyURLs.remove(outputFileURL.standardizedFileURL) != nil
         }()
         if succeeded {
-            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id, copyToClipboard: copyOnSave)
             let trimAfter = ud.bool(forKey: "trimAfterRecord")
             let showPrev = ud.bool(forKey: "showPreview")
+            SCContext.recordingSaved(outputFileURL, type: .idevice, recordingID: id, copyToClipboard: copyOnSave, deferPostActions: trimAfter)
             if trimAfter {
-                DispatchQueue.main.async { AppDelegate.shared.openVideoTrimmer(url: outputFileURL) }
+                DispatchQueue.main.async {
+                    AppDelegate.shared.openVideoTrimmer(url: outputFileURL, fromAutoTrim: true, recordingType: .idevice, copyToClipboardOverride: copyOnSave)
+                }
             } else if showPrev {
                 DispatchQueue.main.async { SCContext.showPreview(path: outputFileURL.path) }
             } else {

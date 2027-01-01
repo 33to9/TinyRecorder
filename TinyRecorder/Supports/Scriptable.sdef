@@ -95,6 +95,9 @@
             <parameter name="microphone" code="MIcp" type="boolean" description="Whether to record the microphone at the same time" optional="yes">
                 <cocoa key="mic"/>
             </parameter>
+            <parameter name="countdown" code="CDwn" type="integer" description="Seconds to count down before recording starts, instead of the Delay Before Recording setting (0 = none)" optional="yes">
+                <cocoa key="countdown"/>
+            </parameter>
             <parameter name="showing preview" code="PRvw" type="boolean" description="false: no preview, trimmer or Recording Completed notification after this recording is saved" optional="yes">
                 <cocoa key="preview"/>
             </parameter>

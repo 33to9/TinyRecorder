@@ -20,6 +20,9 @@ import AECAudioStream
 class SCContext {
     static var trimingList = [URL]()
     static var firstFrame: CMSampleBuffer?
+    /// Most recent complete screen frame buffer (streamQueue-only) so "Save Current Frame"
+    /// captures immediately even when the screen is completely static.
+    static var latestScreenPixelBuffer: CVPixelBuffer?
     static var autoStop = 0
     static var recordCam = ""
     static var recordDevice = ""
@@ -108,6 +111,8 @@ class SCContext {
     static var recOutputBase: String?
     /// Target base path (without extension) for mixed audio output when recording via a staging `.qma`.
     static var recAudioOutputBase: String?
+    /// One-shot mic override from AppleScript `record system audio` so `UserDefaults` is never mutated.
+    static var nextMicOverride: Bool?
     /// Set by a script before prepRecord(): this recording shows no preview,
     /// trimmer or "completed" notification. prepRecord() moves it to recQuiet.
     static var nextQuiet = false
@@ -387,7 +392,7 @@ class SCContext {
         var audioSettings: [String : Any] = [AVSampleRateKey : effectiveRate, AVNumberOfChannelsKey : 2] // reset audioSettings
         var bitRate = ud.integer(forKey: "audioQuality") * 1000
         if effectiveRate < 44100 { bitRate = min(64000, bitRate / 2) }
-        let isMP4Video = forVideo && ud.string(forKey: "videoFormat") == VideoFormat.mp4.rawValue
+        let isMOVVideo = forVideo && ud.string(forKey: "videoFormat") == VideoFormat.mov.rawValue
         let applyAAC = {
             // CoreAudio AAC encoding caps at 48 kHz; clamp 96/192 kHz interfaces so setup never fails.
             if effectiveRate > 48000 {
@@ -402,17 +407,23 @@ class SCContext {
         case AudioFormat.aac.rawValue:
             applyAAC()
         case AudioFormat.alac.rawValue:
-            audioSettings[AVFormatIDKey] = kAudioFormatAppleLossless
-            audioSettings[AVEncoderBitDepthHintKey] = 16
+            // AVAssetWriter accepts ALAC in MOV containers (and standalone M4A), not MP4 video.
+            if forVideo && !isMOVVideo {
+                applyAAC()
+            } else {
+                audioSettings[AVFormatIDKey] = kAudioFormatAppleLossless
+                audioSettings[AVEncoderBitDepthHintKey] = 16
+            }
         case AudioFormat.flac.rawValue:
-            if isMP4Video {
-                // AVAssetWriter's MP4 container does not accept FLAC; fall back to AAC instead of crashing.
+            // AVAssetWriter does not support FLAC in MP4 or MOV video containers.
+            if forVideo {
                 applyAAC()
             } else {
                 audioSettings[AVFormatIDKey] = kAudioFormatFLAC
             }
         case AudioFormat.opus.rawValue:
-            if isMP4Video {
+            // AVAssetWriter does not support Opus in MP4 or MOV video containers.
+            if forVideo {
                 applyAAC()
             } else {
                 // Opus only supports 8/12/16/24/48 kHz; snap unsupported rates (e.g. 44.1 kHz) to 48 kHz.
@@ -630,6 +641,7 @@ class SCContext {
             isCameraReady = false
             presenterType = "OFF"
             firstFrame = nil
+            latestScreenPixelBuffer = nil
             micTapFormat = nil
         }
         micConfigGeneration += 1
@@ -906,9 +918,11 @@ class SCContext {
                 isPresenterON = false
                 isCameraReady = false
                 presenterType = "OFF"
+                latestScreenPixelBuffer = nil
             }
             recOutputBase = nil
             recAudioOutputBase = nil
+            nextMicOverride = nil
             recQuiet = false
             recCopyToClipboard = false
             discardRequested = false
@@ -1062,7 +1076,7 @@ class SCContext {
 
     /// Called once a recording file is saved: reports it and optionally copies it to the
     /// clipboard (#289). `recordingID` is the one captured when the recording stopped.
-    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false, quiet: Bool = false) {
+    static func recordingSaved(_ url: URL, type: StreamType?, recordingID: String?, copyToClipboard: Bool = false, quiet: Bool = false, deferPostActions: Bool = false) {
         let exists = fd.fileExists(atPath: url.path)
         // Counted as saved only once the file is really there
         if exists {
@@ -1071,13 +1085,14 @@ class SCContext {
             Analytics.recordingFailed(stage: "saving", step: "saving", type: type, error: nil, reason: "fileMissing", id: recordingID)
         }
         savingFinished(recordingID: recordingID, file: url, error: nil)
+        guard !deferPostActions else { return }
         copyRecordingToClipboard(url, force: copyToClipboard)
         if exists && !quiet {
             PostRecordAction.runIfConfigured(for: url, type: type)
         }
     }
 
-    private static func copyRecordingToClipboard(_ url: URL, force: Bool = false) {
+    static func copyRecordingToClipboard(_ url: URL, force: Bool = false) {
         guard force || ud.bool(forKey: "copyToClipboard") else { return }
         DispatchQueue.main.async {
             guard fd.fileExists(atPath: url.path) else { return }
@@ -1183,6 +1198,7 @@ class SCContext {
             isPresenterON = false
             isCameraReady = false
             presenterType = "OFF"
+            latestScreenPixelBuffer = nil
         }
         PopoverState.shared.isPaused = false
         PopoverState.shared.isMicMuted = false
@@ -1209,25 +1225,20 @@ class SCContext {
 
         if shouldDiscard {
             if let writer, writer.status == .writing { writer.cancelWriting() }
-            // Remove internal TMPDIR scratch files directly instead of polluting the user's Trash,
-            // and move any user-folder recording output to the Trash.
-            let tmpDir = fd.temporaryDirectory.standardizedFileURL.path
+            // Delete unfinalized / staging files directly instead of putting partial or corrupt
+            // packages (e.g. a `.qma` whose mic writer was cancelled) into the user's Trash.
             var paths = [path]
             if currentType == .systemaudio { paths.append(path1) }
             for p in paths where !p.isEmpty && fd.fileExists(atPath: p) {
-                let std = URL(fileURLWithPath: p).standardizedFileURL.path
-                if std.hasPrefix(tmpDir) {
-                    try? fd.removeItem(atPath: p)
-                } else {
-                    try? fd.trashItem(at: p.url, resultingItemURL: nil)
-                }
+                try? fd.removeItem(atPath: p)
             }
             if !quiet {
-                showNotification(title: "Recording Discarded".local, body: "The recording was moved to the Trash.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
+                showNotification(title: "Recording Discarded".local, body: "The recording was discarded.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
             }
             return
         }
         let alreadyNotifiedWriteError = (reason == "writeError")
+        let willOpenTrimmer = !quiet && trimAfter
         
         if currentType != .systemaudio {
             if let writer {
@@ -1241,7 +1252,7 @@ class SCContext {
                         if !hasSpaceToMix(at: path) {
                             let finalURL = recoverUnmixedRecording(videoURL: path.url)
                             Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: nil, reason: "lowDiskSpace", id: recordingID)
-                            recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
+                            recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet, deferPostActions: willOpenTrimmer)
                             let body = "Not enough free disk space to mix the audio tracks.".local + " " + String(format: "The recording was saved with separate audio tracks to: %@".local, finalURL.path)
                             showNotification(title: "Audio Not Mixed".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                             DispatchQueue.main.async {
@@ -1249,7 +1260,7 @@ class SCContext {
                                 if quiet {
                                     // A script asked for no preview or trimmer.
                                 } else if trimAfter {
-                                    AppDelegate.shared.openVideoTrimmer(url: finalURL)
+                                    AppDelegate.shared.openVideoTrimmer(url: finalURL, fromAutoTrim: true, recordingType: currentType, copyToClipboardOverride: copyOnSave)
                                 } else {
                                     showPreview(path: finalURL.path, image: previewImage)
                                 }
@@ -1260,9 +1271,9 @@ class SCContext {
                                 switch result {
                                 case .success(let url):
                                     finalURL = url
-                                    recordingSaved(url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
+                                    recordingSaved(url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet, deferPostActions: willOpenTrimmer)
                                     print("Exported video to \(String(describing: url.path))")
-                                    if !quiet && !ud.bool(forKey: "showPreview") {
+                                    if !quiet && !trimAfter && !ud.bool(forKey: "showPreview") {
                                         showNotification(title: "Recording Completed".local, body: String(format: "File saved to: %@".local, url.path), id: "quickrecorder.completed.\(UUID().uuidString)")
                                     }
                                 case .failure(let error):
@@ -1270,7 +1281,7 @@ class SCContext {
                                     finalURL = recoverUnmixedRecording(videoURL: path.url)
                                     // The recording is kept, only without the mixed audio
                                     Analytics.recordingFailed(stage: "mixing", step: "mixing", type: currentType, error: error, id: recordingID)
-                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
+                                    recordingSaved(finalURL, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet, deferPostActions: willOpenTrimmer)
                                     let body = String(format: "File saved to: %@".local, finalURL.path) + "\n" + error.localizedDescription
                                     showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
                                 }
@@ -1279,7 +1290,7 @@ class SCContext {
                                     if quiet {
                                         // A script asked for no preview or trimmer.
                                     } else if trimAfter {
-                                        AppDelegate.shared.openVideoTrimmer(url: finalURL)
+                                        AppDelegate.shared.openVideoTrimmer(url: finalURL, fromAutoTrim: true, recordingType: currentType, copyToClipboardOverride: copyOnSave)
                                     } else {
                                         showPreview(path: finalURL.path, image: previewImage)
                                     }
@@ -1287,13 +1298,13 @@ class SCContext {
                             }
                         }
                     } else {
-                        recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
+                        recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet, deferPostActions: willOpenTrimmer)
                         DispatchQueue.main.async {
                             endFinalization()
                             if quiet {
                                 // A script asked for no preview or trimmer.
                             } else if trimAfter {
-                                AppDelegate.shared.openVideoTrimmer(url: path.url)
+                                AppDelegate.shared.openVideoTrimmer(url: path.url, fromAutoTrim: true, recordingType: currentType, copyToClipboardOverride: copyOnSave)
                             } else if !ud.bool(forKey: "showPreview") {
                                 let title = "Recording Completed".local
                                 let body = String(format: "File saved to: %@".local, path)
@@ -1896,8 +1907,7 @@ class SCContext {
         content.title = title
         content.body = body
         content.sound = UNNotificationSound.default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error { print("Notification failed to send：\(error.localizedDescription)") }
         }
@@ -1918,26 +1928,40 @@ class SCContext {
             completion(.success(recoverUnmixedRecording(videoURL: videoURL)))
             return
         }
+        // Only show "Still Processing" if mixing takes longer than 1.5s, and dismiss it
+        // immediately once mixing finishes so short clips never get a stale late banner.
+        let processingNotifID = "quickrecorder.processing.\(UUID().uuidString)"
+        let processingWorkItem = DispatchWorkItem {
+            showNotification(title: "Still Processing".local, body: "Mixing audio track...".local, id: processingNotifID)
+        }
         if !quiet {
-            showNotification(title: "Still Processing".local, body: "Mixing audio track...".local, id: "quickrecorder.processing.\(UUID().uuidString)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: processingWorkItem)
+        }
+        let finishMix: (Result<URL, Error>) -> Void = { result in
+            processingWorkItem.cancel()
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [processingNotifID])
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [processingNotifID])
+            completion(result)
         }
         
         var compositionAudioTracks = [AVMutableCompositionTrack]()
         for audioTrack in audioTracks {
-            let dur = CMTimeMinimum(asset.duration, audioTrack.timeRange.duration)
-            guard dur.isNumeric, CMTimeCompare(dur, .zero) > 0 else { continue }
+            let start = CMTimeCompare(audioTrack.timeRange.start, .zero) > 0 ? audioTrack.timeRange.start : .zero
+            let end = CMTimeMinimum(asset.duration, CMTimeRangeGetEnd(audioTrack.timeRange))
+            let dur = CMTimeSubtract(end, start)
+            guard start.isNumeric, dur.isNumeric, CMTimeCompare(dur, .zero) > 0 else { continue }
             if let compositionAudioTrack = audioOnlyComposition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                 do {
-                    try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: audioTrack, at: .zero)
+                    try compositionAudioTrack.insertTimeRange(CMTimeRange(start: start, duration: dur), of: audioTrack, at: start)
                     compositionAudioTracks.append(compositionAudioTrack)
                 } catch {
-                    completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
+                    finishMix(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
                     return
                 }
             }
         }
         guard compositionAudioTracks.count > 1 else {
-            completion(.success(recoverUnmixedRecording(videoURL: videoURL)))
+            finishMix(.success(recoverUnmixedRecording(videoURL: videoURL)))
             return
         }
         
@@ -1950,7 +1974,7 @@ class SCContext {
         
         if fd.fileExists(atPath: audioOutputURL.path) { try? fd.removeItem(at: audioOutputURL) }
         guard let audioExportSession = AVAssetExportSession(asset: audioOnlyComposition, presetName: AVAssetExportPresetHighestQuality) else {
-            completion(.failure(NSError(domain: "AudioExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create audio export session.".local])))
+            finishMix(.failure(NSError(domain: "AudioExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create audio export session.".local])))
             return
         }
         audioExportSession.outputURL = audioOutputURL
@@ -1966,35 +1990,44 @@ class SCContext {
                 guard let videoTrack = asset.tracks(withMediaType: .video).first,
                       let compositionVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track.".local])))
+                    finishMix(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track.".local])))
                     return
                 }
                 
-                let videoDur = CMTimeMinimum(asset.duration, videoTrack.timeRange.duration)
+                let videoStart = CMTimeCompare(videoTrack.timeRange.start, .zero) > 0 ? videoTrack.timeRange.start : .zero
+                let videoEnd = CMTimeMinimum(asset.duration, CMTimeRangeGetEnd(videoTrack.timeRange))
+                let videoDur = CMTimeSubtract(videoEnd, videoStart)
+                guard videoStart.isNumeric, videoDur.isNumeric, CMTimeCompare(videoDur, .zero) > 0 else {
+                    try? fd.removeItem(atPath: audioOutputURL.path)
+                    finishMix(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track.".local])))
+                    return
+                }
                 do {
-                    try compositionVideoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: videoDur), of: videoTrack, at: .zero)
+                    try compositionVideoTrack.insertTimeRange(CMTimeRange(start: videoStart, duration: videoDur), of: videoTrack, at: videoStart)
                 } catch {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "VideoTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert video track: %@".local, error.localizedDescription)])))
+                    finishMix(.failure(NSError(domain: "VideoTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert video track: %@".local, error.localizedDescription)])))
                     return
                 }
                 
                 let mixedAudioTracks = audioAsset.tracks(withMediaType: .audio)
                 guard !mixedAudioTracks.isEmpty else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "AudioTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Not enough audio tracks found.".local])))
+                    finishMix(.failure(NSError(domain: "AudioTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Not enough audio tracks found.".local])))
                     return
                 }
                 
                 for audioTrack in mixedAudioTracks {
-                    let audioDur = CMTimeMinimum(asset.duration, audioTrack.timeRange.duration)
-                    guard audioDur.isNumeric, CMTimeCompare(audioDur, .zero) > 0 else { continue }
+                    let start = CMTimeCompare(audioTrack.timeRange.start, .zero) > 0 ? audioTrack.timeRange.start : .zero
+                    let end = CMTimeMinimum(asset.duration, CMTimeRangeGetEnd(audioTrack.timeRange))
+                    let audioDur = CMTimeSubtract(end, start)
+                    guard start.isNumeric, audioDur.isNumeric, CMTimeCompare(audioDur, .zero) > 0 else { continue }
                     if let compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
                         do {
-                            try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: audioDur), of: audioTrack, at: .zero)
+                            try compositionAudioTrack.insertTimeRange(CMTimeRange(start: start, duration: audioDur), of: audioTrack, at: start)
                         } catch {
                             try? fd.removeItem(atPath: audioOutputURL.path)
-                            completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
+                            finishMix(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
                             return
                         }
                     }
@@ -2003,7 +2036,7 @@ class SCContext {
                 if fd.fileExists(atPath: outputURL.path) { try? fd.removeItem(at: outputURL) }
                 guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "ExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session.".local])))
+                    finishMix(.failure(NSError(domain: "ExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session.".local])))
                     return
                 }
                 
@@ -2016,27 +2049,27 @@ class SCContext {
                     case .completed:
                         try? fd.removeItem(at: videoURL)
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.success(outputURL))
+                        finishMix(.success(outputURL))
                     case .failed:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
+                        finishMix(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
                     case .cancelled:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
+                        finishMix(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
                     default:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
+                        finishMix(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
                     }
                 }
             case .failed:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
+                finishMix(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
             case .cancelled:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
+                finishMix(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
             default:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
+                finishMix(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
             }
         }
     }

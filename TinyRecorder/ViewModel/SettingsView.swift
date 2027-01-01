@@ -588,6 +588,17 @@ struct OutputView: View {
                     Text("FLAC (Lossless)").tag(AudioFormat.flac)
                     Text("Opus").tag(AudioFormat.opus)
                 }
+                if audioFormat == .opus {
+                    Text("Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if audioFormat == .mp3 || audioFormat == .flac || (audioFormat == .alac && videoFormat == .mp4) {
+                    Text("Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SDivider()
                 if #available(macOS 13, *) {
                     SToggle("Record Microphone to Main Track", isOn: $remuxAudio,

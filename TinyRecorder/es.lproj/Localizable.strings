@@ -467,3 +467,14 @@
 "Failed to create export session." = "No se pudo crear la sesión de exportación.";
 "Export failed for an unknown reason." = "Error al exportar por un motivo desconocido.";
 "Export finished with unexpected status." = "La exportación terminó con un estado inesperado.";
+"The recording was discarded." = "Se descartó la grabación.";
+"Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio." = "Las grabaciones solo de audio en Opus se guardan como .caf. Las grabaciones de vídeo usan audio AAC.";
+"Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV)." = "Se aplica a grabaciones solo de audio. Las grabaciones de vídeo usan audio AAC (o ALAC en MOV).";
+"Hide Recording Controller" = "Ocultar controlador de grabación";
+"No Recordable Window" = "Ninguna ventana grabable";
+"Switch to a window you want to record and try again." = "Cambia a la ventana que quieras grabar e inténtalo de nuevo.";
+"Frame Saved" = "Fotograma guardado";
+"Unable to render the current frame." = "No se pudo renderizar el fotograma actual.";
+" (Trimmed)" = " (Recortado)";
+"Unsupported video format." = "Formato de vídeo no compatible.";
+"Exporting trimmed clip…" = "Exportando clip recortado…";

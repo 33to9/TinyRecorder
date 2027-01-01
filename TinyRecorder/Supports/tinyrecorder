@@ -27,7 +27,7 @@ Usage:
   tinyrecorder record audio [--mic|--no-mic]   Record system audio, with or without the microphone
   tinyrecorder stop [--no-wait]                Stop, wait until the file is saved, print its path
   tinyrecorder pause | resume                  Pause / resume the recording
-  tinyrecorder discard                         Stop and move the recording to the Trash
+  tinyrecorder discard                         Stop and discard the current recording
   tinyrecorder status                          Print the state, kind and seconds recorded
   tinyrecorder screenshot [TARGET] [--output PATH]
                                                Save a PNG and print its path. TARGET: screen [NUMBER],
@@ -44,7 +44,7 @@ Usage:
 
 Record options:
   --output PATH        Save the recording as PATH. The extension of the current format is added
-                       (.mp4 or .mov; audio: .m4a, .mp3, .flac, .ogg, or .qma with the microphone);
+                       (.mp4 or .mov; audio: .m4a, .mp3, .flac, .caf, or .qma when mixing is off);
                        if PATH has one, it must match. The folder must exist; existing files are
                        never replaced.
   --quiet, -q          Same as --no-countdown --no-preview: nothing shows up on screen that
@@ -445,8 +445,7 @@ cmd_record() {
     usage_error "--output, --countdown, --no-countdown, --no-preview and --quiet need a target given on the command line (a number, title, name or area), not the picker"
   fi
   [ -z "$output" ] || add_param "saving to" "$(abs_path "$output")"
-  # Audio recordings have no countdown.
-  [ -z "$countdown" ] || [ "$what" = audio ] || add_param countdown "$((10#$countdown))" int
+  [ -z "$countdown" ] || add_param countdown "$((10#$countdown))" int
   [ -z "$preview" ] || P="$P showing preview false"
 
   # Lets TinyRecorder's usage statistics tell this tool apart from other scripts.

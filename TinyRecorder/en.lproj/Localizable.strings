@@ -468,3 +468,14 @@
 "Failed to create export session." = "Failed to create export session.";
 "Export failed for an unknown reason." = "Export failed for an unknown reason.";
 "Export finished with unexpected status." = "Export finished with unexpected status.";
+"The recording was discarded." = "The recording was discarded.";
+"Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio." = "Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio.";
+"Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV)." = "Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV).";
+"Hide Recording Controller" = "Hide Recording Controller";
+"No Recordable Window" = "No Recordable Window";
+"Switch to a window you want to record and try again." = "Switch to a window you want to record and try again.";
+"Frame Saved" = "Frame Saved";
+"Unable to render the current frame." = "Unable to render the current frame.";
+" (Trimmed)" = " (Trimmed)";
+"Unsupported video format." = "Unsupported video format.";
+"Exporting trimmed clip…" = "Exporting trimmed clip…";

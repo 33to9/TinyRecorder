@@ -169,7 +169,7 @@ struct StatusBarItem: View {
                                         .help("Toggle Mobile Device Window".local)
                                         .accessibilityLabel(Text("Toggle Mobile Device Window".local))
                                 }
-                                if SCContext.streamType != .systemaudio && SCContext.streamType != .idevice && SCContext.streamType != .window {
+                                if SCContext.streamType != .systemaudio && SCContext.streamType != .idevice && SCContext.streamType != .window && SCContext.streamType != .windows {
                                     Button(action:{
                                         isCameraPopoverShowing = true
                                     }, label: {
@@ -281,7 +281,7 @@ struct StatusBarItem: View {
                 if !useMiniBar {
                     if SCContext.streamType != .systemaudio {
                         if SCContext.streamType != .idevice {
-                            if SCContext.streamType != .window {
+                            if SCContext.streamType != .window && SCContext.streamType != .windows {
                                 Button(action:{
                                     isCameraPopoverShowing = true
                                 }, label: {
@@ -318,6 +318,25 @@ struct StatusBarItem: View {
                             .help("Toggle Mobile Device Window".local)
                             .accessibilityLabel(Text("Toggle Mobile Device Window".local))
                         }
+                    }
+                    if alwaysShowControls {
+                        Button(action: {
+                            PopoverState.shared.isControlPanelPinned = false
+                            closeRecordingController()
+                            refreshRecordingMainMenu()
+                        }, label: {
+                            ZStack {
+                                Rectangle()
+                                    .fill(Color.black.opacity(0.35))
+                                    .cornerRadius(4)
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }.frame(width: 20).padding(.trailing, 4)
+                        })
+                        .buttonStyle(.plain)
+                        .help("Hide Recording Controller".local)
+                        .accessibilityLabel(Text("Hide Recording Controller".local))
                     }
                 }
             } else if ud.bool(forKey: "showMenubar") {
@@ -377,6 +396,7 @@ struct StatusBarItem: View {
 func closeRecordingController() {
     if controlPanel.isVisible { controlPanel.close() }
     controlPanel.contentView = nil
+    refreshRecordingMainMenu()
 }
 
 /// Shows (or brings to front) the floating Recording Controller window.
@@ -404,6 +424,7 @@ func showRecordingController(pinned: Bool) {
         controlPanel.contentView?.frame = NSRect(origin: .zero, size: resized.size)
     }
     controlPanel.orderFrontRegardless()
+    refreshRecordingMainMenu()
 }
 
 func updateStatusBar() {

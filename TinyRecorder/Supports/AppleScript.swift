@@ -199,7 +199,7 @@ enum ScriptTargets {
         if mic && !ud.bool(forKey: "remuxAudio") { return "qma" }
         switch ud.string(forKey: "audioFormat") {
         case AudioFormat.flac.rawValue: return "flac"
-        case AudioFormat.opus.rawValue: return "ogg"
+        case AudioFormat.opus.rawValue: return "caf"
         case AudioFormat.mp3.rawValue: return "mp3"
         default: return "m4a"
         }
@@ -222,7 +222,7 @@ enum ScriptTargets {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private static let mediaExtensions: Set<String> = ["mp4", "mov", "m4a", "mp3", "ogg", "flac", "qma", "png", "jpg", "jpeg", "heic"]
+    private static let mediaExtensions: Set<String> = ["mp4", "mov", "m4a", "mp3", "caf", "ogg", "flac", "qma", "png", "jpg", "jpeg", "heic"]
 
     /// Checks an output path from a script: absolute, in an existing folder, nothing there yet.
     /// `allowed` are the extensions the file may have; the first is added when there is none.
@@ -422,13 +422,14 @@ class recordAudio: NSScriptCommand {
             guard let display = SCContext.getSCDisplayWithMouse() ?? ScriptTargets.display(1) else {
                 return "Invalid screen number!".local
             }
-            if let mic { UserDefaults.standard.set(mic, forKey: "recordMic") }
             closeAllWindow()
-            SCContext.autoStop = 0
-            SCContext.nextOutputBase = output.base
-            SCContext.nextQuiet = self.scriptQuiet
-            AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
-            UserDefaults.standard.set(m, forKey: "recordMic")
+            AppDelegate.shared.createCountdownPanel(screen: display, seconds: self.scriptCountdown) {
+                SCContext.autoStop = 0
+                SCContext.nextOutputBase = output.base
+                SCContext.nextQuiet = self.scriptQuiet
+                SCContext.nextMicOverride = mic
+                AppDelegate.shared.prepRecord(type: "audio", screens: display, windows: nil, applications: nil)
+            }
             return nil
         }
     }

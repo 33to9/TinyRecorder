@@ -466,3 +466,14 @@
 "Failed to create export session." = "書き出しセッションを作成できませんでした。";
 "Export failed for an unknown reason." = "不明な理由により書き出しに失敗しました。";
 "Export finished with unexpected status." = "書き出しが予期しない状態で終了しました。";
+"The recording was discarded." = "録画を破棄しました。";
+"Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio." = "音声のみの Opus 録音は .caf で保存されます。動画録画では AAC 音声が使用されます。";
+"Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV)." = "音声のみの録音に適用されます。動画録画では AAC 音声（MOV の場合は ALAC も可）が使用されます。";
+"Hide Recording Controller" = "録画コントローラを隠す";
+"No Recordable Window" = "録画可能なウィンドウがありません";
+"Switch to a window you want to record and try again." = "録画したいウィンドウに切り替えてからもう一度お試しください。";
+"Frame Saved" = "フレームを保存しました";
+"Unable to render the current frame." = "現在のフレームを描画できませんでした。";
+" (Trimmed)" = " (トリミング済み)";
+"Unsupported video format." = "対応していないビデオ形式です。";
+"Exporting trimmed clip…" = "トリミングしたクリップを書き出し中…";

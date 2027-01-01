@@ -64,7 +64,14 @@ struct iDevicePopoverView: View {
                             Analytics.recordingBlocked(reason: "cameraPermission", step: "permission", type: .idevice, id: id)
                         }) {
                             closeAllWindow()
-                            AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset, requestID: id)
+                            if let screen = SCContext.getScreenWithMouse() ?? NSScreen.main ?? NSScreen.screens.first {
+                                appDelegate.createCountdownPanel(nsScreen: screen) {
+                                    guard SCContext.streamType == nil else { return }
+                                    AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset, requestID: id)
+                                }
+                            } else {
+                                AVOutputClass.shared.startRecording(with: device, mute: mute, preset: preset, requestID: id)
+                            }
                         }
                     }, label: {
                         HStack {

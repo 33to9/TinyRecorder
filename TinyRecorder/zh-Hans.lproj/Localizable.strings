@@ -493,3 +493,14 @@
 "Failed to create export session." = "无法创建导出会话。";
 "Export failed for an unknown reason." = "因未知原因导出失败。";
 "Export finished with unexpected status." = "导出以意外状态结束。";
+"The recording was discarded." = "已丢弃本次录制。";
+"Audio-only Opus recordings are saved as .caf. Video recordings use AAC audio." = "纯音频 Opus 录制将保存为 .caf 文件；视频录制使用 AAC 音频。";
+"Used for audio-only recordings. Video recordings use AAC audio (or ALAC in MOV)." = "仅用于纯音频录制；视频录制使用 AAC 音频（MOV 格式也支持 ALAC）。";
+"Hide Recording Controller" = "隐藏录制控制器";
+"No Recordable Window" = "没有可录制的窗口";
+"Switch to a window you want to record and try again." = "请先切换到要录制的窗口后再试。";
+"Frame Saved" = "已保存当前帧";
+"Unable to render the current frame." = "无法渲染当前画面帧。";
+" (Trimmed)" = " (已裁剪)";
+"Unsupported video format." = "不支持的视频格式。";
+"Exporting trimmed clip…" = "正在导出裁剪片段…";
