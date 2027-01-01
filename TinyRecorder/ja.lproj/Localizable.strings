@@ -427,6 +427,14 @@
 "Live microphone input level" = "リアルタイムのマイク入力レベル";
 "Live system audio level" = "リアルタイムのシステム音声レベル";
 "Microphone Muted" = "マイクミュート中";
+"Add Application" = "アプリケーションを追加";
+"Auto Stop Timer" = "自動停止タイマー";
+"Flip Camera" = "カメラを左右反転";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "「アルファチャンネル付きで収録」が有効な間、形式は H.265 / MOV に固定されます。";
+"More Info" = "詳細情報";
+"Record Microphone" = "マイクを収録";
+"Remove" = "削除";
+"Window Filter Options" = "ウィンドウのフィルタオプション";
 "Microphone Gain" = "マイクゲイン";
 "No Shortcuts Found" = "ショートカットが見つかりません";
 "None" = "なし";

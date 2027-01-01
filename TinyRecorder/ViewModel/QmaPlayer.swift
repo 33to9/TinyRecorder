@@ -61,6 +61,7 @@ struct qmaPlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Stop Play")
+                    .accessibilityLabel(Text("Stop Play"))
                     .frame(width: 30, height: 30)
                     .disabled(audioPlayerManager.exporting)
                     .onHover { hovering in overStop = hovering }
@@ -82,6 +83,7 @@ struct qmaPlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Play / Pause")
+                    .accessibilityLabel(Text("Play / Pause"))
                     .frame(width: 35, height: 35)
                     .padding(.leading, 2)
                     .disabled(audioPlayerManager.exporting)
@@ -103,6 +105,7 @@ struct qmaPlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Save Changes")
+                    .accessibilityLabel(Text("Save Changes"))
                     .frame(width: 30, height: 30)
                     .disabled(audioPlayerManager.exporting)
                     .onHover { hovering in overSave = hovering }
@@ -129,6 +132,7 @@ struct qmaPlayerView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Export")
+                    .accessibilityLabel(Text("Export"))
                     .frame(width: 30, height: 30)
                     .disabled(audioPlayerManager.exporting)
                     .onHover { hovering in overExport = hovering }
@@ -386,7 +390,7 @@ class AudioPlayerManager: ObservableObject {
     private var panel: NSSavePanel?
     
     init() {
-        setupAudioEngine()
+        setupAudioEngine(startEngine: false)
     }
 
     deinit {
@@ -434,7 +438,7 @@ class AudioPlayerManager: ObservableObject {
             audioLength = max(dur1, dur2)
             
             engine.stop()
-            setupAudioEngine()
+            setupAudioEngine(startEngine: false)
             updateSysVol()
             updateMicVol()
         } catch {
@@ -475,6 +479,7 @@ class AudioPlayerManager: ObservableObject {
     func pause() {
         playerNode1.pause()
         playerNode2.pause()
+        if engine.isRunning { engine.pause() }
         stopProgressTimer()
         isPlaying = false
     }
@@ -483,6 +488,7 @@ class AudioPlayerManager: ObservableObject {
         playbackGeneration += 1
         playerNode1.stop()
         playerNode2.stop()
+        if engine.isRunning { engine.stop() }
         stopProgressTimer()
         lastStartTime = 0
         isScheduled = false
@@ -793,7 +799,7 @@ class AudioPlayerManager: ObservableObject {
         if engine.isInManualRenderingMode { engine.disableManualRenderingMode() }
         engine.stop()
         if startRealtime {
-            setupAudioEngine(startEngine: true)
+            setupAudioEngine(startEngine: false)
         }
         DispatchQueue.main.async { self.isScheduled = false }
     }

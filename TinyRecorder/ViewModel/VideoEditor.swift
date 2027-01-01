@@ -136,6 +136,9 @@ class RecorderPlayerModel: NSObject, ObservableObject {
                 session.exportAsynchronously {
                     defer { SCContext.endFinalization() }
                     if session.status != .completed {
+                        if fd.fileExists(atPath: filePath) {
+                            try? fd.removeItem(atPath: filePath)
+                        }
                         let err = session.error?.localizedDescription ?? "Unknown Error".local
                         print("Error: \(err)")
                         SCContext.showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
@@ -209,7 +212,10 @@ struct VideoTrimmerView: View {
                     .offset(y: 0.5)
                 Text(videoURL.lastPathComponent)
                     .font(.system(size: 13, weight: .bold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
+            .padding(.horizontal, 76)
             ZStack {
                 RecorderPlayerView(playerView: playerViewModel.playerView)
                     .onAppear {playerViewModel.loadVideo(fromUrl: videoURL) {}}

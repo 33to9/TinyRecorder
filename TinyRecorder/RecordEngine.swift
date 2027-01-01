@@ -86,8 +86,10 @@ extension AppDelegate {
             SCContext.startTime = nil
             SCContext.startUptime = nil
             SCContext.timePassed = 0
+            SCContext.isMagnifierEnabled = false
             SCContext.window = nil
             SCContext.screen = nil
+            SCContext.application = nil
             self.stopGlobalMouseMonitor()
             updateStatusBar()
             if quiet {

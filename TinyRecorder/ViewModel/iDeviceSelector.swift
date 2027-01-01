@@ -101,14 +101,16 @@ struct iDevicePopoverView: View {
                     Text("Mute").font(.system(size: 10)).foregroundStyle(.secondary).padding(.trailing, 6)
                     Toggle(isOn: $mute) {}
                         .toggleStyle(.checkbox)
+                        .accessibilityLabel(Text("Mute".local))
                         .scaleEffect(0.83)
                     Spacer()
-                    Text("Preset").font(.system(size: 10)).foregroundStyle(.secondary).padding(.trailing, -10)
+                    Text("Preset").font(.system(size: 10)).foregroundStyle(.secondary).padding(.trailing, 2)
                     Picker("", selection: $preset) {
                         Text("Low".local).tag(AVCaptureSession.Preset.low)
                         Text("Medium".local).tag(AVCaptureSession.Preset.medium)
                         Text("High".local).tag(AVCaptureSession.Preset.high)
                     }
+                    .labelsHidden()
                     .buttonStyle(.borderless)
                     .scaleEffect(0.7)
                     .offset(y: -0.5)

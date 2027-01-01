@@ -95,7 +95,6 @@ struct StatusBarItem: View {
         self.alwaysShowControls = alwaysShowControls
     }
     @State private var deviceWindowIsShowing = true
-    @State private var isMainMenuShowing = false
     @State private var isCameraPopoverShowing = false
     @State private var isHovering = false
     @State private var recordingLength = "00:00"

@@ -105,7 +105,10 @@ struct resizeView: View {
     }
     
     func resize() {
-        for w in NSApp.windows where w.title == "Area Selector".local { w.close() }
+        for w in NSApp.windows where w.title == "Area Selector".local {
+            w.close()
+            w.contentView = nil
+        }
         AppDelegate.shared.stopAreaSelectorScreenMonitor()
         // Keep the top-left corner where it is (or where X/Y says) instead of re-centering,
         // and guarantee a recordable minimum size of 20×20.
@@ -207,6 +210,8 @@ struct AreaSelector: View {
                             .foregroundStyle(.blue)
                     })
                     .buttonStyle(.plain)
+                    .help("Auto Stop Timer".local)
+                    .accessibilityLabel(Text("Auto Stop Timer".local))
                     .padding(.top, 42.5)
                     .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
                         HStack {
@@ -247,6 +252,8 @@ struct AreaSelector: View {
                     .foregroundStyle(.secondary)
             })
             .buttonStyle(.plain)
+            .help("Close".local)
+            .accessibilityLabel(Text("Close".local))
             .padding(.top, -39)
             .padding(.leading, -409)
             .keyboardShortcut(.cancelAction)

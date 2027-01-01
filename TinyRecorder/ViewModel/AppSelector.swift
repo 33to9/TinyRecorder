@@ -187,6 +187,8 @@ struct AppSelector: View {
                             .foregroundStyle(.blue)
                     })
                     .buttonStyle(.plain)
+                    .help("Auto Stop Timer".local)
+                    .accessibilityLabel(Text("Auto Stop Timer".local))
                     .padding(.top, 42.5)
                     .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
                         HStack {
@@ -452,7 +454,7 @@ struct OptionsView: View {
                         .scaleEffect(isMacOS12 ? 1 : 0.8)
                         .padding(.leading, isMacOS12 ? -7 : -14)
                         .padding(.trailing, isMacOS12 ? 0 : -12)
-                        .frame(width: isMacOS12 ? 84 : 78, height: isMacOS12 ? 20 : 12)
+                        .frame(width: isMacOS12 ? 84 : 88, height: isMacOS12 ? 20 : 18)
                         .onAppear{
                             let list = micList.map({ $0.localizedName })
                             if !list.contains(micDevice) { micDevice = "default" }

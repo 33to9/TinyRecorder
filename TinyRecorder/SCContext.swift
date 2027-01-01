@@ -634,6 +634,7 @@ class SCContext {
         AudioLevelMonitor.shared.resetLive()
         AudioLevelMonitor.shared.resetSystem()
         discardRequested = false
+        isMagnifierEnabled = false
         filePath = nil
         filePath1 = nil
         filePath2 = nil
@@ -940,8 +941,10 @@ class SCContext {
             closeAreaOverlayers()
             PopoverState.shared.isPaused = false
             PopoverState.shared.isMicMuted = false
+            isMagnifierEnabled = false
             window = nil
             screen = nil
+            application = nil
             startTime = nil
             startUptime = nil
             timePassed = 0
@@ -983,14 +986,16 @@ class SCContext {
         return [date, software]
     }
 
-    static func reportSaveFailure(_ error: Error?, type: StreamType? = nil, recordingID: String?) {
+    static func reportSaveFailure(_ error: Error?, type: StreamType? = nil, recordingID: String?, notify: Bool = true) {
         let err = error?.localizedDescription ?? "No content was captured.".local
         print("Failed to save recording: \(err)")
         // No error: not a single frame arrived before the stop
         Analytics.recordingFailed(stage: "saving", step: "saving", type: type ?? streamType, error: error,
                                   reason: error == nil ? "noContentCaptured" : nil, id: recordingID)
         savingFinished(recordingID: recordingID, file: nil, error: err)
-        showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
+        if notify {
+            showNotification(title: "Failed to save file".local, body: err, id: "quickrecorder.error.\(UUID().uuidString)")
+        }
     }
     
     /// 混音失败（或只有一条音轨无需混音）时，把中间文件 xxx.mp4.mp4.mp4 改回正常文件名，避免录制丢失
@@ -1179,6 +1184,7 @@ class SCContext {
         hideScreenMagnifier = false
         window = nil
         screen = nil
+        application = nil
         startTime = nil
         startUptime = nil
         timePassed = 0
@@ -1197,16 +1203,25 @@ class SCContext {
 
         if shouldDiscard {
             if let writer, writer.status == .writing { writer.cancelWriting() }
-            // filePath is this recording's file (or .qma package); filePath1 is only set for
-            // audio recordings, so don't touch it for video (it may point to an older file)
+            // Remove internal TMPDIR scratch files directly instead of polluting the user's Trash,
+            // and move any user-folder recording output to the Trash.
+            let tmpDir = fd.temporaryDirectory.standardizedFileURL.path
             var paths = [path]
             if currentType == .systemaudio { paths.append(path1) }
             for p in paths where !p.isEmpty && fd.fileExists(atPath: p) {
-                try? fd.trashItem(at: p.url, resultingItemURL: nil)
+                let std = URL(fileURLWithPath: p).standardizedFileURL.path
+                if std.hasPrefix(tmpDir) {
+                    try? fd.removeItem(atPath: p)
+                } else {
+                    try? fd.trashItem(at: p.url, resultingItemURL: nil)
+                }
             }
-            showNotification(title: "Recording Discarded".local, body: "The recording was moved to the Trash.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
+            if !quiet {
+                showNotification(title: "Recording Discarded".local, body: "The recording was moved to the Trash.".local, id: "quickrecorder.completed.\(UUID().uuidString)")
+            }
             return
         }
+        let alreadyNotifiedWriteError = (reason == "writeError")
         
         if currentType != .systemaudio {
             if let writer {
@@ -1214,7 +1229,7 @@ class SCContext {
                 finishWriter(writer, sessionStarted: hadSession) { ok in
                     if !ok {
                         print("Video writing failed with status: \(writer.status.rawValue), error: \(String(describing: writer.error))")
-                        reportSaveFailure(writer.error, type: currentType, recordingID: recordingID)
+                        reportSaveFailure(writer.error, type: currentType, recordingID: recordingID, notify: !alreadyNotifiedWriteError)
                         endFinalization()
                     } else if remuxVideo {
                         if !hasSpaceToMix(videoPath: path) {
@@ -1269,22 +1284,23 @@ class SCContext {
                         recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
                         DispatchQueue.main.async {
                             endFinalization()
-                            if !quiet && !ud.bool(forKey: "showPreview") {
+                            if quiet {
+                                // A script asked for no preview or trimmer.
+                            } else if trimAfter {
+                                AppDelegate.shared.openVideoTrimmer(url: path.url)
+                            } else if !ud.bool(forKey: "showPreview") {
                                 let title = "Recording Completed".local
                                 let body = String(format: "File saved to: %@".local, path)
                                 let id = "quickrecorder.completed.\(UUID().uuidString)"
                                 showNotification(title: title, body: body, id: id)
-                            } else if !quiet {
+                            } else {
                                 showPreview(path: path, image: previewImage)
-                            }
-                            if !quiet && trimAfter {
-                                AppDelegate.shared.openVideoTrimmer(url: path.url)
                             }
                         }
                     }
                 }
             } else {
-                reportSaveFailure(nil, type: currentType, recordingID: recordingID)
+                reportSaveFailure(nil, type: currentType, recordingID: recordingID, notify: !alreadyNotifiedWriteError)
             }
         } else {
             if hadMic {
@@ -1293,18 +1309,18 @@ class SCContext {
                     finishWriter(writer, sessionStarted: hadSession) { ok in
                         let error = writer.error
                         DispatchQueue.main.async {
-                            finalizeQmaRecording(path: path, micSaved: ok, hadSession: hadSession, sysAudioError: sysAudioError, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave) {
+                            finalizeQmaRecording(path: path, micSaved: ok, hadSession: hadSession, sysAudioError: sysAudioError, error: error, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError) {
                                 endFinalization()
                             }
                         }
                     }
                 } else {
-                    finalizeQmaRecording(path: path, micSaved: false, hadSession: hadSession, sysAudioError: sysAudioError, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave)
+                    finalizeQmaRecording(path: path, micSaved: false, hadSession: hadSession, sysAudioError: sysAudioError, error: nil, remux: remuxQma, recordingID: recordingID, quiet: quiet, copyToClipboard: copyOnSave, notifyOnFailure: !alreadyNotifiedWriteError)
                 }
             } else if audioFmt == AudioFormat.mp3.rawValue {
                 guard hadSession && sysAudioError == nil else {
                     if !hadSession && !path1.isEmpty { try? fd.removeItem(atPath: path1) }
-                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID)
+                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID, notify: !alreadyNotifiedWriteError)
                     return
                 }
                 beginFinalization()
@@ -1366,7 +1382,7 @@ class SCContext {
             } else {
                 guard hadSession && sysAudioError == nil else {
                     if !hadSession && !path.isEmpty { try? fd.removeItem(atPath: path) }
-                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID)
+                    reportSaveFailure(sysAudioError, type: currentType, recordingID: recordingID, notify: !alreadyNotifiedWriteError)
                     return
                 }
                 recordingSaved(path.url, type: currentType, recordingID: recordingID, copyToClipboard: copyOnSave, quiet: quiet)
@@ -1383,7 +1399,7 @@ class SCContext {
     }
     
     /// qma（系统声音 + 麦克风分轨）录制收尾：必须在麦克风写入器完成之后调用（主线程）
-    private static func finalizeQmaRecording(path: String, micSaved: Bool, hadSession: Bool, sysAudioError: Error?, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, onComplete: (() -> Void)? = nil) {
+    private static func finalizeQmaRecording(path: String, micSaved: Bool, hadSession: Bool, sysAudioError: Error?, error: Error?, remux: Bool, recordingID: String?, quiet: Bool, copyToClipboard: Bool = false, notifyOnFailure: Bool = true, onComplete: (() -> Void)? = nil) {
         guard micSaved && sysAudioError == nil else {
             let effectiveError = sysAudioError ?? error
             Analytics.recordingFailed(stage: "saving", step: "saving", type: .systemaudio, error: effectiveError,
@@ -1393,13 +1409,15 @@ class SCContext {
             if !hadSession && !path.isEmpty {
                 try? fd.removeItem(atPath: path)
             }
-            let body: String
-            if hadSession && !path.isEmpty && fd.fileExists(atPath: path) {
-                body = String(format: "File saved to: %@".local, path) + "\n" + err
-            } else {
-                body = err
+            if notifyOnFailure {
+                let body: String
+                if hadSession && !path.isEmpty && fd.fileExists(atPath: path) {
+                    body = String(format: "File saved to: %@".local, path) + "\n" + err
+                } else {
+                    body = err
+                }
+                showNotification(title: "Failed to save file".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
             }
-            showNotification(title: "Failed to save file".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
             onComplete?()
             return
         }

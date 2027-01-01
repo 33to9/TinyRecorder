@@ -123,7 +123,8 @@ struct SInfoButton: View {
                 .opacity(0.5)
         })
         .buttonStyle(.plain)
-        .onChange(of: isPresented) {_ in}
+        .help("More Info".local)
+        .accessibilityLabel(Text("More Info".local))
         .sheet(isPresented: $isPresented) {
             VStack(alignment: .trailing) {
                 GroupBox {

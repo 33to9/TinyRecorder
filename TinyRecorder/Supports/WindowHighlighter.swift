@@ -89,6 +89,8 @@ struct WindowStartBar: View {
                         .foregroundStyle(.blue)
                 })
                 .buttonStyle(.plain)
+                .help("Auto Stop Timer".local)
+                .accessibilityLabel(Text("Auto Stop Timer".local))
                 .padding(.top, 42.5)
                 .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
                     HStack {

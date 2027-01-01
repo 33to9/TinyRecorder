@@ -131,6 +131,7 @@ struct PreviewView: View {
                 })
                 .padding(6)
                 .help("Close")
+                .accessibilityLabel(Text("Close"))
             }
         }
         .frame(width: 292, height: 210)
@@ -766,6 +767,7 @@ private struct PreviewIconButton: View {
         .opacity((disabled && !isActive) ? 0.4 : 1.0)
         .onHover { hovered = $0 }
         .help(Text(verbatim: helpText))
+        .accessibilityLabel(Text(verbatim: helpText))
     }
 }
 

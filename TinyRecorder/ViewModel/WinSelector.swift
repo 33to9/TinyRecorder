@@ -332,6 +332,8 @@ struct WinSelector: View {
                             .foregroundStyle(.blue)
                     })
                     .buttonStyle(.plain)
+                    .help("Window Filter Options".local)
+                    .accessibilityLabel(Text("Window Filter Options".local))
                     .padding(.top, 42.5)
                     .popover(isPresented: $isPopoverShowing2, arrowEdge: .bottom, content: {
                         VStack(alignment: .leading) {
@@ -364,6 +366,8 @@ struct WinSelector: View {
                             .foregroundStyle(.blue)
                     })
                     .buttonStyle(.plain)
+                    .help("Auto Stop Timer".local)
+                    .accessibilityLabel(Text("Auto Stop Timer".local))
                     .padding(.top, 42.5)
                     .popover(isPresented: $isPopoverShowing, arrowEdge: .bottom, content: {
                         HStack {

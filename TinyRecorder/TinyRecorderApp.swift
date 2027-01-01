@@ -930,8 +930,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     /// First-run onboarding: permission → microphone → format → how to start.
     func showOnboarding() {
-        // 只复用还显示着的引导窗；关掉的窗口可能仍在 NSApp.windows 里，但状态停在旧步骤
-        if let existing = NSApp.windows.first(where: { $0.title == onboardingTitle && $0.isVisible }) {
+        // Reuse any active onboarding window (including one temporarily hidden via orderOut
+        // during the 15s macOS 12–14 permission wait) so we never create a second window or leak pollTimer.
+        if let existing = NSApp.windows.first(where: { $0.title == onboardingTitle && $0.contentView != nil }) {
             existing.makeKeyAndOrderFront(self)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -977,8 +978,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     /// Reopens the onboarding from its first step (Preferences → General).
     /// With screen recording already granted it starts at the microphone step.
     func replayOnboarding() {
-        // 引导窗正开着就直接带到前面，不打断当前进度
-        if !NSApp.windows.contains(where: { $0.title == onboardingTitle && $0.isVisible }) {
+        // 引导窗正开着（含权限等待期）就直接带到前面，不打断当前进度
+        if !NSApp.windows.contains(where: { $0.title == onboardingTitle && $0.contentView != nil }) {
             ud.removeObject(forKey: onboardingStepKey)
             onboardingIsReplay = true
         }
@@ -1720,55 +1721,61 @@ struct OnboardingMicrophoneStep: View {
     @State private var status = AVCaptureDevice.authorizationStatus(for: .audio)
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: status == .authorized ? "mic.circle.fill" : "mic.circle")
-                .font(.system(size: 36))
-                .foregroundStyle(status == .authorized ? Color.green : Color.accentColor)
-            Text("Record Your Voice?".local).font(.title2.bold())
-            Text("Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later.".local)
-                .multilineTextAlignment(.center)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: 380)
-            switch status {
-            case .authorized:
-                Label("Microphone allowed".local, systemImage: "checkmark.circle.fill")
-                    .foregroundColor(.green)
-                Toggle("Record microphone by default".local, isOn: $recordMic)
-                    .toggleStyle(.checkbox)
-                Button("Next".local) { next() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-            case .denied, .restricted:
-                Text("Microphone access was denied. You can allow it in System Settings → Privacy & Security → Microphone.".local)
-                    .font(.callout)
-                    .foregroundColor(.secondary)
+        ScrollView {
+            VStack(spacing: 14) {
+                Image(systemName: status == .authorized ? "mic.circle.fill" : "mic.circle")
+                    .font(.system(size: 36))
+                    .foregroundStyle(status == .authorized ? Color.green : Color.accentColor)
+                Text("Record Your Voice?".local).font(.title2.bold())
+                Text("Narrating a tutorial or a bug report? Allow the microphone now so your first recording isn't interrupted by a system prompt. You can skip this and turn it on later.".local)
                     .multilineTextAlignment(.center)
+                    .foregroundColor(.secondary)
                     .frame(maxWidth: 380)
-                Button("Open System Settings".local) {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
-                }
-                Button("Next".local) { next() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-            default:
-                Button("Allow Microphone".local) {
-                    AVCaptureDevice.requestAccess(for: .audio) { ok in
-                        Analytics.microphonePermission(granted: ok, context: "onboarding")
-                        DispatchQueue.main.async {
-                            status = AVCaptureDevice.authorizationStatus(for: .audio)
-                            if ok { recordMic = true }
+                switch status {
+                case .authorized:
+                    Label("Microphone allowed".local, systemImage: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Toggle("Record microphone by default".local, isOn: $recordMic)
+                        .toggleStyle(.checkbox)
+                    Button("Next".local) { next() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                case .denied, .restricted:
+                    Text("Microphone access was denied. You can allow it in System Settings → Privacy & Security → Microphone.".local)
+                        .font(.callout)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 380)
+                    Button("Open System Settings".local) {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                    }
+                    Button("Next".local) { next() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                default:
+                    Button("Allow Microphone".local) {
+                        AVCaptureDevice.requestAccess(for: .audio) { ok in
+                            Analytics.microphonePermission(granted: ok, context: "onboarding")
+                            DispatchQueue.main.async {
+                                status = AVCaptureDevice.authorizationStatus(for: .audio)
+                                if ok { recordMic = true }
+                            }
                         }
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    Button("Not Now".local) { next() }
+                        .buttonStyle(.link)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                Button("Not Now".local) { next() }
-                    .buttonStyle(.link)
             }
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            status = AVCaptureDevice.authorizationStatus(for: .audio)
+        }
     }
 }
 
@@ -1783,61 +1790,71 @@ struct OnboardingFormatStep: View {
     private var recommended: Encoder { hevcHardware ? .h265 : .h264 }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "film.stack")
-                .font(.system(size: 36))
-                .foregroundStyle(Color.accentColor)
-            Text("Recording Format".local).font(.title2.bold())
-            Text("Choose the default format for your recordings. You can change it any time in Preferences → Output.".local)
-                .multilineTextAlignment(.center)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: 380)
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Encoder".local).font(.headline)
-                    Picker("", selection: $encoder) {
-                        Text((recommended == .h265 ? "H.265 (Recommended)" : "H.265").local).tag(Encoder.h265)
-                        Text((recommended == .h264 ? "H.264 (Recommended)" : "H.264").local).tag(Encoder.h264)
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "film.stack")
+                    .font(.system(size: 36))
+                    .foregroundStyle(Color.accentColor)
+                Text("Recording Format".local).font(.title2.bold())
+                Text("Choose the default format for your recordings. You can change it any time in Preferences → Output.".local)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: 380)
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Encoder".local).font(.headline)
+                        Picker("", selection: $encoder) {
+                            Text((recommended == .h265 ? "H.265 (Recommended)" : "H.265").local).tag(Encoder.h265)
+                            Text((recommended == .h264 ? "H.264 (Recommended)" : "H.264").local).tag(Encoder.h264)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Text((encoder == .h265
+                              ? "Better quality and smaller files. Plays on Macs and iPhones; some older players or websites may not support it."
+                              : "Best compatibility with every player and website, but files are larger.").local)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if encoder == .h265 && !hevcHardware {
+                            Label("This Mac has no hardware H.265 encoder. Recording in H.265 will use much more CPU.".local,
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    Text((encoder == .h265
-                          ? "Better quality and smaller files. Plays on Macs and iPhones; some older players or websites may not support it."
-                          : "Best compatibility with every player and website, but files are larger.").local)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Format".local).font(.headline)
+                        Picker("", selection: $videoFormat) {
+                            Text("MP4").tag(VideoFormat.mp4)
+                            Text("MOV").tag(VideoFormat.mov)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
+                .disabled(withAlpha)
+                .frame(maxWidth: 380)
+                if withAlpha {
+                    Text("Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled.".local)
                         .font(.caption)
                         .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if encoder == .h265 && !hevcHardware {
-                        Label("This Mac has no hardware H.265 encoder. Recording in H.265 will use much more CPU.".local,
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 380)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Format".local).font(.headline)
-                    Picker("", selection: $videoFormat) {
-                        Text("MP4").tag(VideoFormat.mp4)
-                        Text("MOV").tag(VideoFormat.mov)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                HStack {
+                    Button("Back".local) { back() }
+                    Spacer()
+                    Button("Next".local) { next() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
                 }
+                .controlSize(.large)
+                .frame(maxWidth: 380)
             }
-            .disabled(withAlpha)
-            .frame(maxWidth: 380)
-            HStack {
-                Button("Back".local) { back() }
-                Spacer()
-                Button("Next".local) { next() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .controlSize(.large)
-            .frame(maxWidth: 380)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
         .onAppear {
             // 用户从没自己选过编码器时，预选本机推荐的那个；选过的保留
             let bundleID = Bundle.main.bundleIdentifier ?? "com.33to9.TinyRecorder"
@@ -1871,53 +1888,56 @@ struct OnboardingStartStep: View {
     @AppStorage(Analytics.enabledKey) private var shareUsageData: Bool = true
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "record.circle")
-                .font(.system(size: 36))
-                .foregroundStyle(Color.accentColor)
-            Text("You're Ready".local).font(.title2.bold())
-            VStack(alignment: .leading, spacing: 12) {
-                if showMenubar {
-                    hint(image: Image("TinyRecorderMenuBar").renderingMode(.template),
-                         text: "Click the TinyRecorder icon in the menu bar (top right of the screen) to start a recording.".local)
+        ScrollView {
+            VStack(spacing: 16) {
+                Image(systemName: "record.circle")
+                    .font(.system(size: 36))
+                    .foregroundStyle(Color.accentColor)
+                Text("You're Ready".local).font(.title2.bold())
+                VStack(alignment: .leading, spacing: 12) {
+                    if showMenubar {
+                        hint(image: Image("TinyRecorderMenuBar").renderingMode(.template),
+                             text: "Click the TinyRecorder icon in the menu bar (top right of the screen) to start a recording.".local)
+                    }
+                    if showOnDock {
+                        hint(icon: "dock.rectangle",
+                             text: "Or click TinyRecorder in the Dock to open the recording toolbar.".local)
+                    }
+                    hint(icon: "keyboard",
+                         text: "Tip: set global shortcuts in Preferences → Hotkey to start recording a screen, window or area with one key press.".local)
+                    hint(icon: "stop.circle",
+                         text: "While recording, click the stop button in the menu bar to finish. Recordings are saved to your Desktop by default.".local)
                 }
-                if showOnDock {
-                    hint(icon: "dock.rectangle",
-                         text: "Or click TinyRecorder in the Dock to open the recording toolbar.".local)
-                }
-                hint(icon: "keyboard",
-                     text: "Tip: set global shortcuts in Preferences → Hotkey to start recording a screen, window or area with one key press.".local)
-                hint(icon: "stop.circle",
-                     text: "While recording, click the stop button in the menu bar to finish. Recordings are saved to your Desktop by default.".local)
-            }
-            .frame(maxWidth: 380, alignment: .leading)
-            // Usage statistics are on by default, so say so before the first recording.
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle("Share Anonymous Usage Data".local, isOn: $shareUsageData)
-                    .toggleStyle(.checkbox)
-                    .onChange(of: shareUsageData) { Analytics.setEnabled($0) }
-                Text(usageDataNote)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                Link("Privacy Details".local, destination: privacyPageURL)
+                .frame(maxWidth: 380, alignment: .leading)
+                // Usage statistics are on by default, so say so before the first recording.
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Share Anonymous Usage Data".local, isOn: $shareUsageData)
+                        .toggleStyle(.checkbox)
+                        .onChange(of: shareUsageData) { Analytics.setEnabled($0) }
+                    Text(usageDataNote)
                     .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Link("Privacy Details".local, destination: privacyPageURL)
+                        .font(.caption)
+                }
+                .padding(10)
+                .frame(maxWidth: 380, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+                HStack {
+                    Button("Back".local) { back() }
+                    Spacer()
+                    Button("Open Preferences".local) { AppDelegate.shared.openSettingPanel() }
+                    Button("Start Recording".local) { finish() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
+                .controlSize(.large)
+                .frame(maxWidth: 432)
             }
-            .padding(10)
-            .frame(maxWidth: 380, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
-            HStack {
-                Button("Back".local) { back() }
-                Spacer()
-                Button("Open Preferences".local) { AppDelegate.shared.openSettingPanel() }
-                Button("Start Recording".local) { finish() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .controlSize(.large)
-            .frame(maxWidth: 432)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
     }
 
     private var usageDataNote: String {
@@ -2128,6 +2148,9 @@ func closeAllWindow(except: String = "") {
     ]
     if except.isEmpty || (!"Screen Cover".contains(except) && !"Mask Window".contains(except)) {
         WindowHighlighter.shared.stopMouseMonitor(closeMask: true)
+    }
+    if countdownPanel.isVisible && (except.isEmpty || !"Countdown Panel".local.contains(except)) {
+        cancelActiveCountdown(reason: "closed")
     }
     var closedAreaSelector = false
     for w in NSApp.windows where transientTitles.contains(w.title) {

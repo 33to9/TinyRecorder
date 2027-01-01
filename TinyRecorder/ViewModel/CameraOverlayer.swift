@@ -130,7 +130,11 @@ struct SwiftCameraView: View {
                         }
                         .opacity(hover ? 0.8 : 0.2)
                         .onHover{ hovering in hover = hovering }
-                    }).buttonStyle(.plain).padding(10)
+                    })
+                    .buttonStyle(.plain)
+                    .help((type == .idevice ? "Close" : "Flip Camera").local)
+                    .accessibilityLabel(Text((type == .idevice ? "Close" : "Flip Camera").local))
+                    .padding(10)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .mask(Group { if isCircle { Circle() } else { Rectangle() } })
@@ -182,7 +186,6 @@ struct CameraPopoverView: View {
     @State private var devices = SCContext.getiDevice()
     @State private var hoveredCameraID: String?
     @State private var hoveredDeviceID: String?
-    @State private var disabled = false
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     var appDelegate = AppDelegate.shared
     

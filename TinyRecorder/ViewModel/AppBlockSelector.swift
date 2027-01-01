@@ -16,14 +16,18 @@ struct BundleSelector: View {
         ZStack(alignment: Alignment(horizontal: .trailing, vertical: .bottom)) {
             List(Bundles, id: \.self) { item in
                 HStack{
-                    Image(systemName: "minus.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.red)
-                        .onTapGesture {
-                            if let index = Bundles.firstIndex(of: item) {
-                                _ = withAnimation { Bundles.remove(at: index) }
-                            }
+                    Button(action: {
+                        if let index = Bundles.firstIndex(of: item) {
+                            _ = withAnimation { Bundles.remove(at: index) }
                         }
+                    }, label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                    })
+                    .buttonStyle(.plain)
+                    .help("Remove".local)
+                    .accessibilityLabel(Text("Remove".local))
                     Text(item.displayName).font(.system(size: 12))
                 }
             }
@@ -33,7 +37,11 @@ struct BundleSelector: View {
                 Image(systemName: "plus.square.fill")
                     .font(.system(size: 20))
                     .foregroundStyle(.secondary)
-            }.buttonStyle(.plain).offset(y: -1)
+            }
+            .buttonStyle(.plain)
+            .help("Add Application".local)
+            .accessibilityLabel(Text("Add Application".local))
+            .offset(y: -1)
         }
         .onAppear {
             if let savedData = ud.data(forKey: "hiddenApps"),

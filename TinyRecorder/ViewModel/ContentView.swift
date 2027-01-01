@@ -167,6 +167,8 @@ struct ContentView: View {
                         .onHover{ hovering in xmarkGlowing = hovering }
                 })
                 .buttonStyle(.plain)
+                .help("Close".local)
+                .accessibilityLabel(Text("Close".local))
                 .padding([.horizontal, .top], 7)
             }
         }
@@ -187,6 +189,9 @@ struct SelectorView: View {
             Text(title)
                 .opacity(0.95)
                 .font(.system(size: 12))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 4)
                 .offset(y: title == "System Audio".local ? -3.5 : 0)
             ZStack {
                 if title == "System Audio".local {
@@ -242,6 +247,8 @@ struct ToolbarMicControlView: View {
                 }
             }
             .buttonStyle(.plain)
+            .help("Record Microphone".local)
+            .accessibilityLabel(Text("Record Microphone".local))
             .onChange(of: recordMic) { newValue in
                 micCheckTask?.cancel()
                 guard isWindowVisible else {
@@ -277,6 +284,8 @@ struct ToolbarMicControlView: View {
                     }.compositingGroup()
                 }
                 .buttonStyle(.plain)
+                .help("Compatibility Warning".local)
+                .accessibilityLabel(Text("Compatibility Warning".local))
                 .frame(width: 18).fixedSize()
                 .padding(.leading, 3)
             } else {

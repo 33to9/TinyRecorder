@@ -82,7 +82,7 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
     static let fixedSize = NSSize(width: 640, height: 560)
 
     final class WindowWatcherView: NSView {
-        private var configuredWindow: NSWindow?
+        private weak var configuredWindow: NSWindow?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let w = window, w !== configuredWindow else { return }

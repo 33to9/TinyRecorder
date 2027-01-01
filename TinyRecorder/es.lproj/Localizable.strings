@@ -428,6 +428,14 @@
 "Live microphone input level" = "Nivel de entrada del micrófono en directo";
 "Live system audio level" = "Nivel de audio del sistema en directo";
 "Microphone Muted" = "Micrófono silenciado";
+"Add Application" = "Añadir aplicación";
+"Auto Stop Timer" = "Temporizador de detención automática";
+"Flip Camera" = "Voltear cámara";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "El formato está bloqueado en H.265 / MOV mientras \"Grabar con canal alfa\" esté activado.";
+"More Info" = "Más información";
+"Record Microphone" = "Grabar micrófono";
+"Remove" = "Eliminar";
+"Window Filter Options" = "Opciones de filtro de ventanas";
 "Microphone Gain" = "Ganancia del micrófono";
 "No Shortcuts Found" = "No se encontraron atajos";
 "None" = "Ninguno";

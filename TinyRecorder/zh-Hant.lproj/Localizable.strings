@@ -454,6 +454,14 @@
 "Live microphone input level" = "即時麥克風輸入音量";
 "Live system audio level" = "即時系統音量";
 "Microphone Muted" = "麥克風已靜音";
+"Add Application" = "加入應用程式";
+"Auto Stop Timer" = "定時停止";
+"Flip Camera" = "鏡像翻轉攝影機";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "開啟「錄製 Alpha 色版」時，格式會鎖定為 H.265 / MOV。";
+"More Info" = "更多說明";
+"Record Microphone" = "錄製麥克風";
+"Remove" = "移除";
+"Window Filter Options" = "視窗篩選選項";
 "Microphone Gain" = "麥克風增益";
 "No Shortcuts Found" = "找不到捷徑";
 "None" = "無";
