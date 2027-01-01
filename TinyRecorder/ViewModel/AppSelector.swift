@@ -501,48 +501,44 @@ struct OptionsView: View {
     }
 }
 
-/// Isolated 12 Hz pre-record microphone meter backed by TimelineView (zero timer wakeups
-/// when microphone recording is unchecked).
-private struct PreRecordMicMeterView: View {
+/// Isolated 16 Hz pre-record microphone waveform meter backed by TimelineView (zero timer
+/// wakeups when microphone recording is unchecked).
+struct PreRecordMicMeterView: View {
     let enabled: Bool
+    var barWidth: CGFloat = 2.5
+    var spacing: CGFloat = 2.0
+    var maxHeight: CGFloat = 12.0
+    var minHeight: CGFloat = 2.5
+
+    private static let activeGreen = Color(red: 0.22, green: 0.80, blue: 0.36)
 
     var body: some View {
         if enabled {
-            TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { _ in
-                let lvl = AudioLevelMonitor.shared.readPreviewLevel()
-                PreRecordMicMeterBars(litBars: quantizedBars(lvl), isHot: lvl > 0.85)
+            TimelineView(.periodic(from: .now, by: 1.0 / 16.0)) { _ in
+                AudioWaveformBarsView(
+                    bars: AudioLevelMonitor.shared.readPreviewBars(),
+                    barWidth: barWidth,
+                    spacing: spacing,
+                    maxHeight: maxHeight,
+                    minHeight: minHeight,
+                    activeColor: Self.activeGreen,
+                    hotColor: .orange,
+                    idleColor: Color.secondary.opacity(0.32)
+                )
             }
+            .help("Live microphone input level".local)
         } else {
-            PreRecordMicMeterBars(litBars: 0, isHot: false)
+            AudioWaveformBarsView(
+                bars: .zero,
+                barWidth: barWidth,
+                spacing: spacing,
+                maxHeight: maxHeight,
+                minHeight: minHeight,
+                activeColor: Self.activeGreen,
+                hotColor: .orange,
+                idleColor: Color.secondary.opacity(0.32)
+            )
+            .help("Live microphone input level".local)
         }
-    }
-
-    private func quantizedBars(_ level: Float) -> Int {
-        if level >= 0.71 { return 4 }
-        if level >= 0.49 { return 3 }
-        if level >= 0.27 { return 2 }
-        if level >= 0.05 { return 1 }
-        return 0
-    }
-}
-
-private struct PreRecordMicMeterBars: View, Equatable {
-    let litBars: Int
-    let isHot: Bool
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 1.5) {
-            ForEach(0..<4, id: \.self) { idx in
-                let lit = idx < litBars
-                let barHeight: CGFloat = CGFloat(4 + idx * 2)
-                let color: Color = (idx == 3 && isHot) ? .orange : .green
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(lit ? color : Color.secondary.opacity(0.28))
-                    .frame(width: 2.5, height: barHeight)
-            }
-        }
-        .frame(width: 15, height: 11, alignment: .bottom)
-        .help("Live microphone input level".local)
-        .accessibilityHidden(true)
     }
 }

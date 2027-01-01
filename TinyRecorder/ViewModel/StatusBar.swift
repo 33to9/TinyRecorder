@@ -149,6 +149,8 @@ struct StatusBarItem: View {
                                         .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
                                         LiveMicControlView(isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused, showBars: false)
+                                    } else if SCContext.streamType == .systemaudio {
+                                        LiveMiniAudioIndicator(kind: .system, isMuted: false, isPaused: popoverState.isPaused)
                                     }
                                 } else {
                                     Button(action:{
@@ -183,6 +185,13 @@ struct StatusBarItem: View {
                                     .foregroundStyle(.white)
                                     .font(.system(size: 15).monospaced())
                                     .offset(x: 0.5)
+                                if SCContext.streamType != .idevice {
+                                    if SCContext.recMic {
+                                        LiveMiniAudioIndicator(kind: .mic, isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused)
+                                    } else if SCContext.streamType == .systemaudio {
+                                        LiveMiniAudioIndicator(kind: .system, isMuted: false, isPaused: popoverState.isPaused)
+                                    }
+                                }
                             }
                         } else {
                             Group {
@@ -215,6 +224,8 @@ struct StatusBarItem: View {
                                         .accessibilityLabel(Text((popoverState.isPaused ? "Resume Recording" : "Pause Recording").local))
                                     if SCContext.recMic {
                                         LiveMicControlView(isMuted: popoverState.isMicMuted, isPaused: popoverState.isPaused, showBars: true)
+                                    } else if SCContext.streamType == .systemaudio {
+                                        LiveSystemAudioMeterView(isPaused: popoverState.isPaused)
                                     }
                                 }
                                 Text(recordingLength)
@@ -414,7 +425,42 @@ func updateStatusBar() {
     }
 }
 
-/// Isolated 12 Hz microphone mute toggle and mini level meter backed by TimelineView so
+/// Reusable 4-bar center-aligned dynamic audio waveform.
+/// Capsule bars rest as subtle dots when quiet and expand smoothly with audio energy.
+struct AudioWaveformBarsView: View, Equatable {
+    let bars: WaveformBars
+    var barWidth: CGFloat = 2.75
+    var spacing: CGFloat = 2.0
+    var maxHeight: CGFloat = 14.0
+    var minHeight: CGFloat = 3.0
+    var activeColor: Color = Color(red: 0.30, green: 0.94, blue: 0.50)
+    var hotColor: Color = .yellow
+    var idleColor: Color = Color.white.opacity(0.32)
+
+    private var totalWidth: CGFloat {
+        barWidth * 4 + spacing * 3
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: spacing) {
+            ForEach(0..<4, id: \.self) { idx in
+                let raw = bars[idx]
+                let active = raw > 0.03
+                let shaped = active ? CGFloat(powf(min(1, raw), 0.82)) : 0
+                let height = minHeight + shaped * (maxHeight - minHeight)
+                let fill: Color = active ? (raw > 0.85 ? hotColor : activeColor) : idleColor
+                Capsule()
+                    .fill(fill)
+                    .frame(width: barWidth, height: height)
+            }
+        }
+        .frame(width: totalWidth, height: maxHeight, alignment: .center)
+        .animation(.linear(duration: 0.055), value: bars)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Isolated 16 Hz microphone mute toggle and dynamic waveform meter backed by TimelineView so
 /// parent timer redraws never thrash RunLoop timers and muted/paused states use zero wakeups.
 private struct LiveMicControlView: View {
     let isMuted: Bool
@@ -425,33 +471,23 @@ private struct LiveMicControlView: View {
 
     var body: some View {
         if isActive {
-            TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { _ in
-                let level = AudioLevelMonitor.shared.readLiveLevel()
+            TimelineView(.periodic(from: .now, by: 1.0 / 16.0)) { _ in
                 LiveMicControlBody(
                     isMuted: false,
                     showBars: showBars,
-                    litBars: quantizedBars(level),
-                    isHot: level > 0.85
+                    bars: AudioLevelMonitor.shared.readLiveBars()
                 )
             }
         } else {
-            LiveMicControlBody(isMuted: isMuted, showBars: showBars, litBars: 0, isHot: false)
+            LiveMicControlBody(isMuted: isMuted, showBars: showBars, bars: .zero)
         }
-    }
-
-    private func quantizedBars(_ level: Float) -> Int {
-        if level >= 0.66 { return 3 }
-        if level >= 0.36 { return 2 }
-        if level >= 0.06 { return 1 }
-        return 0
     }
 }
 
 private struct LiveMicControlBody: View, Equatable {
     let isMuted: Bool
     let showBars: Bool
-    let litBars: Int
-    let isHot: Bool
+    let bars: WaveformBars
 
     var body: some View {
         HStack(spacing: 3) {
@@ -460,25 +496,118 @@ private struct LiveMicControlBody: View, Equatable {
             }, label: {
                 Image(systemName: isMuted ? "mic.slash.circle.fill" : "mic.circle.fill")
                     .font(.system(size: 16))
-                    .foregroundStyle(isMuted ? .red : (!showBars && litBars > 0 ? .green : .white))
+                    .foregroundStyle(isMuted ? .red : (!showBars && bars.isActive ? Color(red: 0.30, green: 0.94, blue: 0.50) : .white))
                     .frame(width: 16, alignment: .center)
             })
             .buttonStyle(.plain)
             .help((isMuted ? "Unmute Microphone" : "Mute Microphone").local)
             .accessibilityLabel(Text((isMuted ? "Unmute Microphone" : "Mute Microphone").local))
             if showBars {
-                HStack(alignment: .bottom, spacing: 1.5) {
-                    ForEach(0..<3, id: \.self) { idx in
-                        let lit = idx < litBars
-                        let barHeight: CGFloat = CGFloat(4 + idx * 3)
-                        let activeColor: Color = (idx == 2 && isHot) ? .yellow : .green
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(lit ? activeColor : Color.white.opacity(0.28))
-                            .frame(width: 2.5, height: barHeight)
-                    }
+                AudioWaveformBarsView(
+                    bars: bars,
+                    barWidth: 2.75,
+                    spacing: 2.0,
+                    maxHeight: 14.0,
+                    minHeight: 3.0,
+                    activeColor: Color(red: 0.30, green: 0.94, blue: 0.50),
+                    hotColor: .yellow,
+                    idleColor: Color.white.opacity(0.32)
+                )
+            }
+        }
+    }
+}
+
+/// Live 16 Hz system-audio waveform meter for pure System Audio recording (zero wakeups when paused).
+private struct LiveSystemAudioMeterView: View {
+    let isPaused: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "waveform")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(isPaused ? 0.55 : 0.92))
+                .frame(width: 13, alignment: .center)
+            if isPaused {
+                AudioWaveformBarsView(
+                    bars: .zero,
+                    barWidth: 2.75,
+                    spacing: 2.0,
+                    maxHeight: 14.0,
+                    minHeight: 3.0,
+                    activeColor: Color(red: 0.35, green: 0.92, blue: 0.98),
+                    hotColor: .yellow,
+                    idleColor: Color.white.opacity(0.32)
+                )
+            } else {
+                TimelineView(.periodic(from: .now, by: 1.0 / 16.0)) { _ in
+                    AudioWaveformBarsView(
+                        bars: AudioLevelMonitor.shared.readSystemBars(),
+                        barWidth: 2.75,
+                        spacing: 2.0,
+                        maxHeight: 14.0,
+                        minHeight: 3.0,
+                        activeColor: Color(red: 0.35, green: 0.92, blue: 0.98),
+                        hotColor: .yellow,
+                        idleColor: Color.white.opacity(0.32)
+                    )
                 }
-                .frame(width: 10, height: 12, alignment: .bottom)
-                .accessibilityHidden(true)
+            }
+        }
+        .help("Live system audio level".local)
+        .accessibilityLabel(Text("Live system audio level".local))
+    }
+}
+
+/// Compact 4-bar waveform (or muted mic badge) shown beside the timer in mini status bar mode.
+private struct LiveMiniAudioIndicator: View {
+    enum Kind {
+        case mic
+        case system
+    }
+
+    let kind: Kind
+    let isMuted: Bool
+    let isPaused: Bool
+
+    private var activeColor: Color {
+        kind == .mic
+            ? Color(red: 0.30, green: 0.94, blue: 0.50)
+            : Color(red: 0.35, green: 0.92, blue: 0.98)
+    }
+
+    var body: some View {
+        if kind == .mic && isMuted {
+            Image(systemName: "mic.slash.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.red)
+                .frame(width: 14, height: 11, alignment: .center)
+                .accessibilityLabel(Text("Mute Microphone".local))
+        } else if isPaused {
+            AudioWaveformBarsView(
+                bars: .zero,
+                barWidth: 2.2,
+                spacing: 1.7,
+                maxHeight: 11.0,
+                minHeight: 2.5,
+                activeColor: activeColor,
+                hotColor: .yellow,
+                idleColor: Color.white.opacity(0.32)
+            )
+        } else {
+            TimelineView(.periodic(from: .now, by: 1.0 / 16.0)) { _ in
+                AudioWaveformBarsView(
+                    bars: kind == .mic
+                        ? AudioLevelMonitor.shared.readLiveBars()
+                        : AudioLevelMonitor.shared.readSystemBars(),
+                    barWidth: 2.2,
+                    spacing: 1.7,
+                    maxHeight: 11.0,
+                    minHeight: 2.5,
+                    activeColor: activeColor,
+                    hotColor: .yellow,
+                    idleColor: Color.white.opacity(0.32)
+                )
             }
         }
     }

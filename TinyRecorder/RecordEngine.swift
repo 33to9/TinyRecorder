@@ -39,6 +39,8 @@ extension AppDelegate {
         SCContext.recCopyToClipboard = false
         SCContext.discardRequested = false
         SCContext.autoStop = 0
+        AudioLevelMonitor.shared.resetLive()
+        AudioLevelMonitor.shared.resetSystem()
         MicPreviewMonitor.shared.setRecordingSuspended(false)
         Analytics.startFailed(step: step, type: failedType, error: error, reason: analyticsReason)
         SCContext.savingFinished(recordingID: recordingID, file: nil, error: reason.local)
@@ -1245,6 +1247,9 @@ extension AppDelegate {
                     }
                     SCContext.markSessionStarted()
                 }
+                if !SCContext.recMic {
+                    AudioLevelMonitor.shared.pushSystemLevel(AudioMeter.measureLevel(from: SampleBuffer))
+                }
                 guard let samples = SampleBuffer.asPCMBuffer else { return }
                 do {
                     try SCContext.audioFile?.write(from: samples)
@@ -1569,18 +1574,93 @@ extension AVAudioPCMBuffer {
     }
 }
 
-// MARK: - Microphone Level Meter, Soft-Clip Gain & Pre-Record Preview
+// MARK: - Microphone & System Audio Waveform Meter, Soft-Clip Gain & Pre-Record Preview
 
-/// Lock-protected scalar store bridging real-time audio callbacks to low-frequency (12 Hz)
-/// SwiftUI meters without touching MainActor or dispatching per audio buffer.
+/// 4-bar normalized waveform snapshot (values in 0...1) shared between audio callbacks and UI.
+struct WaveformBars: Equatable {
+    var b0: Float
+    var b1: Float
+    var b2: Float
+    var b3: Float
+
+    static let zero = WaveformBars(b0: 0, b1: 0, b2: 0, b3: 0)
+
+    var isActive: Bool {
+        b0 > 0.03 || b1 > 0.03 || b2 > 0.03 || b3 > 0.03
+    }
+
+    var peak: Float {
+        max(max(b0, b1), max(b2, b3))
+    }
+
+    subscript(index: Int) -> Float {
+        switch index {
+        case 0: return b0
+        case 1: return b1
+        case 2: return b2
+        default: return b3
+        }
+    }
+}
+
+/// Lock-protected rolling waveform store bridging real-time audio callbacks to low-frequency
+/// (16 Hz) SwiftUI meters without touching MainActor or dispatching per audio buffer.
 final class AudioLevelMonitor: @unchecked Sendable {
     static let shared = AudioLevelMonitor()
 
+    private struct ChannelState {
+        var history: (Float, Float, Float, Float) = (0, 0, 0, 0)
+        var pendingPeak: Float = 0
+        var lastPushAt: CFAbsoluteTime = 0
+        var lastShiftAt: CFAbsoluteTime = 0
+
+        mutating func push(_ rawLevel: Float, at now: CFAbsoluteTime) {
+            let clamped = min(max(rawLevel, 0), 1)
+            if lastPushAt == 0 || (now - lastPushAt) >= 0.26 {
+                history = (0, 0, 0, clamped)
+                pendingPeak = clamped
+                lastShiftAt = now
+                lastPushAt = now
+                return
+            }
+            if clamped > pendingPeak {
+                pendingPeak = clamped
+            }
+            // Advance the 4-bar window every ~50 ms so speech/audio visibly ripples across bars.
+            if (now - lastShiftAt) >= 0.05 {
+                history = (history.1, history.2, history.3, pendingPeak)
+                pendingPeak = clamped
+                lastShiftAt = now
+            }
+            lastPushAt = now
+        }
+
+        func read(at now: CFAbsoluteTime) -> WaveformBars {
+            let age = now - lastPushAt
+            guard lastPushAt > 0, age >= 0, age < 0.26 else { return .zero }
+            let decay: Float = age > 0.06 ? expf(-Float(age - 0.06) / 0.07) : 1.0
+            let latest = max(history.3, pendingPeak)
+            // Subtle center-weighted silhouette keeps steady tones expressive while speech ripples naturally.
+            return WaveformBars(
+                b0: min(1, history.0 * 0.76 * decay),
+                b1: min(1, history.1 * 1.00 * decay),
+                b2: min(1, history.2 * 0.92 * decay),
+                b3: min(1, latest * 0.76 * decay)
+            )
+        }
+
+        mutating func reset() {
+            history = (0, 0, 0, 0)
+            pendingPeak = 0
+            lastPushAt = 0
+            lastShiftAt = 0
+        }
+    }
+
     private let lock: os_unfair_lock_t
-    private var liveLevel: Float = 0
-    private var liveUpdatedAt: CFAbsoluteTime = 0
-    private var previewLevel: Float = 0
-    private var previewUpdatedAt: CFAbsoluteTime = 0
+    private var live = ChannelState()
+    private var system = ChannelState()
+    private var preview = ChannelState()
     private var _gain: Float = 1.0
 
     private init() {
@@ -1614,56 +1694,65 @@ final class AudioLevelMonitor: @unchecked Sendable {
     }
 
     func pushLiveLevel(_ level: Float) {
-        let clamped = min(max(level, 0), 1)
         let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let age = now - liveUpdatedAt
-        let decayed: Float = (age >= 0 && age < 0.35) ? liveLevel * Float(max(0, 1.0 - age / 0.35)) : 0
-        liveLevel = max(clamped, decayed * 0.8)
-        liveUpdatedAt = now
+        live.push(level, at: now)
         os_unfair_lock_unlock(lock)
     }
 
-    func readLiveLevel() -> Float {
+    func readLiveBars() -> WaveformBars {
         let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let age = now - liveUpdatedAt
-        let val: Float = (age >= 0 && age < 0.35) ? liveLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        let bars = live.read(at: now)
         os_unfair_lock_unlock(lock)
-        return val
+        return bars
     }
 
     func resetLive() {
         os_unfair_lock_lock(lock)
-        liveLevel = 0
-        liveUpdatedAt = 0
+        live.reset()
+        os_unfair_lock_unlock(lock)
+    }
+
+    func pushSystemLevel(_ level: Float) {
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        system.push(level, at: now)
+        os_unfair_lock_unlock(lock)
+    }
+
+    func readSystemBars() -> WaveformBars {
+        let now = CFAbsoluteTimeGetCurrent()
+        os_unfair_lock_lock(lock)
+        let bars = system.read(at: now)
+        os_unfair_lock_unlock(lock)
+        return bars
+    }
+
+    func resetSystem() {
+        os_unfair_lock_lock(lock)
+        system.reset()
         os_unfair_lock_unlock(lock)
     }
 
     func pushPreviewLevel(_ level: Float) {
-        let clamped = min(max(level, 0), 1)
         let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let age = now - previewUpdatedAt
-        let decayed: Float = (age >= 0 && age < 0.35) ? previewLevel * Float(max(0, 1.0 - age / 0.35)) : 0
-        previewLevel = max(clamped, decayed * 0.8)
-        previewUpdatedAt = now
+        preview.push(level, at: now)
         os_unfair_lock_unlock(lock)
     }
 
-    func readPreviewLevel() -> Float {
+    func readPreviewBars() -> WaveformBars {
         let now = CFAbsoluteTimeGetCurrent()
         os_unfair_lock_lock(lock)
-        let age = now - previewUpdatedAt
-        let val: Float = (age >= 0 && age < 0.35) ? previewLevel * Float(max(0, 1.0 - age / 0.35)) : 0
+        let bars = preview.read(at: now)
         os_unfair_lock_unlock(lock)
-        return val
+        return bars
     }
 
     func resetPreview() {
         os_unfair_lock_lock(lock)
-        previewLevel = 0
-        previewUpdatedAt = 0
+        preview.reset()
         os_unfair_lock_unlock(lock)
     }
 }

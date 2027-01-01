@@ -467,6 +467,7 @@ class SCContext {
         refreshRecordingMainMenu()
         if paused {
             AudioLevelMonitor.shared.resetLive()
+            AudioLevelMonitor.shared.resetSystem()
             // 暂停时精确记下已录时长（界面计时器 0.5 秒刷新一次，不能用它最后一次的值）
             timePassed = Date.now.timeIntervalSince(startTime ?? Date.now)
         } else {
@@ -511,6 +512,8 @@ class SCContext {
             micTapFormat = nil
         }
         micConfigGeneration += 1
+        AudioLevelMonitor.shared.resetLive()
+        AudioLevelMonitor.shared.resetSystem()
         discardRequested = false
         filePath = nil
         filePath1 = nil
@@ -773,6 +776,8 @@ class SCContext {
             recCopyToClipboard = false
             discardRequested = false
             autoStop = 0
+            AudioLevelMonitor.shared.resetLive()
+            AudioLevelMonitor.shared.resetSystem()
             MicPreviewMonitor.shared.setRecordingSuspended(false)
             Analytics.recordingCancelled(step: "starting", reason: reason, id: recordingID)
             savingFinished(recordingID: recordingID, file: nil, error: nil)
@@ -1039,6 +1044,8 @@ class SCContext {
         startTime = nil
         streamType = nil
         firstFrame = nil
+        AudioLevelMonitor.shared.resetLive()
+        AudioLevelMonitor.shared.resetSystem()
         MicPreviewMonitor.shared.setRecordingSuspended(false)
         let closeOverlays = {
             closeRecordingController()
@@ -1229,13 +1236,21 @@ class SCContext {
                         n += 1
                     } while fd.fileExists(atPath: saveURL.path)
                 }
-                audioPlayerManager.saveFile(saveURL, saveAsMP3: exportMP3, quiet: quiet) { exportedURL, exportError in
+                audioPlayerManager.saveFile(saveURL, saveAsMP3: exportMP3, quiet: quiet, notifyOnCompletion: false) { exportedURL, exportError in
                     if let exportedURL {
                         Analytics.recordingSaved(.systemaudio, id: recordingID)
                         savingFinished(recordingID: recordingID, file: exportedURL, error: nil)
                         copyRecordingToClipboard(exportedURL, force: copyToClipboard)
                         if !quiet && fd.fileExists(atPath: exportedURL.path) {
                             PostRecordAction.runIfConfigured(for: exportedURL, type: .systemaudio)
+                        }
+                        if !quiet && !ud.bool(forKey: "showPreview") {
+                            let title = "Recording Completed".local
+                            let body = String(format: "File saved to: %@".local, exportedURL.path)
+                            let id = "quickrecorder.completed.\(UUID().uuidString)"
+                            showNotification(title: title, body: body, id: id)
+                        } else if !quiet {
+                            showPreview(path: exportedURL.path, image: NSImage(named: "audioIcon"))
                         }
                     } else {
                         // Fall back to keeping the .qma package if mixing failed
@@ -1244,6 +1259,9 @@ class SCContext {
                         copyRecordingToClipboard(fileURL, force: copyToClipboard)
                         if !quiet && fd.fileExists(atPath: fileURL.path) {
                             PostRecordAction.runIfConfigured(for: fileURL, type: .systemaudio)
+                        }
+                        if !quiet && ud.bool(forKey: "showPreview") {
+                            showPreview(path: fileURL.path, image: NSImage(named: "qmaIcon"))
                         }
                         if let exportError {
                             print("Failed to mix .qma audio tracks: \(exportError.localizedDescription)")
@@ -1260,6 +1278,9 @@ class SCContext {
                 }
                 let body = String(format: "File saved to: %@".local, path) + "\n" + error.localizedDescription
                 showNotification(title: "Failed to mix audio tracks".local, body: body, id: "quickrecorder.error.\(UUID().uuidString)")
+                if !quiet && ud.bool(forKey: "showPreview") {
+                    showPreview(path: path, image: NSImage(named: "qmaIcon"))
+                }
                 onComplete?()
             }
         } else {

@@ -579,7 +579,7 @@ class AudioPlayerManager: ObservableObject {
         }
     }
     
-    func saveFile(_ url: URL, saveAsMP3: Bool = false, quiet: Bool = false, completion: ((URL?, Error?) -> Void)? = nil) {
+    func saveFile(_ url: URL, saveAsMP3: Bool = false, quiet: Bool = false, notifyOnCompletion: Bool = true, completion: ((URL?, Error?) -> Void)? = nil) {
         let finalURL: URL
         let renderURL: URL
         if saveAsMP3 {
@@ -651,7 +651,7 @@ class AudioPlayerManager: ObservableObject {
                         }
                         do {
                             try await SCContext.m4a2mp3(inputUrl: renderURL, outputUrl: finalURL)
-                            if !quiet {
+                            if !quiet && notifyOnCompletion {
                                 SCContext.showNotification(
                                     title: "Recording Completed".local,
                                     body: String(format: "File saved to: %@".local, finalURL.path),
@@ -666,7 +666,7 @@ class AudioPlayerManager: ObservableObject {
                     }
                 } else {
                     DispatchQueue.main.async { self.exporting = false }
-                    if !quiet {
+                    if !quiet && notifyOnCompletion {
                         SCContext.showNotification(
                             title: "Recording Completed".local,
                             body: String(format: "File saved to: %@".local, finalURL.path),

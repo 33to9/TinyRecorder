@@ -2126,8 +2126,12 @@ func getStatusBarWidth(forceExpanded: Bool = false) -> CGFloat {
     case .window: width = mini ? 78.0 : 114.0
     default: width = mini ? 78.0 : 158.0
     }
-    if SCContext.streamType != nil && SCContext.recMic && SCContext.streamType != .idevice {
-        width += mini ? 20.0 : 32.0
+    if SCContext.streamType != nil && SCContext.streamType != .idevice {
+        if SCContext.recMic {
+            width += mini ? 20.0 : 38.0
+        } else if SCContext.streamType == .systemaudio {
+            width += mini ? 18.0 : 34.0
+        }
     }
     return width
 }

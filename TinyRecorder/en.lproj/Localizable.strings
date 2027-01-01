@@ -426,6 +426,7 @@
 "Custom Script" = "Custom Script";
 "Exit code %d" = "Exit code %d";
 "Live microphone input level" = "Live microphone input level";
+"Live system audio level" = "Live system audio level";
 "Microphone Gain" = "Microphone Gain";
 "No Shortcuts Found" = "No Shortcuts Found";
 "None" = "None";

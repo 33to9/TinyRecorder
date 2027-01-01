@@ -13,10 +13,6 @@ struct ContentView: View {
     var fromStatusBar = false
     @State private var xmarkGlowing = false
     @State private var isPopoverShowing = false
-    @State private var micList = SCContext.getMicrophone()
-    @AppStorage("enableAEC") private var enableAEC: Bool = false
-    @AppStorage("recordMic") private var recordMic: Bool = false
-    @AppStorage("micDevice") private var micDevice: String = "default"
     @AppStorage("showOnDock") private var showOnDock: Bool = true
     @AppStorage("showMenubar") private var showMenubar: Bool = true
     @ObservedObject private var sparkleDelegate = SparkleUpdaterDelegate.shared
@@ -78,101 +74,7 @@ struct ContentView: View {
                             }, label: {
                                 SelectorView(title: "System Audio".local, symbol: "waveform").cornerRadius(8)
                             }).buttonStyle(.plain)
-                            Button {} label: {
-                                HStack(spacing: -2) {
-                                    Button {
-                                        recordMic.toggle()
-                                    } label: {
-                                        ZStack {
-                                            Image(systemName: "square.fill")
-                                                .font(.system(size: 15, weight: .medium))
-                                                .foregroundColor(.primary)
-                                                .colorInvert()
-                                                .opacity(0.2)
-                                            Image(systemName: recordMic ? "checkmark.square" : "square")
-                                                .font(.system(size: 16, weight: .medium))
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .onChange(of: recordMic) { _ in  Task { await SCContext.performMicCheck() }}
-                                    .onAppear{ if micList.isEmpty { recordMic = false } }
-                                    .disabled(micList.isEmpty)
-                                    if micDevice != "default" && enableAEC && recordMic{
-                                        Button {
-                                            let alert = createAlert(
-                                                title: "Compatibility Warning".local,
-                                                message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
-                                                button1: "OK".local, button2: "System Preferences".local)
-                                            if alert.runModal() == .alertSecondButtonReturn {
-                                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
-                                            }
-                                        } label: {
-                                            ZStack {
-                                                Image(systemName: "circle.fill").font(.system(size: 15))
-                                                Image(systemName: "exclamationmark")
-                                                    .font(.system(size: 11.5, weight: .black))
-                                                    .foregroundColor(.black)
-                                                    .blendMode(.destinationOut)
-                                            }.compositingGroup()
-                                        }
-                                        .buttonStyle(.plain)
-                                        .frame(width: 24).fixedSize()
-                                        .padding(.leading, 1)
-                                    } else {
-                                        Image(systemName: "mic.fill")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundColor(recordMic ? .primary : .secondary)
-                                            .frame(width: 24)
-                                            .padding(.leading, 1)
-                                    }
-                                    if #available(macOS 14, *) {
-                                        Picker("", selection: $micDevice) {
-                                            Text("Default".local).tag("default")
-                                            ForEach(micList, id: \.self) { device in
-                                                Text(device.localizedName).tag(device.localizedName)
-                                            }
-                                        }.frame(width: 90)
-                                            .background(
-                                                ZStack {
-                                                    Color.primary
-                                                        .opacity(0.1)
-                                                        .cornerRadius(4)
-                                                        .padding(.vertical, -1)
-                                                        .padding(.horizontal, 3)
-                                                        .padding(.trailing, -16)
-                                                    Image(systemName: "chevron.up.chevron.down")
-                                                        .offset(x: 50)
-                                                }
-                                            )
-                                            .disabled(!recordMic)
-                                            .padding(.leading, -10)
-                                            .frame(width: 99)
-                                            .onAppear{
-                                                let list = micList.map({ $0.localizedName })
-                                                if !list.contains(micDevice) { micDevice = "default" }
-                                            }
-                                    } else {
-                                        Spacer().frame(width: 6)
-                                        Picker("", selection: $micDevice) {
-                                            Text("Default".local).tag("default")
-                                            ForEach(micList, id: \.self) { device in
-                                                Text(device.localizedName).tag(device.localizedName)
-                                            }
-                                        }
-                                        .disabled(!recordMic)
-                                        .padding(.leading, -7.5)
-                                        .frame(width: 100)
-                                        .onAppear{
-                                            let list = micList.map({ $0.localizedName })
-                                            if !list.contains(micDevice) { micDevice = "default" }
-                                        }
-                                    }
-                                }.padding(.leading, -5)
-                            }.buttonStyle(.plain)
-                            .scaleEffect(0.69)
-                            .padding(.bottom, 4)
-                            .frame(width: 110)
-                            .background(.primary.opacity(0.00001))
+                            ToolbarMicControlView()
                         }
                         Divider().frame(height: 70)
                     }
@@ -270,14 +172,6 @@ struct ContentView: View {
         }
         }
         .focusable(false)
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
-            micList = SCContext.getMicrophone()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
-            micList = SCContext.getMicrophone()
-            if micList.isEmpty { recordMic = false }
-            if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
-        }
     }
 }
 
@@ -317,6 +211,160 @@ struct SelectorView: View {
             backgroundOpacity = hovering ? 0.2 : 0.0001
         }
         .background( .primary.opacity(backgroundOpacity) )
+    }
+}
+
+/// Compact microphone toggle, device picker, and live pre-record waveform overlaid at the
+/// bottom of the System Audio tile in both the floating toolbar and the menu bar popover.
+struct ToolbarMicControlView: View {
+    @State private var micList = SCContext.getMicrophone()
+    @State private var previewToken = UUID()
+    @State private var isMounted = false
+    @State private var micCheckTask: Task<Void, Never>? = nil
+    @AppStorage("enableAEC") private var enableAEC: Bool = false
+    @AppStorage("recordMic") private var recordMic: Bool = false
+    @AppStorage("micDevice") private var micDevice: String = "default"
+
+    var body: some View {
+        Button {} label: {
+            HStack(spacing: -2) {
+                Button {
+                    recordMic.toggle()
+                } label: {
+                    ZStack {
+                        Image(systemName: "square.fill")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.primary)
+                            .colorInvert()
+                            .opacity(0.2)
+                        Image(systemName: recordMic ? "checkmark.square" : "square")
+                            .font(.system(size: 16, weight: .medium))
+                    }
+                }
+                .buttonStyle(.plain)
+                .onChange(of: recordMic) { newValue in
+                    micCheckTask?.cancel()
+                    micCheckTask = Task {
+                        await SCContext.performMicCheck()
+                        guard !Task.isCancelled else { return }
+                        await MainActor.run {
+                            guard isMounted else { return }
+                            MicPreviewMonitor.shared.setClient(previewToken, active: newValue && ud.bool(forKey: "recordMic"))
+                        }
+                    }
+                }
+                .disabled(micList.isEmpty)
+                if micDevice != "default" && enableAEC && recordMic {
+                    Button {
+                        let alert = createAlert(
+                            title: "Compatibility Warning".local,
+                            message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
+                            button1: "OK".local, button2: "System Preferences".local)
+                        if alert.runModal() == .alertSecondButtonReturn {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
+                        }
+                    } label: {
+                        ZStack {
+                            Image(systemName: "circle.fill").font(.system(size: 15))
+                            Image(systemName: "exclamationmark")
+                                .font(.system(size: 11.5, weight: .black))
+                                .foregroundColor(.black)
+                                .blendMode(.destinationOut)
+                        }.compositingGroup()
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 18).fixedSize()
+                    .padding(.leading, 3)
+                } else {
+                    Image(systemName: "mic.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(recordMic ? .primary : .secondary)
+                        .frame(width: 16)
+                        .padding(.leading, 3)
+                }
+                PreRecordMicMeterView(
+                    enabled: recordMic,
+                    barWidth: 2.8,
+                    spacing: 2.2,
+                    maxHeight: 15.0,
+                    minHeight: 3.0
+                )
+                .opacity(recordMic ? 1 : 0)
+                .padding(.leading, 4)
+                .padding(.trailing, 3)
+                if #available(macOS 14, *) {
+                    Picker("", selection: $micDevice) {
+                        Text("Default".local).tag("default")
+                        ForEach(micList, id: \.self) { device in
+                            Text(device.localizedName).tag(device.localizedName)
+                        }
+                    }.frame(width: 76)
+                        .background(
+                            ZStack {
+                                Color.primary
+                                    .opacity(0.1)
+                                    .cornerRadius(4)
+                                    .padding(.vertical, -1)
+                                    .padding(.horizontal, 3)
+                                    .padding(.trailing, -14)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .offset(x: 42)
+                            }
+                        )
+                        .disabled(!recordMic)
+                        .padding(.leading, -10)
+                        .frame(width: 85)
+                } else {
+                    Spacer().frame(width: 4)
+                    Picker("", selection: $micDevice) {
+                        Text("Default".local).tag("default")
+                        ForEach(micList, id: \.self) { device in
+                            Text(device.localizedName).tag(device.localizedName)
+                        }
+                    }
+                    .disabled(!recordMic)
+                    .padding(.leading, -7.5)
+                    .frame(width: 84)
+                }
+            }.padding(.leading, -5)
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(0.69)
+        .padding(.bottom, 4)
+        .frame(width: 110)
+        .background(.primary.opacity(0.00001))
+        .onChange(of: micDevice) { _ in
+            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+        }
+        .onAppear {
+            isMounted = true
+            micList = SCContext.getMicrophone()
+            if micList.isEmpty { recordMic = false }
+            let list = micList.map { $0.localizedName }
+            if !list.contains(micDevice) { micDevice = "default" }
+            if recordMic {
+                MicPreviewMonitor.shared.setClient(previewToken, active: true)
+            }
+        }
+        .onDisappear {
+            isMounted = false
+            micCheckTask?.cancel()
+            micCheckTask = nil
+            MicPreviewMonitor.shared.setClient(previewToken, active: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasConnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+            if isMounted && recordMic { MicPreviewMonitor.shared.refreshDevice() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("AVCaptureDeviceWasDisconnectedNotification"))) { _ in
+            micList = SCContext.getMicrophone()
+            if micList.isEmpty { recordMic = false }
+            if micDevice != "default" && !micList.contains(where: { $0.localizedName == micDevice }) { micDevice = "default" }
+            if isMounted {
+                MicPreviewMonitor.shared.setClient(previewToken, active: recordMic)
+                if recordMic { MicPreviewMonitor.shared.refreshDevice() }
+            }
+        }
     }
 }
 

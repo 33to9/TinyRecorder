@@ -451,6 +451,7 @@
 "Custom Script" = "自訂指令碼";
 "Exit code %d" = "結束代碼 %d";
 "Live microphone input level" = "即時麥克風輸入音量";
+"Live system audio level" = "即時系統聲音音量";
 "Microphone Gain" = "麥克風增益";
 "No Shortcuts Found" = "找不到捷徑";
 "None" = "無";
