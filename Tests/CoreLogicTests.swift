@@ -167,16 +167,22 @@ struct CoreLogicTests {
             try! makeSyntheticVideo(at: synthURL)
             check(fm.fileExists(atPath: synthURL.path), "synthetic test video generated")
 
+            let waitMain: (TimeInterval, () -> Bool) -> Bool = { timeout, predicate in
+                let deadline = Date(timeIntervalSinceNow: timeout)
+                while !predicate() && Date() < deadline {
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+                }
+                return predicate()
+            }
+
             // Test pre-cancelled exportCompactMP4 finishes quickly without deadlock or leaked finalization
             let cancelToken = ExportCancellation()
             cancelToken.cancel()
-            let semCancel = DispatchSemaphore(value: 0)
             var cancelResult: Result<URL, Error>?
-            MediaExporter.exportCompactMP4(sourceURL: synthURL, cancellation: cancelToken, progress: { _ in }) { res in
+            MediaExporter.exportCompactMP4(from: synthURL, cancellation: cancelToken, progress: { _ in }) { res in
                 cancelResult = res
-                semCancel.signal()
             }
-            let cancelDone = semCancel.wait(timeout: .now() + 10) == .success
+            let cancelDone = waitMain(10) { cancelResult != nil && SCContext.pendingMixes == 0 }
             check(cancelDone, "exportCompactMP4 cancellation resolves without deadlock")
             if case .failure(let err)? = cancelResult, case MediaExportError.cancelled = err {
                 check(true, "exportCompactMP4 reports .cancelled error")
@@ -187,13 +193,11 @@ struct CoreLogicTests {
 
             // Test real GIF export produces a valid GIF89a file and balances finalization
             let gifToken = ExportCancellation()
-            let semGif = DispatchSemaphore(value: 0)
             var gifResult: Result<URL, Error>?
-            MediaExporter.exportGIF(sourceURL: synthURL, cancellation: gifToken, progress: { _ in }) { res in
+            MediaExporter.exportGIF(from: synthURL, cancellation: gifToken, progress: { _ in }) { res in
                 gifResult = res
-                semGif.signal()
             }
-            let gifDone = semGif.wait(timeout: .now() + 30) == .success
+            let gifDone = waitMain(30) { gifResult != nil && SCContext.pendingMixes == 0 }
             check(gifDone, "exportGIF completes within timeout")
             if case .success(let gifURL)? = gifResult {
                 let data = (try? Data(contentsOf: gifURL)) ?? Data()
