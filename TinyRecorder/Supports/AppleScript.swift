@@ -502,6 +502,7 @@ class recordingStatusCommand: NSScriptCommand {
 @objc(pauseRecordingCommand)
 class pauseRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
+        if SCContext.streamType == .idevice { return scriptFail("Pause is not supported for mobile device recordings.") }
         if SCContext.stream == nil { return scriptFail("Not recording.") }
         if !SCContext.isPaused { SCContext.pauseRecording() }
         return nil
@@ -511,6 +512,7 @@ class pauseRecordingCommand: NSScriptCommand {
 @objc(resumeRecordingCommand)
 class resumeRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
+        if SCContext.streamType == .idevice { return scriptFail("Resume is not supported for mobile device recordings.") }
         if SCContext.stream == nil { return scriptFail("Not recording.") }
         if SCContext.isPaused { SCContext.pauseRecording() }
         return nil
@@ -520,6 +522,7 @@ class resumeRecordingCommand: NSScriptCommand {
 @objc(discardRecordingCommand)
 class discardRecordingCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
+        if SCContext.streamType == .idevice { return scriptFail("Discard is not supported for mobile device recordings.") }
         return discardActiveRecording() ? nil : scriptFail("Not recording.")
     }
 }

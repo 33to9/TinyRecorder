@@ -29,9 +29,17 @@ struct iDevicePopoverView: View {
     var closePopover: () -> Void
     @State private var devices = SCContext.getiDevice()
     @State private var hoveredDeviceID: String?
-    @State private var mute = false
-    @State private var preset = AVCaptureSession.Preset.high
+    @AppStorage("iDeviceMute") private var mute: Bool = false
+    @AppStorage("iDevicePreset") private var presetKey: String = "high"
     @State private var isOpen = false
+
+    private var preset: AVCaptureSession.Preset {
+        switch presetKey {
+        case "low": return .low
+        case "medium": return .medium
+        default: return .high
+        }
+    }
     //@NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     var appDelegate = AppDelegate.shared
     
@@ -115,10 +123,10 @@ struct iDevicePopoverView: View {
                         .scaleEffect(0.83)
                     Spacer()
                     Text("Preset").font(.system(size: 10)).foregroundStyle(.secondary).padding(.trailing, 2)
-                    Picker("", selection: $preset) {
-                        Text("Low".local).tag(AVCaptureSession.Preset.low)
-                        Text("Medium".local).tag(AVCaptureSession.Preset.medium)
-                        Text("High".local).tag(AVCaptureSession.Preset.high)
+                    Picker("", selection: $presetKey) {
+                        Text("Low".local).tag("low")
+                        Text("Medium".local).tag("medium")
+                        Text("High".local).tag("high")
                     }
                     .labelsHidden()
                     .buttonStyle(.borderless)

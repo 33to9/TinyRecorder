@@ -513,3 +513,8 @@
 "Discard" = "捨棄";
 "Saved" = "已儲存";
 "Export Completed" = "匯出完成";
+"System Settings" = "系統設定";
+"Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC." = "已開啟聲學回音消除（AEC），但此功能僅支援「系統預設」麥克風。\n\n請將麥克風設為「預設」並在系統設定中選擇想要的輸入裝置，或停用 AEC 後繼續錄製。";
+"Acoustic Echo Cancellation only works with the System Default microphone." = "聲學回音消除（AEC）僅在使用「系統預設」麥克風時生效。";
+"Set an Open Main Panel shortcut to hide both icons." = "若要同時隱藏兩個圖示，請先設定「開啟主面板」快捷鍵。";
+"Enter a Shortcut name to run it after each recording." = "請輸入捷徑名稱，以便在每次錄製後自動執行。";

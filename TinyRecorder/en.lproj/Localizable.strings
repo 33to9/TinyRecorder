@@ -488,3 +488,8 @@
 "Discard" = "Discard";
 "Saved" = "Saved";
 "Export Completed" = "Export Completed";
+"System Settings" = "System Settings";
+"Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC." = "Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC.";
+"Acoustic Echo Cancellation only works with the System Default microphone." = "Acoustic Echo Cancellation only works with the System Default microphone.";
+"Set an Open Main Panel shortcut to hide both icons." = "Set an Open Main Panel shortcut to hide both icons.";
+"Enter a Shortcut name to run it after each recording." = "Enter a Shortcut name to run it after each recording.";

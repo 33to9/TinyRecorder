@@ -486,3 +486,8 @@
 "Discard" = "破棄";
 "Saved" = "保存しました";
 "Export Completed" = "書き出し完了";
+"System Settings" = "システム設定";
+"Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC." = "音響エコーキャンセル（AEC）が有効ですが、システムのデフォルトマイクでのみ動作します。\n\nマイクを「デフォルト」にしてシステム設定で入力デバイスを選択するか、AEC なしで続行してください。";
+"Acoustic Echo Cancellation only works with the System Default microphone." = "音響エコーキャンセルはシステムのデフォルトマイクでのみ動作します。";
+"Set an Open Main Panel shortcut to hide both icons." = "両方のアイコンを非表示にするには、先に「メインパネルを開く」ショートカットを設定してください。";
+"Enter a Shortcut name to run it after each recording." = "録画後に自動実行するショートカット名を入力してください。";

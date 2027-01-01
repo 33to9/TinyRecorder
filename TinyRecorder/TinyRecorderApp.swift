@@ -126,6 +126,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private let magnifierQueue = DispatchQueue(label: "com.33to9.TinyRecorder.magnifier", qos: .userInteractive)
     private var mainPanel: EscPanel?
     private var mainPanelCloseObserver: NSObjectProtocol?
+    private var openedDocumentOnLaunch = false
     private var qmaWindows: [URL: NSWindow] = [:]
     private var qmaWindowCloseObservers: [URL: NSObjectProtocol] = [:]
     private var pendingSchemeURLs: [URL] = []
@@ -350,6 +351,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 continue
             }
             guard url.isFileURL else { continue }
+            openedDocumentOnLaunch = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.openedDocumentOnLaunch = false
+            }
             if url.pathExtension.lowercased() == "qma" {
                 openQmaPlayer(url: url)
                 continue
@@ -709,6 +714,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 "copyToClipboard": false,
                 "autoCamera": "",
                 "cameraShape": "rounded",
+                "iDeviceMute": false,
+                "iDevicePreset": "high",
                 "savedArea": [String: [String: CGFloat]](),
                 allowURLSchemeKey: false,
                 micGainKey: 1.0,
@@ -1112,8 +1119,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     /// Uses CGPreflightScreenCaptureAccess (silent check) + CGRequestScreenCaptureAccess
     /// so the system prompt appears with proper context instead of confusing users.
     func showScreenPermissionGuide() {
-        // 首次引导窗还开着时，权限这一步就在里面，不要再弹一个独立的授权窗
-        if let onboarding = NSApp.windows.first(where: { $0.title == onboardingTitle && $0.isVisible }) {
+        // 首次引导窗还开着（含 macOS 12–14 隐藏等待期）时，权限这一步就在里面，不要再弹独立授权窗
+        if let onboarding = NSApp.windows.first(where: { $0.title == onboardingTitle && $0.contentView != nil }) {
             onboarding.makeKeyAndOrderFront(self)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -1448,7 +1455,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         PopoverState.shared.isShowing = false
     }
 
+    func resizeMainPanelIfVisible() {
+        guard let panel = mainPanel, panel.isVisible else { return }
+        let offset = (!showOnDock && !showMenubar) ? 127 : 0
+        let width = (isMacOS12 ? 800 : 928) + offset
+        panel.setContentSize(NSSize(width: width, height: 100))
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if openedDocumentOnLaunch {
+            openedDocumentOnLaunch = false
+            return false
+        }
         let opener = Analytics.toolbarOpenRequested()
         if SCContext.streamType != nil {
             showRecordingController(pinned: true)
@@ -1792,8 +1810,9 @@ struct OnboardingView: View {
         for w in NSApp.windows where w.title == onboardingTitle && w.isVisible {
             w.close()
         }
-        // 打开录制工具栏，让用户马上能开始第一次录制。
+        // 打开录制工具栏，让用户马上能开始第一次录制（录制/倒计时期间不要打断）。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard SCContext.streamType == nil && !countdownPanel.isVisible else { return }
             closeAllWindow()
             AppDelegate.shared.showMainPanel(opener: "onboarding")
         }

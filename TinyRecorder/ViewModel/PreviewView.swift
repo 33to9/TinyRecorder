@@ -761,7 +761,13 @@ struct PreviewView: View {
             }
             let sharingPicker = NSSharingServicePicker(items: [url])
             sharingPicker.delegate = sharingDelegate
-            sharingPicker.show(relativeTo: .zero, of: contentView, preferredEdge: .minY)
+            let mouseInWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let mouseInView = contentView.convert(mouseInWindow, from: nil)
+            let anchor = contentView.bounds.contains(mouseInView)
+                ? mouseInView
+                : NSPoint(x: contentView.bounds.midX, y: 18)
+            let anchorRect = NSRect(x: anchor.x - 1, y: anchor.y - 1, width: 2, height: 2)
+            sharingPicker.show(relativeTo: anchorRect, of: contentView, preferredEdge: .minY)
         }
     }
 }

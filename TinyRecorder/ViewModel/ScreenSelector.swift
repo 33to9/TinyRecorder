@@ -161,14 +161,20 @@ struct ScreenSelector: View {
                         
                     }).buttonStyle(.plain)
                     Spacer()
-                    OptionsView().padding(.leading, 18)
+                    OptionsView(isSystemWideAudio: true).padding(.leading, 18)
                     Spacer()
                     Button(action: {
                         isPopoverShowing = true
                     }, label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.blue)
+                        HStack(spacing: 2) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .bold))
+                            if autoStop > 0 {
+                                Text(verbatim: "\(autoStop)m")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(autoStop > 0 ? .orange : .blue)
                     })
                     .buttonStyle(.plain)
                     .help("Auto Stop Timer".local)

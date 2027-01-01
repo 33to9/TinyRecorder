@@ -181,9 +181,15 @@ struct AppSelector: View {
                     Button(action: {
                         isPopoverShowing = true
                     }, label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.blue)
+                        HStack(spacing: 2) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .bold))
+                            if autoStop > 0 {
+                                Text(verbatim: "\(autoStop)m")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(autoStop > 0 ? .orange : .blue)
                     })
                     .buttonStyle(.plain)
                     .help("Auto Stop Timer".local)
@@ -294,6 +300,7 @@ class AppSelectorViewModel: ObservableObject {
 }
 
 struct OptionsView: View {
+    var isSystemWideAudio: Bool = false
     @State private var micList = SCContext.getMicrophone()
     @State private var previewToken = UUID()
     @State private var isMounted = false
@@ -412,7 +419,7 @@ struct OptionsView: View {
                                 Image(systemName: "speaker.wave.1.fill")
                                     .font(isMacOS12 ? .body : .subheadline)
                                     .frame(width: isMacOS12 ? 20 : 16)
-                                Text("App's Audio")
+                                Text((isSystemWideAudio ? "System Audio" : "App's Audio").local)
                                     .font(.subheadline)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
@@ -471,8 +478,8 @@ struct OptionsView: View {
                             Button("⚠️", action: {
                                 let alert = createAlert(
                                     title: "Compatibility Warning".local,
-                                    message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
-                                    button1: "OK".local, button2: "System Preferences".local)
+                                    message: "Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC.".local,
+                                    button1: "OK".local, button2: "System Settings".local)
                                 if alert.runModal() == .alertSecondButtonReturn {
                                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
                                 }

@@ -360,9 +360,15 @@ struct WinSelector: View {
                     Button(action: {
                         isPopoverShowing = true
                     }, label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.blue)
+                        HStack(spacing: 2) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .bold))
+                            if autoStop > 0 {
+                                Text(verbatim: "\(autoStop)m")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(autoStop > 0 ? .orange : .blue)
                     })
                     .buttonStyle(.plain)
                     .help("Auto Stop Timer".local)
@@ -579,10 +585,20 @@ class WindowSelectorViewModel: NSObject, ObservableObject, SCStreamDelegate, SCS
                     }
                     return
                 }
+                let hideSelf = ud.bool(forKey: "hideSelf")
+                let internalSelfTitles: Set<String> = [
+                    "Window Selector".local, "App Selector".local, "Screen Selector".local,
+                    "TinyRecorder".local, "Mouse Pointer".local, "Screen Magnifier".local,
+                    "Recording Controller".local, "Countdown Panel".local,
+                    "Area Overlayer".local, "Area Selector".local
+                ]
                 self.allWindows = SCContext.getWindows().filter({
-                    !($0.title == "" && $0.owningApplication?.bundleIdentifier == "com.apple.finder")
-                    && $0.owningApplication?.bundleIdentifier != Bundle.main.bundleIdentifier
-                    && $0.owningApplication?.applicationName != ""
+                    let isSelfApp = ($0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier)
+                    if isSelfApp && (hideSelf || internalSelfTitles.contains($0.title ?? "")) {
+                        return false
+                    }
+                    return !($0.title == "" && $0.owningApplication?.bundleIdentifier == "com.apple.finder")
+                        && $0.owningApplication?.applicationName != ""
                 })
                 if filter { self.allWindows = self.allWindows.filter({ $0.title != "" }) }
                 let windows = self.allWindows

@@ -161,8 +161,26 @@ class AVOutputClass: NSObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVi
 
             if didOutput {
                 let saveDir = SCContext.resolvedSaveDirectory
-                if !fd.fileExists(atPath: saveDir) {
-                    try? fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
+                var isDir: ObjCBool = false
+                if fd.fileExists(atPath: saveDir, isDirectory: &isDir) {
+                    if !isDir.boolValue {
+                        reportSetupError("output", "outputPathIsFile", "The output path is a file instead of a folder!".local)
+                        SCContext.previewSession = nil
+                        return
+                    }
+                } else {
+                    do {
+                        try fd.createDirectory(atPath: saveDir, withIntermediateDirectories: true, attributes: nil)
+                    } catch {
+                        reportSetupError("output", "outputFolder", "Unable to create output folder!".local)
+                        SCContext.previewSession = nil
+                        return
+                    }
+                }
+                guard fd.isWritableFile(atPath: saveDir) else {
+                    reportSetupError("output", "outputFolder", "Unable to create output folder!".local)
+                    SCContext.previewSession = nil
+                    return
                 }
                 if let free = DiskSpace.availableBytes(at: saveDir), free < DiskSpace.startThreshold {
                     let msg = String(format: "Not enough free disk space! Only %@ left on the output volume.".local, DiskSpace.formatted(free))

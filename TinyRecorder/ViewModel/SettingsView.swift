@@ -134,6 +134,11 @@ struct GeneralView: View {
     @State private var showRepairFailed = false
     @State private var language: String = AppLanguage.current
     @State private var showLanguageRestart = false
+    @ObservedObject private var popoverState = PopoverState.shared
+
+    private var hasMainPanelShortcut: Bool {
+        KeyboardShortcuts.getShortcut(for: .showPanel) != nil
+    }
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -185,13 +190,22 @@ struct GeneralView: View {
                     SDivider()
                 }
                 SToggle("Show TinyRecorder on Dock", isOn: $showOnDock)
-                    //.disabled(!showMenubar)
+                    .disabled(!showMenubar && !hasMainPanelShortcut)
+                    .onChange(of: showOnDock) { _ in AppDelegate.shared.resizeMainPanelIfVisible() }
                 SDivider()
                 SToggle("Show TinyRecorder on Menu Bar", isOn: $showMenubar)
-                    //.disabled(!showOnDock)
+                    .disabled(!showOnDock && !hasMainPanelShortcut)
+                    .onChange(of: showMenubar) { _ in AppDelegate.shared.resizeMainPanelIfVisible() }
+                if (!showOnDock || !showMenubar) && !hasMainPanelShortcut {
+                    Text("Set an Open Main Panel shortcut to hide both icons.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SDivider()
                 SItem(label: "Welcome Guide") {
                     Button("Show Again") { AppDelegate.shared.replayOnboarding() }
+                        .disabled(popoverState.streamType != nil || popoverState.isCountingDown)
                 }
                 SDivider()
                 SButton("Command-Line Tool", buttonTitle: "Install…",
@@ -443,6 +457,13 @@ struct RecorderView: View {
                         .menuIndicator(.hidden)
                         .fixedSize()
                     }
+                    if postRecordShortcut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Enter a Shortcut name to run it after each recording.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if postRecordAction == "script" {
                     SDivider()
                     let _ = scriptValidationTick
@@ -562,6 +583,7 @@ struct OutputView: View {
     @AppStorage("remuxAudio")       private var remuxAudio: Bool = true
     @AppStorage("enableAEC")        private var enableAEC: Bool = false
     @AppStorage("AECLevel")         private var AECLevel: String = "mid"
+    @AppStorage("micDevice")        private var micDevice: String = "default"
     @AppStorage(micGainKey)         private var micGain: Double = 1.0
     @AppStorage("withAlpha")        private var withAlpha: Bool = false
     @AppStorage("recordHDR")        private var recordHDR: Bool = false
@@ -607,6 +629,13 @@ struct OutputView: View {
                     SDivider()
                 }
                 SToggle("Enable Acoustic Echo Cancellation", isOn: $enableAEC)
+                if enableAEC && micDevice != "default" {
+                    Label("Acoustic Echo Cancellation only works with the System Default microphone.".local,
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if #available(macOS 14, *) {
                     SDivider()
                     SPicker("Audio Ducking Level", selection: $AECLevel) {

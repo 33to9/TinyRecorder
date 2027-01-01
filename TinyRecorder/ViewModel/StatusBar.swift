@@ -176,13 +176,18 @@ struct StatusBarItem: View {
                                     }, label: {
                                         Image(systemName: "camera.circle.fill")
                                             .font(.system(size: 16))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(popoverState.isCameraRunning ? Color.mygreen : .white)
                                             .frame(width: 16, alignment: .center)
                                     }).buttonStyle(.plain)
                                         .help("Camera Overlay".local)
                                         .accessibilityLabel(Text("Camera Overlay".local))
                                 }
                             } else {
+                                if popoverState.isPaused {
+                                    Image(systemName: "pause.fill")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white.opacity(0.9))
+                                }
                                 Text(recordingLength)
                                     .foregroundStyle(.white)
                                     .font(.system(size: 15).monospaced())

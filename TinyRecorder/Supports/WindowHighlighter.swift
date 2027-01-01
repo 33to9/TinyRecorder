@@ -79,14 +79,20 @@ struct WindowStartBar: View {
                     }
                 }).buttonStyle(.plain)
                 Spacer()
-                OptionsView()
+                OptionsView(isSystemWideAudio: true)
                 Spacer()
                 Button(action: {
                     isPopoverShowing = true
                 }, label: {
-                    Image(systemName: "timer")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.blue)
+                    HStack(spacing: 2) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 11, weight: .bold))
+                        if autoStop > 0 {
+                            Text(verbatim: "\(autoStop)m")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        }
+                    }
+                    .foregroundStyle(autoStop > 0 ? .orange : .blue)
                 })
                 .buttonStyle(.plain)
                 .help("Auto Stop Timer".local)
@@ -288,10 +294,26 @@ class WindowHighlighter {
     }
     
     func updateMask() {
+        let hideSelf = ud.bool(forKey: "hideSelf")
         guard let targetWindow = getWindowUnderMouse(),
               let app = targetWindow["kCGWindowOwnerName"] as? String,
-              app != Bundle.main.appName,
               let windowID = targetWindow["kCGWindowNumber"] as? Int else {
+            mask?.close()
+            mask?.contentView = nil
+            mask = nil
+            targetWindowID = nil
+            makeCoverKeyIfNeeded()
+            return
+        }
+        let targetTitle = targetWindow["kCGWindowName"] as? String ?? ""
+        let isOwnOverlay = (app == Bundle.main.appName) && (
+            windowID == mask?.windowNumber
+            || windowID == startBar?.windowNumber
+            || targetTitle == "Screen Cover"
+            || targetTitle == "Area Overlayer".local
+            || targetTitle == "Countdown Panel".local
+        )
+        guard !(hideSelf && app == Bundle.main.appName), !isOwnOverlay else {
             mask?.close()
             mask?.contentView = nil
             mask = nil

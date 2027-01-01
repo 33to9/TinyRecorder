@@ -199,15 +199,21 @@ struct AreaSelector: View {
                         }.padding()
                     })
                     Spacer()
-                    OptionsView().padding(.horizontal, 10)
+                    OptionsView(isSystemWideAudio: true).padding(.horizontal, 10)
                     Spacer()
                     Button(action: {
                         appDelegate.stopAreaSelectorScreenMonitor()
                         isPopoverShowing = true
                     }, label: {
-                        Image(systemName: "timer")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.blue)
+                        HStack(spacing: 2) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 11, weight: .bold))
+                            if autoStop > 0 {
+                                Text(verbatim: "\(autoStop)m")
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(autoStop > 0 ? .orange : .blue)
                     })
                     .buttonStyle(.plain)
                     .help("Auto Stop Timer".local)

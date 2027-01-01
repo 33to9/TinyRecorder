@@ -269,8 +269,8 @@ struct ToolbarMicControlView: View {
                 Button {
                     let alert = createAlert(
                         title: "Compatibility Warning".local,
-                        message: "The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC.".local,
-                        button1: "OK".local, button2: "System Preferences".local)
+                        message: "Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC.".local,
+                        button1: "OK".local, button2: "System Settings".local)
                     if alert.runModal() == .alertSecondButtonReturn {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.sound?input")!)
                     }

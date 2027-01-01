@@ -504,3 +504,8 @@
 "Discard" = "Scarta";
 "Saved" = "Salvato";
 "Export Completed" = "Esportazione completata";
+"System Settings" = "Impostazioni di Sistema";
+"Acoustic Echo Cancellation is enabled, but it only works with the System Default microphone.\n\nSet the microphone to \"Default\" and pick your preferred input in System Settings, or continue without AEC." = "La cancellazione dell'eco acustico (AEC) è attiva, ma funziona solo con il microfono predefinito di sistema.\n\nImposta il microfono su \"Predefinito\" e scegli l'ingresso desiderato in Impostazioni di Sistema, oppure continua senza AEC.";
+"Acoustic Echo Cancellation only works with the System Default microphone." = "La cancellazione dell'eco acustico funziona solo con il microfono predefinito di sistema.";
+"Set an Open Main Panel shortcut to hide both icons." = "Imposta una scorciatoia per \"Apri pannello principale\" per nascondere entrambe le icone.";
+"Enter a Shortcut name to run it after each recording." = "Inserisci il nome di un comando rapido da eseguire dopo ogni registrazione.";
