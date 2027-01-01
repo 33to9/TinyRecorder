@@ -30,7 +30,7 @@
 "High (auto)" = "高 (自動)";
 "Normal (1x)" = "普通 (1x)";
 //"Low (0.5x)" = "低 (0.5x)";
-"Quality" = "輸出質量";
+"Quality" = "輸出品質";
 "Format" = "輸出格式";
 "Encoder" = "編碼方式";
 "Low" = "低畫質";
@@ -58,7 +58,7 @@
 "Save" = "儲存位置";
 "Exclude TinyRecorder itself" = "排除TinyRecorder視窗";
 "Highlight the Mouse Cursor" = "高亮顯示滑鼠游標";
-"Not available for \"Single Window Capture\"" = "此功能在錄製單個視窗時不可用";
+"Not available for \"Single Window Capture\"" = "此功能在錄製單一視窗時不可用";
 "Normal - 128Kbps" = "標準 - 128Kbps";
 "Good - 192Kbps" = "優質 - 192Kbps";
 "High - 256Kbps" = "高品質 - 256Kbps";
@@ -93,10 +93,10 @@
 //"Can only be turned off on macOS 14.2 or later!" = "此選項僅 macOS 14.2 或更高版本系統可中可被關閉!";
 "Presenter Overlay Delay" = "發表人置前延遲 (秒)";
 "Open video trimmer after recording" = "錄製結束後自動開啟修剪器";
-"Unable to use camera overlayer when recording a single window!" = "錄製單個視窗時無法使用攝像頭浮窗!";
-" Please use \"Presenter Overlay\"" = " 請使用\"發表人置前\"功能";
+"Unable to use camera overlayer when recording a single window!" = "錄製單一視窗時無法使用攝影機浮窗！";
+" Please use \"Presenter Overlay\"" = " 請使用「發表人置前」功能";
 "No Devices Found!" = "未發現行動裝置";
-"No Cameras Found!" = "未發現攝像頭";
+"No Cameras Found!" = "未發現攝影機";
 "Please unlock!" = "請解鎖螢幕!";
 "If you are on a call, enable \"Mute\"" = "如需通話時錄影請啟用\"靜音\"";
 "Preset" = "預設";
@@ -116,7 +116,7 @@
 "OK" = "好";
 "Failed to save file" = "儲存檔案時出錯";
 "Failed to open file" = "打開檔案時出錯";
-"Enable Acoustic Echo Cancellation" = "消除麥克風回聲";
+"Enable Acoustic Echo Cancellation" = "消除麥克風迴音";
 "TinyRecorder is Running" = "TinyRecorder 已在執行";
 "Please do not run multiple instances!" = "請勿開啟多個 TinyRecorder!";
 "Show Windows with No Title" = "顯示無標題視窗";
@@ -124,7 +124,7 @@
 "Record HDR" = "錄製HDR影片";
 "Resize" = "編輯選區";
 "Back" = "返回";
-"The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC." = "您已啟用\"消除麥克風回聲\", 但很可惜程式內自定義麥克風不支援此功能!\n\n如需在特定的麥克風上使用迴音消除功能, 請將麥克風選項設為\"系統預設\", 並在系統偏好設定中選擇您需要使用的輸入裝置.\n\n或者直接開始錄製 (不使用回聲消除功能)";
+"The \"Acoustic Echo Cancellation\" is enabled, but it won't work on now.\n\nIf you need to use a specific input with AEC, set it to \"Default\" and select the device you want in System Preferences.\n\nOr you can start recording without AEC." = "您已啟用「消除麥克風迴音」，但程式內自訂麥克風不支援此功能。\n\n如需在特定的麥克風上使用迴音消除功能，請將麥克風選項設為「系統預設」，並在系統偏好設定中選擇您需要使用的輸入裝置。\n\n或者直接開始錄製（不使用迴音消除功能）。";
 "System Preferences" = "系統偏好設定";
 "Export Recording" = "匯出錄音";
 "Play / Pause" = "播放 / 暫停";
@@ -149,7 +149,7 @@
 "Hotkey" = "快速鍵";
 "Blocklist" = "遮蔽列表";
 "Select..." = "選擇...";
-"If enabling Presenter Overlay causes recording failure, please increase this value." = "如果啟用發表人置前功能後無法保存錄像, 請嘗試增大此值";
+"If enabling Presenter Overlay causes recording failure, please increase this value." = "如果啟用發表人置前功能後無法儲存錄影，請嘗試增大此值。";
 "Open Main Panel" = "開啟主面板";
 "Prevent Mac from sleeping while recording" = "錄製時防止 Mac 進入睡眠";
 "Click the window you want to record\nor press Esc to cancel." = "請直接點選要錄製的視窗\n或者按 Esc 鍵退出選擇";
@@ -165,11 +165,11 @@
 "Trim" = "修剪影片";
 "Make GIF" = "製作 GIF";
 "Hide Control Center Icons" = "隱藏控制中心圖示";
-"Hide the clock, Wi-Fi, bluetooth, volume and other system icons in the menu bar." = "隱藏選單列中的時鐘、Wi-Fi、藍芽和音量等系統圖示.";
+"Hide the clock, Wi-Fi, bluetooth, volume and other system icons in the menu bar." = "隱藏選單列中的時鐘、Wi-Fi、藍牙和音量等系統圖示。";
 "VideoToolbox H.264 hardware encoder doesn't support the current resolution.\nContinue with a software encoder will significantly increase the CPU usage.\n\nWould you like to use H.265 instead?" = "內建 H.264 硬體編碼器不支援當前解析度\n繼續使用 H.264 編碼錄製將大量佔用CPU\n\n是否改為使用 H.265 編碼進行錄製?";
 "Use H.265" = "使用 H.265";
 "Continue with H.264" = "繼續使用 H.264";
-"TinyRecorder needs this permission to record your camera or mobile device." = "TinyRecorder 需要此權限以錄製來自攝像頭或行動裝置的畫面.";
+"TinyRecorder needs this permission to record your camera or mobile device." = "TinyRecorder 需要此權限以錄製來自攝影機或行動裝置的畫面。";
 "Select Window Directly" = "直接點選視窗";
 
 // Please don't translate the following warning strings, it will make it difficult for me to read the logs
@@ -282,7 +282,7 @@
 "This Mac has no hardware H.265 encoder, which HDR recording needs." = "這台 Mac 沒有 H.265 硬體編碼器，無法錄製 HDR。";
 "Recording Discarded" = "已放棄錄製";
 "The recording was moved to the Trash." = "錄影已移到垃圾桶。";
-"Copy the recording to the clipboard" = "錄製完成後拷貝到剪貼板";
+"Copy the recording to the clipboard" = "錄製完成後複製到剪貼簿";
 "Show on-screen controller when the menu bar icon is hidden" = "選單列圖像被遮擋時顯示螢幕控制列";
 "When the menu bar icon can't be seen (e.g. behind the notch or hidden by a menu bar manager), a small controller with the timer appears at the top of the screen. Turn this off to never show it; use the hotkeys to stop or pause." = "選單列圖像看不到時（例如被瀏海擋住，或被選單列管理工具隱藏），螢幕頂部會出現一個帶計時的小控制列。關閉後不再顯示，可用快速鍵停止或暫停。";
 "Open Camera When Recording Starts" = "開始錄製時打開攝影機";
@@ -473,3 +473,12 @@
 "macOS Shortcut" = "macOS 捷徑";
 "Loading…" = "正在載入…";
 "Window Size" = "視窗尺寸";
+"Unknown video format: %@" = "未知的影片格式：%@";
+"Failed to insert audio track: %@" = "插入音軌失敗：%@";
+"Failed to create audio export session." = "無法建立音訊匯出工作。";
+"Failed to get video track." = "無法取得視訊軌。";
+"Failed to insert video track: %@" = "插入視訊軌失敗：%@";
+"Not enough audio tracks found." = "找不到足夠的音軌。";
+"Failed to create export session." = "無法建立匯出工作。";
+"Export failed for an unknown reason." = "因未知原因匯出失敗。";
+"Export finished with unexpected status." = "匯出以意外狀態結束。";

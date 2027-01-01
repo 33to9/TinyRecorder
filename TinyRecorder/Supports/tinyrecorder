@@ -81,7 +81,7 @@ Config options:
   --folder PATH        Folder recordings are saved to (must exist)
 
 Global options:
-  --json               Print results as JSON (one object per command)
+  --json               Print results as JSON (object, or array for list)
 
 Exit status: 0 on success, 1 if TinyRecorder reports an error, 2 for a usage error.
 Errors are printed to stderr.
@@ -842,7 +842,7 @@ Use \`tinyrecorder\` to record the Mac screen, capture screenshots, and extract 
    \`tinyrecorder record area 0,0,1280,720 --duration 8 --quiet --json\`
    \`tinyrecorder record screen 1 --duration 10 --quiet --json\`
    \`tinyrecorder record audio --no-mic --duration 10 --quiet --json\`
-   Or start with \`--no-wait\`, run your actions, then call \`tinyrecorder stop --json\`.
+   Or omit \`--duration\` (e.g. \`tinyrecorder record screen 1 --quiet --json\`), wait for \`{"state":"recording"}\`, run your actions, then call \`tinyrecorder stop --json\`.
 4. Visually inspect what happened without a video player (returns PNG path(s)):
    \`tinyrecorder frames ~/Desktop/demo.mp4 --sheet --json\`
    \`tinyrecorder frames ~/Desktop/demo.mp4 --every 2 --json\`
@@ -980,11 +980,7 @@ _tinyrecorder() {
         '--json[Output JSON]'
       ;;
     skill)
-      if (( CURRENT == 2 )) && [[ "${words[CURRENT]}" != -* ]]; then
-        _values 'subcommand' 'show' '--json'
-      else
-        _arguments '--json[Output JSON]'
-      fi
+      _arguments '1:subcommand:(show)' '--json[Output JSON]'
       ;;
     completion)
       if (( CURRENT == 2 )); then
@@ -1038,6 +1034,10 @@ _tinyrecorder_completions() {
   fi
 
   case "$prev" in
+    --app|--id|--display|--countdown|--duration|--mic-device|--every|--count|--width)
+      COMPREPLY=()
+      return 0
+      ;;
     --output|-o)
       local IFS=$'\n'
       if [ "$cmd" = "frames" ]; then
@@ -1087,7 +1087,11 @@ _tinyrecorder_completions() {
       COMPREPLY=( $(compgen -W "--show --countdown --preview --fps --quality --format --codec --hires --cursor --sound --mic --mic-device --hdr --folder --json" -- "$cur") )
       ;;
     skill)
-      COMPREPLY=( $(compgen -W "show --json" -- "$cur") )
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        COMPREPLY=( $(compgen -W "show --json" -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -W "--json" -- "$cur") )
+      fi
       ;;
     completion)
       if [ "$COMP_CWORD" -eq 2 ]; then
@@ -1148,8 +1152,8 @@ case $cmd in
   status) [ $# = 0 ] || usage_error "status takes no arguments"; cmd_status ;;
   config|configure) cmd_config "$@" ;;
   skill) cmd_skill "$@" ;;
-  completion) cmd_completion "$@" ;;
-  version|--version|-v) cmd_version ;;
+  completion) [ $JSON = 0 ] || usage_error "completion does not support --json"; cmd_completion "$@" ;;
+  version|--version|-v) [ $# = 0 ] || usage_error "version takes no arguments"; cmd_version ;;
   help|--help|-h) usage ;;
   *) usage_error "unknown command: $cmd" ;;
 esac

@@ -406,10 +406,12 @@ fi
 
 skill_out=$(run_cli skill)
 skill_show_out=$(run_cli skill show)
-if printf '%s\n' "$skill_out" | grep -q "tinyrecorder frames" && printf '%s\n' "$skill_show_out" | grep -q -- "--quiet"; then
+if printf '%s\n' "$skill_out" | grep -q "tinyrecorder frames" \
+  && printf '%s\n' "$skill_show_out" | grep -q -- "--quiet" \
+  && ! printf '%s\n' "$skill_out" | grep -q -- "--no-wait"; then
   pass "cli skill and skill show print AI agent guide"
 else
-  fail "cli skill output missing expected guidance"
+  fail "cli skill output missing expected guidance or recommends --no-wait"
 fi
 
 skill_json=$(run_cli skill show --json)
@@ -461,6 +463,15 @@ if printf '%s\n' "$bash_out" | bash -n && bash -c '
   for w in "${COMPREPLY[@]}"; do [ "$w" != "on" ] && [ "$w" != "off" ] || exit 13; done
   COMP_WORDS=(tinyrecorder config --mic ""); COMP_CWORD=3; _tinyrecorder_completions
   printf "%s\n" "${COMPREPLY[@]}" | grep -qx "on" || exit 14
+  COMP_WORDS=(tinyrecorder frames --every ""); COMP_CWORD=3; _tinyrecorder_completions
+  [ "${#COMPREPLY[@]}" -eq 0 ] || exit 15
+  COMP_WORDS=(tinyrecorder record window --id ""); COMP_CWORD=4; _tinyrecorder_completions
+  [ "${#COMPREPLY[@]}" -eq 0 ] || exit 16
+  COMP_WORDS=(tinyrecorder list windows --app ""); COMP_CWORD=4; _tinyrecorder_completions
+  [ "${#COMPREPLY[@]}" -eq 0 ] || exit 17
+  COMP_WORDS=(tinyrecorder skill show ""); COMP_CWORD=3; _tinyrecorder_completions
+  for w in "${COMPREPLY[@]}"; do [ "$w" != "show" ] || exit 18; done
+  printf "%s\n" "${COMPREPLY[@]}" | grep -qx -- "--json" || exit 19
 ' _ "$bash_out"; then
   pass "cli completion bash emits valid bash syntax and accurate replies"
 else
@@ -470,10 +481,12 @@ fi
 rc=0; run_cli completion fish >/dev/null 2>&1 || rc=$?
 rc2=0; run_cli completion >/dev/null 2>&1 || rc2=$?
 rc3=0; run_cli completion zsh bash >/dev/null 2>&1 || rc3=$?
-if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ]; then
-  pass "cli completion invalid args exit 2"
+rc4=0; run_cli completion zsh --json >/dev/null 2>&1 || rc4=$?
+rc5=0; run_cli version extra >/dev/null 2>&1 || rc5=$?
+if [ "$rc" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$rc3" -eq 2 ] && [ "$rc4" -eq 2 ] && [ "$rc5" -eq 2 ]; then
+  pass "cli completion/version invalid args exit 2"
 else
-  fail "cli completion invalid args exited $rc / $rc2 / $rc3"
+  fail "cli completion/version invalid args exited $rc / $rc2 / $rc3 / $rc4 / $rc5"
 fi
 
 echo "== 5. Static localization & hardcoded string checks =="

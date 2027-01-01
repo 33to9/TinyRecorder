@@ -74,6 +74,7 @@ extension AppDelegate {
         SleepPreventer.shared.allowSleep()
         DispatchQueue.main.async {
             SCContext.stopMicCapture()
+            SCContext.stopWebcamOverlaySession()
             if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
             SCContext.streamType = nil
             SCContext.startTime = nil
@@ -498,16 +499,6 @@ extension AppDelegate {
             }
         }
         
-        // Open the chosen camera overlay automatically when recording starts (#119). Not for a
-        // single window (the overlay can't be captured there) or several windows (the filter
-        // was built without it).
-        if !audioOnly, SCContext.streamType != .window, SCContext.streamType != .windows, SCContext.recordCam.isEmpty,
-           let name = ud.string(forKey: "autoCamera"), !name.isEmpty,
-           AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
-           let camera = SCContext.getCameras().first(where: { $0.localizedName == name }) {
-            SCContext.recordCam = name
-            recordingCamera(with: camera)
-        }
         let stream = SCStream(filter: filter, configuration: conf, delegate: self)
         let streamID = ObjectIdentifier(stream)
         let isStillOwned = {
@@ -528,7 +519,10 @@ extension AppDelegate {
             SCContext.activeStream = streamID
             return true
         }
-        guard stillActiveBeforeStart else { return }
+        guard stillActiveBeforeStart else {
+            SCContext.cancelPendingStart(reason: "cancelled")
+            return
+        }
         SCContext.stream = stream
         // 先申请防睡眠：失败中止 / 停止时都会无条件调用 allowSleep()，不会泄漏
         if preventSleep { SleepPreventer.shared.preventSleep(reason: "Screen recording in progress") }
@@ -583,6 +577,15 @@ extension AppDelegate {
         Analytics.recordingStarted(SCContext.streamType, id: attemptID)
         DispatchQueue.main.async {
             guard isStillOwned() else { return }
+            // Open the chosen camera overlay only after capture is running (#119) so a failed
+            // start never leaves the webcam preview/LED active.
+            if !audioOnly, SCContext.streamType != .window, SCContext.streamType != .windows, SCContext.recordCam.isEmpty,
+               let name = ud.string(forKey: "autoCamera"), !name.isEmpty,
+               AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
+               let camera = SCContext.getCameras().first(where: { $0.localizedName == name }) {
+                SCContext.recordCam = name
+                self.recordingCamera(with: camera)
+            }
             if !audioOnly { self.registerGlobalMouseMonitor() }
             if let watchPath {
                 DiskSpace.startMonitoring(watchPath) { free in
@@ -934,7 +937,7 @@ extension AppDelegate {
             default: assertionFailure("loaded unknown video format".local)
         }
 
-        guard let videoFileType = fileType else { throw RecordingError("Unknown video format: \(fileEnding)", code: "videoFormat") }
+        guard let videoFileType = fileType else { throw RecordingError(String(format: "Unknown video format: %@".local, fileEnding), code: "videoFormat") }
         if SCContext.recRemuxAudio && SCContext.recMic && SCContext.recWinSound {
             SCContext.filePath = "\(SCContext.getFilePath()).\(fileEnding).\(fileEnding).\(fileEnding)"
         } else {
@@ -1047,11 +1050,22 @@ extension AppDelegate {
             } else {
                 try SCContext.startMicTap()
             }
-        } else {
+        } else if SCContext.getCurrentMic() != nil {
             guard AudioRecorder.shared.setupAudioCapture() else {
                 throw RecordingError("Unable to access the selected microphone.", code: "micDevice")
             }
             AudioRecorder.shared.start()
+        } else {
+            // Selected external mic is disconnected (e.g. unplugged before a hotkey/CLI/URL start):
+            // fall back cleanly to the default microphone instead of aborting the recording.
+            try SCContext.startMicTap()
+            if !SCContext.recQuiet {
+                SCContext.showNotification(
+                    title: "Switched to Default Microphone".local,
+                    body: "The selected microphone disconnected. Recording continues with the default microphone.".local,
+                    id: "quickrecorder.mic.fallback"
+                )
+            }
         }
     }
     
@@ -1440,6 +1454,7 @@ class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         // 回调运行在 SCContext.streamQueue 上
+        guard !SCContext.isStopping else { return }
         if SCContext.micTapFormat == nil,
            let desc = CMSampleBufferGetFormatDescription(sampleBuffer),
            var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee {
@@ -1505,21 +1520,9 @@ extension AVAudioPCMBuffer {
     func sampleBuffer(hostTime: UInt64?) -> CMSampleBuffer? {
         let asbd = self.format.streamDescription
         var sampleBuffer: CMSampleBuffer? = nil
-        var format: CMFormatDescription? = nil
-        let channelLayout = self.format.channelLayout
-        let layoutSize = channelLayout != nil ? MemoryLayout<AudioChannelLayout>.size : 0
-        let layoutPtr = channelLayout?.layout
-
-        guard CMAudioFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            asbd: asbd,
-            layoutSize: layoutSize,
-            layout: layoutPtr,
-            magicCookieSize: 0,
-            magicCookie: nil,
-            extensions: nil,
-            formatDescriptionOut: &format
-        ) == noErr else { return nil }
+        // AVAudioFormat.formatDescription natively handles variable-length AudioChannelLayouts
+        // (including kAudioChannelLayoutTag_UseChannelDescriptions with >= 2 channels).
+        let format: CMFormatDescription = self.format.formatDescription
 
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: Int32(asbd.pointee.mSampleRate)),
@@ -1562,7 +1565,7 @@ extension AVAudioPCMBuffer {
 
 /// Lock-protected scalar store bridging real-time audio callbacks to low-frequency (12 Hz)
 /// SwiftUI meters without touching MainActor or dispatching per audio buffer.
-final class AudioLevelMonitor {
+final class AudioLevelMonitor: @unchecked Sendable {
     static let shared = AudioLevelMonitor()
 
     private let lock: os_unfair_lock_t
@@ -1908,12 +1911,13 @@ enum MicGainProcessor {
 /// enabled is open AND microphone permission is already granted. Automatically skips
 /// Bluetooth headsets (avoiding HFP/SCO telephony mode switches during passive preview)
 /// and tears down synchronously before recording starts.
-final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     static let shared = MicPreviewMonitor()
 
     private let queue = DispatchQueue(label: "com.33to9.TinyRecorder.micPreview", qos: .utility)
     private let stateLock: os_unfair_lock_t
     private var _recordingSuspended = false
+    private var _miniaturizedPaused = false
     private var activeClients = Set<UUID>()
     private var session: AVCaptureSession?
     private var audioOutput: AVCaptureAudioDataOutput?
@@ -1937,6 +1941,29 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         let s = _recordingSuspended
         os_unfair_lock_unlock(stateLock)
         return s
+    }
+
+    private var isMiniaturizedPaused: Bool {
+        os_unfair_lock_lock(stateLock)
+        let p = _miniaturizedPaused
+        os_unfair_lock_unlock(stateLock)
+        return p
+    }
+
+    func setMiniaturizedPaused(_ paused: Bool) {
+        os_unfair_lock_lock(stateLock)
+        _miniaturizedPaused = paused
+        os_unfair_lock_unlock(stateLock)
+        queue.async { [weak self] in
+            guard let self else { return }
+            if paused {
+                self.pendingReconcile?.cancel()
+                self.pendingReconcile = nil
+                self.tearDownOnQueue()
+            } else {
+                self.scheduleReconcileOnQueue(forceRestart: false)
+            }
+        }
     }
 
     func setRecordingSuspended(_ suspended: Bool) {
@@ -2025,6 +2052,7 @@ final class MicPreviewMonitor: NSObject, AVCaptureAudioDataOutputSampleBufferDel
     private func reconcileOnQueue(forceRestart: Bool = false) {
         let shouldRun = !activeClients.isEmpty
             && !isRecordingSuspended
+            && !isMiniaturizedPaused
             && ud.bool(forKey: "recordMic")
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         guard shouldRun else {

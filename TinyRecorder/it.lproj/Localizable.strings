@@ -13,7 +13,7 @@
 "Mobile Device" = "Dispositivo mobile";
 "Preferences" = "Preferenze";
 "No Title" = "Senza titolo";
-"Display " = "Monitor";
+"Display " = "Monitor ";
 "Permission Required" = "Autorizzazione richiesta";
 "Compatibility Warning" = "Avviso di compatibilità";
 "TinyRecorder needs permission to record your microphone." = "TinyRecorder necessita dei permessi per registrare il tuo microfono.";
@@ -89,7 +89,7 @@
 "No Cameras Found!" = "Nessuna fotocamera trovata!";
 "Please unlock!" = "Si prega di sbloccare!";
 "If you are on a call, enable \"Mute\"" = "Se sei in chiamata, abilita \"Muto\"";
-"Preset" = "Predefinito";
+"Preset" = "Preimpostazione";
 "Mute" = "Muto";
 "Select..." = "Seleziona...";
 "TinyRecorder needs this permission to record your camera or mobile device." = "TinyRecorder necessita di questo permesso per registrare video dalla fotocamera o dal dispositivo mobile.";
@@ -101,8 +101,8 @@
 "Connect your device via USB" = "Collega il tuo dispositivo tramite USB";
 "Still Processing" = "Elaborazione in corso";
 "Mixing audio track..." = "Mixaggio della traccia audio...";
-"minutes " = "minuti per interrompere automaticamente la registrazione";
-" Stop after" = "Interrompi dopo";
+"minutes " = "minuti ";
+" Stop after" = " Interrompi dopo";
 "Don't remind me again" = "Non ricordarmelo più";
 "OK" = "OK";
 "Failed to save file" = "Errore nel salvataggio del file";
@@ -464,3 +464,12 @@
 "macOS Shortcut" = "Comando rapido di macOS";
 "Loading…" = "Caricamento…";
 "Window Size" = "Dimensione";
+"Unknown video format: %@" = "Formato video sconosciuto: %@";
+"Failed to insert audio track: %@" = "Impossibile inserire la traccia audio: %@";
+"Failed to create audio export session." = "Impossibile creare la sessione di esportazione audio.";
+"Failed to get video track." = "Impossibile ottenere la traccia video.";
+"Failed to insert video track: %@" = "Impossibile inserire la traccia video: %@";
+"Not enough audio tracks found." = "Tracce audio insufficienti.";
+"Failed to create export session." = "Impossibile creare la sessione di esportazione.";
+"Export failed for an unknown reason." = "Esportazione non riuscita per un motivo sconosciuto.";
+"Export finished with unexpected status." = "Esportazione terminata con stato imprevisto.";

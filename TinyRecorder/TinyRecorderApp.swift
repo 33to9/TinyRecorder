@@ -401,9 +401,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 if copy && SCContext.streamType != nil {
                     SCContext.recCopyToClipboard = true
                 }
-                if SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.stream == nil {
-                    SCContext.streamQueue.sync { SCContext.isStopping = true }
-                }
                 dockStopRecording()
             } else {
                 startSchemeScreenRecording(displayNumber: displayNumber, copy: copy, quiet: wantQuiet)
@@ -416,9 +413,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             if SCContext.streamType != nil || countdownPanel.isVisible {
                 if wantCopy && SCContext.streamType != nil {
                     SCContext.recCopyToClipboard = true
-                }
-                if SCContext.streamType != nil && SCContext.streamType != .idevice && SCContext.stream == nil {
-                    SCContext.streamQueue.sync { SCContext.isStopping = true }
                 }
                 dockStopRecording()
             }
@@ -2070,12 +2064,14 @@ func cancelActiveCountdown(reason: String = "user") -> Bool {
     return true
 }
 
-/// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad).
-/// Does nothing while a recording is still starting up. `reason`: see Analytics.recordingFinished.
+/// Stops whatever is recording (screen/audio via ScreenCaptureKit, or an iPhone/iPad),
+/// or cancels an in-flight startup before `SCContext.stream` is assigned.
+/// `reason`: see Analytics.recordingFinished / Analytics.recordingCancelled.
 func stopActiveRecording(reason: String = "user") {
     // iPhone/iPad 录制走 AVCaptureSession，没有 SCStream，要单独停止
     if SCContext.streamType == .idevice { AVOutputClass.shared.stopRecording(reason: reason) }
     else if SCContext.stream != nil { SCContext.stopRecording(reason: reason) }
+    else if SCContext.streamType != nil { SCContext.cancelPendingStart(reason: reason) }
 }
 
 func closeMainWindow() {

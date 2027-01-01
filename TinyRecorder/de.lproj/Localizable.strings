@@ -446,3 +446,12 @@
 "macOS Shortcut" = "macOS-Kurzbefehl";
 "Loading…" = "Laden …";
 "Window Size" = "Größe";
+"Unknown video format: %@" = "Unbekanntes Videoformat: %@";
+"Failed to insert audio track: %@" = "Audiospur konnte nicht eingefügt werden: %@";
+"Failed to create audio export session." = "Audio-Exportsitzung konnte nicht erstellt werden.";
+"Failed to get video track." = "Videospur konnte nicht abgerufen werden.";
+"Failed to insert video track: %@" = "Videospur konnte nicht eingefügt werden: %@";
+"Not enough audio tracks found." = "Nicht genügend Audiospuren gefunden.";
+"Failed to create export session." = "Exportsitzung konnte nicht erstellt werden.";
+"Export failed for an unknown reason." = "Der Export ist aus einem unbekannten Grund fehlgeschlagen.";
+"Export finished with unexpected status." = "Der Export wurde mit einem unerwarteten Status beendet.";

@@ -448,3 +448,12 @@
 "macOS Shortcut" = "macOS Shortcut";
 "Loading…" = "Loading…";
 "Window Size" = "Window Size";
+"Unknown video format: %@" = "Unknown video format: %@";
+"Failed to insert audio track: %@" = "Failed to insert audio track: %@";
+"Failed to create audio export session." = "Failed to create audio export session.";
+"Failed to get video track." = "Failed to get video track.";
+"Failed to insert video track: %@" = "Failed to insert video track: %@";
+"Not enough audio tracks found." = "Not enough audio tracks found.";
+"Failed to create export session." = "Failed to create export session.";
+"Export failed for an unknown reason." = "Export failed for an unknown reason.";
+"Export finished with unexpected status." = "Export finished with unexpected status.";

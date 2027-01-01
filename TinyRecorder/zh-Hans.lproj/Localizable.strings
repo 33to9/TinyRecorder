@@ -473,3 +473,12 @@
 "macOS Shortcut" = "macOS 快捷指令";
 "Loading…" = "正在加载…";
 "Window Size" = "窗口尺寸";
+"Unknown video format: %@" = "未知的视频格式：%@";
+"Failed to insert audio track: %@" = "插入音轨失败：%@";
+"Failed to create audio export session." = "无法创建音频导出会话。";
+"Failed to get video track." = "无法获取视频轨。";
+"Failed to insert video track: %@" = "插入视频轨失败：%@";
+"Not enough audio tracks found." = "未找到足够的音轨。";
+"Failed to create export session." = "无法创建导出会话。";
+"Export failed for an unknown reason." = "因未知原因导出失败。";
+"Export finished with unexpected status." = "导出以意外状态结束。";

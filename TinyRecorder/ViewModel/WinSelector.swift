@@ -840,7 +840,10 @@ enum WindowResizer {
             let titleMatches = parsed.filter { $0.title == targetTitle }
             if titleMatches.count == 1 {
                 let c = titleMatches[0]
-                return (c.element, c.pos, c.size)
+                let sizeDiff = abs(c.size.width - targetFrame.width) + abs(c.size.height - targetFrame.height)
+                if c.frameDiff < 80 || sizeDiff < 20 {
+                    return (c.element, c.pos, c.size)
+                }
             }
             if let bestTitle = titleMatches.min(by: { $0.frameDiff < $1.frameDiff }), bestTitle.frameDiff < 40 {
                 return (bestTitle.element, bestTitle.pos, bestTitle.size)

@@ -330,6 +330,7 @@ var areaSelectorLocalScreenMonitor: Any?
 private var pickerWindowCloseObserver: NSObjectProtocol?
 /// Stops pre-record mic preview when a picker window is minimized into the Dock.
 private var pickerWindowMiniaturizeObserver: NSObjectProtocol?
+private var pickerWindowDeminiaturizeObserver: NSObjectProtocol?
 
 struct CountdownView: View {
     @State var countdownValue: Int = 00
@@ -600,14 +601,24 @@ extension AppDelegate {
             // (opening this picker already ended its session)
             if let old = pickerWindowCloseObserver { NotificationCenter.default.removeObserver(old) }
             if let oldMin = pickerWindowMiniaturizeObserver { NotificationCenter.default.removeObserver(oldMin) }
+            if let oldDemin = pickerWindowDeminiaturizeObserver { NotificationCenter.default.removeObserver(oldDemin) }
+            MicPreviewMonitor.shared.setMiniaturizedPaused(false)
             pickerWindowMiniaturizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willMiniaturizeNotification, object: window, queue: .main) { _ in
-                MicPreviewMonitor.shared.stopAll()
+                MicPreviewMonitor.shared.setMiniaturizedPaused(true)
+            }
+            pickerWindowDeminiaturizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: window, queue: .main) { _ in
+                MicPreviewMonitor.shared.setMiniaturizedPaused(false)
             }
             pickerWindowCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 Analytics.pickerClosed(picker, selectionID: selectionID)
+                MicPreviewMonitor.shared.setMiniaturizedPaused(false)
                 if let minObs = pickerWindowMiniaturizeObserver {
                     NotificationCenter.default.removeObserver(minObs)
                     pickerWindowMiniaturizeObserver = nil
+                }
+                if let deminObs = pickerWindowDeminiaturizeObserver {
+                    NotificationCenter.default.removeObserver(deminObs)
+                    pickerWindowDeminiaturizeObserver = nil
                 }
                 // Release the NSHostingView on close so SwiftUI reliably fires .onDisappear
                 // and tears down thumbnail capture streams even with isReleasedWhenClosed = false.

@@ -426,11 +426,12 @@ private struct LiveMicControlView: View {
     var body: some View {
         if isActive {
             TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { _ in
+                let level = AudioLevelMonitor.shared.readLiveLevel()
                 LiveMicControlBody(
                     isMuted: false,
                     showBars: showBars,
-                    litBars: quantizedBars(AudioLevelMonitor.shared.readLiveLevel()),
-                    isHot: AudioLevelMonitor.shared.readLiveLevel() > 0.85
+                    litBars: quantizedBars(level),
+                    isHot: level > 0.85
                 )
             }
         } else {

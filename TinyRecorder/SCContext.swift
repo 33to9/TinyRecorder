@@ -8,6 +8,7 @@
 import AVFAudio
 import AVFoundation
 import CoreMediaIO
+import Darwin
 import Foundation
 import ScreenCaptureKit
 import UserNotifications
@@ -46,6 +47,9 @@ class SCContext {
     static var presenterType = "OFF"
     /// 串行队列：SCStream 回调与麦克风写入都在这里执行，避免与停止流程/彼此之间产生竞争
     static let streamQueue = DispatchQueue(label: "com.33to9.TinyRecorder.stream")
+    /// Serializes webcam overlay `AVCaptureSession` start/stop so quick stops never leave the
+    /// hardware camera running while an async `startRunning()` is still initializing.
+    static let cameraQueue = DispatchQueue(label: "com.33to9.TinyRecorder.camera")
     // 以下录制状态只在 streamQueue 上读写（主线程通过 streamQueue.sync 修改）
     static var isStopping = false
     static var sessionStarted = false
@@ -73,6 +77,7 @@ class SCContext {
     /// 录制开始时麦克风的格式；中途换设备后把新设备的音频转换成这个格式再写入
     static var micTapFormat: AVAudioFormat?
     static var micConfigObserver: NSObjectProtocol?
+    private static var micConfigGeneration = 0
     static var aecStarted = false
     /// Set by discardRecording(): the next stop throws the recording away (#64)
     static var discardRequested = false
@@ -503,7 +508,9 @@ class SCContext {
             isCameraReady = false
             presenterType = "OFF"
             firstFrame = nil
+            micTapFormat = nil
         }
+        micConfigGeneration += 1
         discardRequested = false
         filePath = nil
         filePath1 = nil
@@ -605,6 +612,7 @@ class SCContext {
     static func stopMicCapture() {
         AudioLevelMonitor.shared.resetLive()
         let tearDown = {
+            micConfigGeneration += 1
             AudioRecorder.shared.stop()
             if let o = micConfigObserver { NotificationCenter.default.removeObserver(o); micConfigObserver = nil }
             micTapFormat = nil
@@ -685,13 +693,34 @@ class SCContext {
         }
         if micConfigObserver == nil {
             micConfigObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { _ in
-                guard micTapInstalled, streamType != nil, streamQueue.sync(execute: { !isStopping }) else { return }
-                audioEngine.inputNode.removeTap(onBus: 0)
-                micTapInstalled = false
+                guard streamType != nil, recMic, streamQueue.sync(execute: { !isStopping }) else { return }
+                micConfigGeneration += 1
+                let gen = micConfigGeneration
+                if micTapInstalled {
+                    audioEngine.inputNode.removeTap(onBus: 0)
+                    micTapInstalled = false
+                }
                 audioEngine.reset()
-                do {
-                    try startMicTap()
-                } catch {
+                AudioLevelMonitor.shared.resetLive()
+                attemptMicTapRecovery(generation: gen, attempt: 1)
+            }
+        }
+    }
+
+    /// Gives CoreAudio a brief moment to settle the new default input device after plugging or
+    /// unplugging Bluetooth/USB audio devices mid-recording, retrying once more before giving up.
+    private static func attemptMicTapRecovery(generation: Int, attempt: Int) {
+        let delay: TimeInterval = (attempt == 1) ? 0.25 : 0.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard micConfigGeneration == generation else { return }
+            let stillRecording = streamType != nil && recMic && streamQueue.sync(execute: { !isStopping })
+            guard stillRecording else { return }
+            do {
+                try startMicTap()
+            } catch {
+                if attempt < 2 {
+                    attemptMicTapRecovery(generation: generation, attempt: attempt + 1)
+                } else {
                     AudioLevelMonitor.shared.resetLive()
                     showNotification(title: "Microphone Unavailable".local,
                                      body: "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio.".local,
@@ -699,6 +728,84 @@ class SCContext {
                 }
             }
         }
+    }
+
+    /// Stops any active webcam overlay session (leaving iPhone/iPad `.idevice` capture untouched).
+    static func stopWebcamOverlaySession() {
+        let closeUI = {
+            if camWindow.isVisible { camWindow.close() }
+            camWindow.contentView = nil
+            hideMousePointer = false
+            hideScreenMagnifier = false
+        }
+        if Thread.isMainThread { closeUI() } else { DispatchQueue.main.async(execute: closeUI) }
+        recordCam = ""
+        let session = captureSession
+        captureSession = nil
+        if let session {
+            cameraQueue.async {
+                if session.isRunning { session.stopRunning() }
+            }
+        }
+    }
+
+    /// Cancels an in-flight recording startup before `SCContext.stream` is assigned (for example
+    /// if the user presses Stop or double-taps `tinyrecorder://toggle` right after starting).
+    static func cancelPendingStart(reason: String = "user") {
+        let work = {
+            guard streamType != nil, streamType != .idevice, stream == nil else { return }
+            let recordingID = Analytics.recordingID ?? Analytics.pendingRequestID
+            let failedType = streamType
+            let path = filePath
+            let path1 = filePath1
+            streamQueue.sync {
+                isStopping = true
+                activeStream = nil
+                saveFrame = false
+                isPresenterON = false
+                isCameraReady = false
+                presenterType = "OFF"
+            }
+            recOutputBase = nil
+            recQuiet = false
+            recCopyToClipboard = false
+            discardRequested = false
+            autoStop = 0
+            MicPreviewMonitor.shared.setRecordingSuspended(false)
+            Analytics.recordingCancelled(step: "starting", reason: reason, id: recordingID)
+            savingFinished(recordingID: recordingID, file: nil, error: nil)
+            Analytics.recordingID = nil
+            HiddenAppsWatcher.stop()
+            if let writer = vW, writer.status == .writing { writer.cancelWriting() }
+            vW = nil
+            vwInput = nil
+            awInput = nil
+            micInput = nil
+            audioFile = nil
+            audioFile2 = nil
+            filePath = nil
+            filePath1 = nil
+            filePath2 = nil
+            if failedType == .systemaudio {
+                for p in [path, path1].compactMap({ $0 }) where !p.isEmpty && fd.fileExists(atPath: p) {
+                    try? fd.removeItem(atPath: p)
+                }
+            }
+            DiskSpace.stopMonitoring()
+            SleepPreventer.shared.allowSleep()
+            stopMicCapture()
+            stopWebcamOverlaySession()
+            if let w = NSApp.windows.first(where: { $0.title == "Area Overlayer".local }) { w.close() }
+            PopoverState.shared.isPaused = false
+            PopoverState.shared.isMicMuted = false
+            window = nil
+            screen = nil
+            startTime = nil
+            firstFrame = nil
+            streamType = nil
+            updateStatusBar()
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
     /// 安全地结束写入器，completion 在后台线程回调，参数表示文件是否成功写完
@@ -933,12 +1040,10 @@ class SCContext {
         MicPreviewMonitor.shared.setRecordingSuspended(false)
         let closeOverlays = {
             closeRecordingController()
-            if camWindow.isVisible { camWindow.close() }
-            camWindow.contentView = nil
+            stopWebcamOverlaySession()
             if deviceWindow.isVisible { deviceWindow.close() }
             deviceWindow.contentView = nil
             if let preview = previewSession, preview.isRunning { preview.stopRunning() }
-            if let capture = captureSession, capture.isRunning { capture.stopRunning() }
         }
         if Thread.isMainThread { closeOverlays() } else { DispatchQueue.main.async(execute: closeOverlays) }
         updateStatusBar()
@@ -1582,7 +1687,7 @@ class SCContext {
                     try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: audioTrack, at: .zero)
                     compositionAudioTracks.append(compositionAudioTrack)
                 } catch {
-                    completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert audio track: \(error.localizedDescription)"])))
+                    completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
                     return
                 }
             }
@@ -1601,7 +1706,7 @@ class SCContext {
         
         if fd.fileExists(atPath: audioOutputURL.path) { try? fd.removeItem(at: audioOutputURL) }
         guard let audioExportSession = AVAssetExportSession(asset: audioOnlyComposition, presetName: AVAssetExportPresetHighestQuality) else {
-            completion(.failure(NSError(domain: "AudioExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create audio export session."])))
+            completion(.failure(NSError(domain: "AudioExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create audio export session.".local])))
             return
         }
         audioExportSession.outputURL = audioOutputURL
@@ -1617,7 +1722,7 @@ class SCContext {
                 guard let videoTrack = asset.tracks(withMediaType: .video).first,
                       let compositionVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track."])))
+                    completion(.failure(NSError(domain: "VideoTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to get video track.".local])))
                     return
                 }
                 
@@ -1626,14 +1731,14 @@ class SCContext {
                     try compositionVideoTrack.insertTimeRange(CMTimeRange(start: .zero, duration: videoDur), of: videoTrack, at: .zero)
                 } catch {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "VideoTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert video track: \(error.localizedDescription)"])))
+                    completion(.failure(NSError(domain: "VideoTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert video track: %@".local, error.localizedDescription)])))
                     return
                 }
                 
                 let mixedAudioTracks = audioAsset.tracks(withMediaType: .audio)
                 guard !mixedAudioTracks.isEmpty else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "AudioTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Not enough audio tracks found."])))
+                    completion(.failure(NSError(domain: "AudioTrackError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Not enough audio tracks found.".local])))
                     return
                 }
                 
@@ -1645,7 +1750,7 @@ class SCContext {
                             try compositionAudioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: audioDur), of: audioTrack, at: .zero)
                         } catch {
                             try? fd.removeItem(atPath: audioOutputURL.path)
-                            completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to insert audio track: \(error.localizedDescription)"])))
+                            completion(.failure(NSError(domain: "AudioTrackInsertionError", code: -1, userInfo: [NSLocalizedDescriptionKey: String(format: "Failed to insert audio track: %@".local, error.localizedDescription)])))
                             return
                         }
                     }
@@ -1654,7 +1759,7 @@ class SCContext {
                 if fd.fileExists(atPath: outputURL.path) { try? fd.removeItem(at: outputURL) }
                 guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
                     try? fd.removeItem(atPath: audioOutputURL.path)
-                    completion(.failure(NSError(domain: "ExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session."])))
+                    completion(.failure(NSError(domain: "ExportSessionError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session.".local])))
                     return
                 }
                 
@@ -1670,24 +1775,24 @@ class SCContext {
                         completion(.success(outputURL))
                     case .failed:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason."])))
+                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
                     case .cancelled:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled."])))
+                        completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
                     default:
                         try? fd.removeItem(atPath: audioOutputURL.path)
-                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status."])))
+                        completion(.failure(exportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
                     }
                 }
             case .failed:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason."])))
+                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export failed for an unknown reason.".local])))
             case .cancelled:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled."])))
+                completion(.failure(NSError(domain: "ExportCancelled", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export was cancelled.".local])))
             default:
                 try? fd.removeItem(atPath: audioOutputURL.path)
-                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status."])))
+                completion(.failure(audioExportSession.error ?? NSError(domain: "ExportError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Export finished with unexpected status.".local])))
             }
         }
     }
@@ -1806,26 +1911,49 @@ enum PostRecordAction {
                 task.environment = env
             }
 
+            // Read stderr non-blockingly via DispatchSource + POSIX read so closing the FD only
+            // happens inside setCancelHandler (never racing with availableData / EBADF exceptions).
             let errLock = NSLock()
             var capturedErr = Data()
-            errHandle.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
-                    return
+            let readQueue = DispatchQueue(label: "com.33to9.TinyRecorder.postRecord.stderr", qos: .utility)
+            let readFD = errHandle.fileDescriptor
+            let flags = fcntl(readFD, F_GETFL)
+            if flags >= 0 { _ = fcntl(readFD, F_SETFL, flags | O_NONBLOCK) }
+            let eofGroup = DispatchGroup()
+            eofGroup.enter()
+            let readSource = DispatchSource.makeReadSource(fileDescriptor: readFD, queue: readQueue)
+            readSource.setEventHandler {
+                var buf = [UInt8](repeating: 0, count: 1024)
+                while true {
+                    let n = Darwin.read(readFD, &buf, buf.count)
+                    if n > 0 {
+                        errLock.lock()
+                        if capturedErr.count < 4096 {
+                            capturedErr.append(contentsOf: buf[0..<min(n, 4096 - capturedErr.count)])
+                        }
+                        errLock.unlock()
+                    } else if n == 0 {
+                        readSource.cancel()
+                        break
+                    } else {
+                        if errno == EINTR { continue }
+                        if errno != EAGAIN { readSource.cancel() }
+                        break
+                    }
                 }
-                errLock.lock()
-                if capturedErr.count < 4096 {
-                    capturedErr.append(chunk.prefix(4096 - capturedErr.count))
-                }
-                errLock.unlock()
             }
+            readSource.setCancelHandler {
+                try? errHandle.close()
+                eofGroup.leave()
+            }
+            readSource.resume()
 
             do {
                 try task.run()
             } catch {
-                errHandle.readabilityHandler = nil
-                try? errHandle.close()
+                try? errPipe.fileHandleForWriting.close()
+                readSource.cancel()
+                _ = eofGroup.wait(timeout: .now() + 0.5)
                 SCContext.showNotification(
                     title: "Post-Recording Action Failed".local,
                     body: error.localizedDescription,
@@ -1834,12 +1962,15 @@ enum PostRecordAction {
                 return
             }
 
-            // Close the parent's write end so reading ends promptly when the direct child exits;
-            // waitUntilExit() avoids blocking forever on detached grandchild processes.
+            // Close the parent's write end so EOF arrives promptly when the direct child exits;
+            // wait briefly after waitUntilExit() so buffered stderr from fast-exiting failures is
+            // drained without hanging forever on detached grandchild processes.
             try? errPipe.fileHandleForWriting.close()
             task.waitUntilExit()
-            errHandle.readabilityHandler = nil
-            try? errHandle.close()
+            if eofGroup.wait(timeout: .now() + 0.25) == .timedOut {
+                readSource.cancel()
+                _ = eofGroup.wait(timeout: .now() + 0.25)
+            }
             errLock.lock()
             let errData = capturedErr
             errLock.unlock()

@@ -12,13 +12,14 @@ import UserNotifications
 extension AppDelegate {
     func recordingCamera(with device: AVCaptureDevice) {
         // 切换摄像头前仅停掉旧的摄像头会话，不影响已打开的 iDevice 预览会话
-        if let old = SCContext.captureSession, old.isRunning { old.stopRunning() }
+        let old = SCContext.captureSession
         let session = AVCaptureSession()
         SCContext.captureSession = session
         
         guard let input = try? AVCaptureDeviceInput(device: device),
               session.canAddInput(input) else {
             print("Failed to set up camera")
+            SCContext.captureSession = old
             SCContext.requestCameraPermission()
             return
         }
@@ -31,23 +32,15 @@ extension AppDelegate {
             session.addOutput(videoOutput)
         }
         
-        DispatchQueue.global(qos: .userInitiated).async {
+        SCContext.cameraQueue.async {
+            if let old, old.isRunning { old.stopRunning() }
             if SCContext.captureSession === session { session.startRunning() }
         }
         DispatchQueue.main.async { self.startCameraOverlayer() }
     }
     
     func closeCamera() {
-        let tearDownUI = {
-            if camWindow.isVisible { camWindow.close() }
-            camWindow.contentView = nil
-            hideMousePointer = false
-            hideScreenMagnifier = false
-        }
-        if Thread.isMainThread { tearDownUI() } else { DispatchQueue.main.async(execute: tearDownUI) }
-        if let session = SCContext.captureSession, session.isRunning {
-            DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
-        }
+        SCContext.stopWebcamOverlaySession()
     }
     
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
