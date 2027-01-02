@@ -270,6 +270,8 @@ CI builds via GitHub Actions (`.github/workflows/build.yml`) — push a `v*` tag
 
 TinyRecorder is 100% free and open source — no accounts, no watermarks, no ads. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/tinyrecorder) to help cover the $99/year Apple notarization fee and ongoing macOS compatibility maintenance.
 
+For bug reports and feature requests, please open an issue on [GitHub Issues](https://github.com/33to9/TinyRecorder/issues). For privacy, security, press, or non-GitHub inquiries, email [hi@tinyrecorder.app](mailto:hi@tinyrecorder.app).
+
 ## License & attribution
 
 This project is licensed under **AGPL-3.0** (see [LICENSE](LICENSE)).

@@ -270,6 +270,8 @@ CI では GitHub Actions（`.github/workflows/build.yml`）でビルドします
 
 TinyRecorder は完全無料のオープンソースです（アカウント不要・透かしなし・広告なし）。お役に立ちましたら、[Buy Me a Coffee](https://buymeacoffee.com/tinyrecorder) からコーヒー 1 杯分のご支援をいただけると、年間 $99 の Apple 公証費用や最新 macOS 対応の継続メンテナンスの支えになります。
 
+不具合の報告や機能リクエストは [GitHub Issues](https://github.com/33to9/TinyRecorder/issues) へお寄せください。プライバシー・セキュリティ・取材・個別のご相談などは [hi@tinyrecorder.app](mailto:hi@tinyrecorder.app) までご連絡いただけます。
+
 ## ライセンスとクレジット
 
 このプロジェクトは **AGPL-3.0** のもとでライセンスされています（[LICENSE](../LICENSE) を参照）。

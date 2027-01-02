@@ -270,6 +270,8 @@ CI 透過 GitHub Actions（`.github/workflows/build.yml`）建置：推送 `v*` 
 
 TinyRecorder 100% 免費開源，無帳號、無浮水印、無廣告。如果它對你有幫助，歡迎透過 [Buy Me a Coffee](https://buymeacoffee.com/tinyrecorder) 請作者喝杯咖啡，協助分攤每年 $99 的 Apple 公證費與新版 macOS 相容維護成本。
 
+錯誤回報與功能建議請優先前往 [GitHub Issues](https://github.com/33to9/TinyRecorder/issues)；若沒有 GitHub 帳號，或涉及隱私、安全與合作聯繫，請寄信至 [hi@tinyrecorder.app](mailto:hi@tinyrecorder.app)。
+
 ## 授權與致謝
 
 本專案採用 **AGPL-3.0** 授權（詳見 [LICENSE](../LICENSE)）。

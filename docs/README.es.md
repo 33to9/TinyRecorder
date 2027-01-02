@@ -270,6 +270,8 @@ La integración continua compila con GitHub Actions (`.github/workflows/build.ym
 
 TinyRecorder es 100 % gratuito y de código abierto: sin cuentas, sin marcas de agua y sin anuncios. Si te resulta útil, puedes [invitarme a un café](https://buymeacoffee.com/tinyrecorder) para ayudar a cubrir la tarifa anual de notarización de Apple ($99/año) y el mantenimiento para nuevas versiones de macOS.
 
+Para informar de errores o proponer funciones, abre una incidencia en [GitHub Issues](https://github.com/33to9/TinyRecorder/issues). Para consultas de privacidad, seguridad, prensa o si no tienes cuenta de GitHub, escribe a [hi@tinyrecorder.app](mailto:hi@tinyrecorder.app).
+
 ## Licencia y créditos
 
 Este proyecto se distribuye bajo la licencia **AGPL-3.0** (consulta [LICENSE](../LICENSE)).
