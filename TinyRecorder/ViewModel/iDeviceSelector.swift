@@ -90,7 +90,7 @@ struct iDevicePopoverView: View {
                                 Circle().frame(width: 26)
                                     .foregroundStyle(.primary)
                                     .opacity(0.2)
-                                Image(systemName:"apple.logo")
+                                Image(systemName: { if #available(macOS 13.0, *) { return "apple.logo" } else { return "iphone" } }())
                                     .foregroundStyle(.primary)
                                     .font(.system(size: 12))
                                     .offset(x: -0.5, y:  -0.5)

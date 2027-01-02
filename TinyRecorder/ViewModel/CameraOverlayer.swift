@@ -293,7 +293,7 @@ struct CameraPopoverView: View {
                                 Circle().frame(width: 26)
                                     .foregroundStyle(SCContext.recordDevice == device.localizedName ? .blue : .primary)
                                     .opacity(SCContext.recordDevice == device.localizedName ? 1.0 : 0.2)
-                                Image(systemName:"apple.logo")
+                                Image(systemName: { if #available(macOS 13.0, *) { return "apple.logo" } else { return "iphone" } }())
                                     .foregroundStyle(SCContext.recordDevice == device.localizedName ? .white : .primary)
                                     .font(.system(size: 12))
                             }.padding(.leading, 9)

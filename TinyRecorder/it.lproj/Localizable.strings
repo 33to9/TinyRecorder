@@ -273,7 +273,6 @@
 "Reason: %@\nWhat was recorded until then has been saved." = "Motivo: %@\nQuanto registrato fino a quel momento è stato salvato.";
 "This Mac has no hardware H.265 encoder, which HDR recording needs." = "Questo Mac non ha un codificatore H.265 hardware, necessario per registrare in HDR.";
 "Recording Discarded" = "Registrazione scartata";
-"The recording was moved to the Trash." = "La registrazione è stata spostata nel Cestino.";
 "Copy the recording to the clipboard" = "Copia la registrazione negli appunti";
 "Show on-screen controller when the menu bar icon is hidden" = "Mostra il controller su schermo se l'icona nella barra dei menu è nascosta";
 "When the menu bar icon can't be seen (e.g. behind the notch or hidden by a menu bar manager), a small controller with the timer appears at the top of the screen. Turn this off to never show it; use the hotkeys to stop or pause." = "Quando l'icona nella barra dei menu non è visibile (ad es. dietro il notch o nascosta da un gestore della barra dei menu), in alto sullo schermo appare un piccolo controller con il timer. Disattiva questa opzione per non mostrarlo mai; usa le scorciatoie per interrompere o mettere in pausa.";
@@ -448,7 +447,7 @@
 "Add Application" = "Aggiungi applicazione";
 "Auto Stop Timer" = "Timer di arresto automatico";
 "Flip Camera" = "Capovolgi fotocamera";
-"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "Il formato è bloccato su H.265 / MOV mentre \"Registra con canale alfa\" è attivo.";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "Il formato è bloccato su H.265 / MOV mentre \"Registrazione con canale Alpha\" è attivo.";
 "More Info" = "Maggiori informazioni";
 "Record Microphone" = "Registra microfono";
 "Remove" = "Rimuovi";

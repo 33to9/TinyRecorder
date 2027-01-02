@@ -253,7 +253,6 @@
 "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio." = "録画中にマイクが変更され、再開できませんでした。この録画の残りの部分にはマイクの音声が含まれません。";
 "The new language will take effect after TinyRecorder restarts." = "新しい言語は TinyRecorder の再起動後に適用されます。";
 "The output path is a file instead of a folder!" = "出力先がフォルダではなくファイルです！";
-"The recording was moved to the Trash." = "録画をゴミ箱に入れました。";
 "There needs to be at least one display connected!" = "少なくとも 1 台のディスプレイを接続する必要があります！";
 "These apps will be excluded when recording \"Screen\" or \"Screen Area\"." = "「画面」または「画面の範囲」を録画するとき、これらのアプリは除外されます。";
 "This Mac has no hardware H.265 encoder, which HDR recording needs." = "この Mac には、HDR 録画に必要な H.265 ハードウェアエンコーダがありません。";
@@ -430,7 +429,7 @@
 "Add Application" = "アプリケーションを追加";
 "Auto Stop Timer" = "自動停止タイマー";
 "Flip Camera" = "カメラを左右反転";
-"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "「アルファチャンネル付きで収録」が有効な間、形式は H.265 / MOV に固定されます。";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "「アルファチャンネル付きで録画」が有効な間、形式は H.265 / MOV に固定されます。";
 "More Info" = "詳細情報";
 "Record Microphone" = "マイクを収録";
 "Remove" = "削除";

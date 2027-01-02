@@ -253,7 +253,6 @@
 "The microphone changed during recording and could not be resumed. The rest of this recording has no microphone audio." = "Das Mikrofon hat sich während der Aufnahme geändert und konnte nicht fortgesetzt werden. Der Rest dieser Aufnahme enthält kein Mikrofonaudio.";
 "The new language will take effect after TinyRecorder restarts." = "Die neue Sprache wird nach dem Neustart von TinyRecorder wirksam.";
 "The output path is a file instead of a folder!" = "Der Ausgabepfad ist eine Datei und kein Ordner!";
-"The recording was moved to the Trash." = "Die Aufnahme wurde in den Papierkorb gelegt.";
 "There needs to be at least one display connected!" = "Es muss mindestens ein Bildschirm angeschlossen sein!";
 "These apps will be excluded when recording \"Screen\" or \"Screen Area\"." = "Diese Apps werden bei der Aufnahme von „Bildschirm“ oder „Bildschirmbereich“ ausgeschlossen.";
 "This Mac has no hardware H.265 encoder, which HDR recording needs." = "Dieser Mac hat keinen H.265-Hardware-Encoder, der für HDR-Aufnahmen erforderlich ist.";

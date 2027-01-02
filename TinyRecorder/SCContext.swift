@@ -1086,7 +1086,7 @@ class SCContext {
         }
     }
 
-    /// Stops the recording and moves what was recorded to the Trash instead of saving it (#64)
+    /// Stops the recording and deletes what was recorded instead of saving it (#64)
     static func discardRecording() {
         guard streamType != nil, streamType != .idevice else { return }
         stopRecording(reason: "discard", discard: true)

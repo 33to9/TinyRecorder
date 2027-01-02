@@ -139,7 +139,7 @@
             <cocoa class="resumeRecordingCommand"/>
         </command>
 
-        <command name="discard recording" code="QKrdDIsc" description="Stop the current recording and move it to the Trash">
+        <command name="discard recording" code="QKrdDIsc" description="Stop and discard the current recording (permanently deleted)">
             <cocoa class="discardRecordingCommand"/>
         </command>
 
@@ -148,7 +148,7 @@
             <parameter name="showing" code="KInd" type="text" description="displays, windows or apps (displays if omitted)" optional="yes">
                 <cocoa key="kind"/>
             </parameter>
-            <parameter name="in application" code="APli" type="text" description="Only the windows of this app" optional="yes">
+            <parameter name="in application" code="APli" type="text" description="Only targets belonging to this app (windows or apps)" optional="yes">
                 <cocoa key="app"/>
             </parameter>
             <parameter name="json" code="JSon" type="boolean" description="Return JSON instead of tab-separated lines with a header" optional="yes">

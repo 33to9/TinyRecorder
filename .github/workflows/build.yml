@@ -234,6 +234,15 @@ jobs:
           # Zip
           ditto -c -k --keepParent "$APP_PATH" "TinyRecorder_v${VERSION}_macOS.zip"
 
+          # Archive dSYM for crash symbolication (stored only in GitHub Actions artifacts, not in Releases/DMG).
+          DSYM_PATH="$(dirname "$APP_PATH")/TinyRecorder.app.dSYM"
+          if [ -d "$DSYM_PATH" ]; then
+            ditto -c -k --keepParent "$DSYM_PATH" "TinyRecorder_v${VERSION}_dSYM.zip"
+            echo "✓ Archived dSYM: $(ls -lh "TinyRecorder_v${VERSION}_dSYM.zip" | awk '{print $5}')"
+          else
+            echo "⚠️ TinyRecorder.app.dSYM not found next to $APP_PATH"
+          fi
+
           # DMG (appdmg builds styled layout as UDRW, then hdiutil compresses losslessly as ULMO/LZMA;
           # ULMO is natively supported on macOS 10.15+ and our minimum deployment target is macOS 12.3).
           STAGE=$(mktemp -d)
@@ -286,6 +295,14 @@ jobs:
             TinyRecorder_v${{ env.VERSION }}.dmg
             TinyRecorder_v${{ env.VERSION }}_macOS.zip
           retention-days: 30
+
+      - name: Upload dSYM artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: TinyRecorder-${{ env.VERSION }}-dSYM
+          path: TinyRecorder_v${{ env.VERSION }}_dSYM.zip
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

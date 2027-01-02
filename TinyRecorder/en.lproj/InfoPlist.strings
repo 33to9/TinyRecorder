@@ -4,4 +4,4 @@
 */
 "NSMicrophoneUsageDescription" = "TinyRecorder needs this permission to record your voice.";
 "NSCameraUsageDescription" = "TinyRecorder needs this permission to record your camera and mobile device.";
-"NSHumanReadableCopyright" = "Copyright © 2024 lihaoyun6 (QuickRecorder). Modified © 2026 33to9 (TinyRecorder). AGPL-3.0.";
+"NSHumanReadableCopyright" = "Copyright © 2024 lihaoyun6 (QuickRecorder). Modified © 2026–2027 33to9 (TinyRecorder). AGPL-3.0.";

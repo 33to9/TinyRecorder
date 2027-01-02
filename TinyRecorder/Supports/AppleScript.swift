@@ -538,6 +538,9 @@ class setPreferences: NSScriptCommand {
             return scriptFail("Invalid frame rate! Allowed values: 240, 144, 120, 90, 60, 30, 24, 15, 10")
         }
         let alphaEnabled = UserDefaults.standard.bool(forKey: "withAlpha")
+        let currentHDR = UserDefaults.standard.bool(forKey: "recordHDR")
+        let hdr = args["hdr"] as? Bool
+        let effectiveHDR = hdr ?? currentHDR
         let format = (args["format"] as? String)?.lowercased()
         if let format, VideoFormat(rawValue: format) == nil {
             return scriptFail("Invalid file format! Allowed values: mp4, mov")
@@ -551,6 +554,9 @@ class setPreferences: NSScriptCommand {
         }
         if alphaEnabled && codec == Encoder.h264.rawValue {
             return scriptFail("Cannot use H.264 while Recording with Alpha Channel is enabled (H.265 is required).")
+        }
+        if effectiveHDR && codec == Encoder.h264.rawValue {
+            return scriptFail("Cannot use H.264 while HDR recording is enabled (H.265 is required).")
         }
         let countdown = args["countdown"] as? Int
         if let countdown, !(0...99).contains(countdown) {
@@ -583,7 +589,6 @@ class setPreferences: NSScriptCommand {
             }
             validatedFolder = normalized
         }
-        let hdr = args["hdr"] as? Bool
         if let hdr, hdr {
             if alphaEnabled {
                 return scriptFail("Cannot enable HDR while Recording with Alpha Channel is enabled.")
@@ -618,6 +623,9 @@ class setPreferences: NSScriptCommand {
         if let hdr {
             if #available(macOS 15.0, *) {
                 UserDefaults.standard.set(hdr, forKey: "recordHDR")
+                if hdr {
+                    UserDefaults.standard.set(Encoder.h265.rawValue, forKey: "encoder")
+                }
             } else if !hdr {
                 UserDefaults.standard.set(false, forKey: "recordHDR")
             }
@@ -854,8 +862,10 @@ class diagnoseCommand: NSScriptCommand {
             check("ok", "state", countdownPanel.isVisible ? "countdown" : "idle")
         }
 
-        setting("format", ud.string(forKey: "videoFormat") ?? "mp4")
-        setting("codec", ud.string(forKey: "encoder") ?? "h264")
+        let withAlpha = ud.bool(forKey: "withAlpha")
+        let hdrOn = ud.bool(forKey: "recordHDR")
+        setting("format", withAlpha ? VideoFormat.mov.rawValue : (ud.string(forKey: "videoFormat") ?? "mp4"))
+        setting("codec", (withAlpha || hdrOn) ? Encoder.h265.rawValue : (ud.string(forKey: "encoder") ?? "h264"))
         setting("fps", "\(ud.integer(forKey: "frameRate"))")
         let q = ud.double(forKey: "videoQuality")
         setting("quality", q < 0.5 ? "1" : (q < 0.9 ? "2" : "3"))

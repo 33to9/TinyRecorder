@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Localization key audit for TinyRecorder.
 
-Usage: python3 -I l10n_scan.py <repo> [--json out.json]
+Usage: python3 -I .github/scripts/check_l10n_keys.py <repo> [--json out.json]
 
 A = keys used by Swift code (".local", "(...).local", LocalizedStringKey call sites,
     createAlert(title:/message:/button1:/button2:) and other labelled args that are
     localized by their callee)
-B = union of keys in zh-Hans / zh-Hant / it Localizable.strings
+B = union of keys across all 7 <lang>.lproj/Localizable.strings
 C = union of keys in every <lang>.lproj/InfoPlist.strings
 Prints counts per language and every difference. Exit code 1 if any difference.
 """
@@ -283,7 +283,6 @@ def main():
         for k in miss: print("     - %r" % k); problems.append("%s InfoPlist missing %r" % (l, k))
     print("== format specifiers that differ from the key")
     spec = re.compile(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?(?:ll|l|h)?[@dDiuUxXoOfeEgGcCsSpaA%]")
-    norm = lambda x: sorted(m.group(0).replace("$", "") for m in spec.finditer(x))
     for l in LANGS:
         for k, v in loc[l].items():
             if l == "en" and v == "": continue

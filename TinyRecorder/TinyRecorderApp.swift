@@ -357,6 +357,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
             if url.pathExtension.lowercased() == "qma" {
                 openQmaPlayer(url: url)
+                closeMainWindow()
                 continue
             }
             openVideoTrimmer(url: url, random: true)
@@ -1538,10 +1539,16 @@ struct ScreenPermissionGuide: View {
         self.embedded = embedded
     }
 
+    private var permissionHeroSymbol: String {
+        if granted { return "checkmark.circle.fill" }
+        if #available(macOS 14.0, *) { return "video.badge.waveform" }
+        return "video.fill"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Image(systemName: granted ? "checkmark.circle.fill" : "video.badge.waveform")
+                Image(systemName: permissionHeroSymbol)
                     .font(.system(size: embedded ? 36 : 44))
                     .foregroundStyle(granted ? Color.green : Color.accentColor)
                 Text((granted ? "All Set!" : "Screen Recording Permission").local)
@@ -1894,10 +1901,15 @@ struct OnboardingFormatStep: View {
     private let hevcHardware = hevcHardwareEncoderAvailable
     private var recommended: Encoder { hevcHardware ? .h265 : .h264 }
 
+    private var formatHeroSymbol: String {
+        if #available(macOS 13.0, *) { return "film.stack" }
+        return "film"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Image(systemName: "film.stack")
+                Image(systemName: formatHeroSymbol)
                     .font(.system(size: 36))
                     .foregroundStyle(Color.accentColor)
                 Text("Recording Format".local).font(.title2.bold())

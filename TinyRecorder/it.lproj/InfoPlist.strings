@@ -7,4 +7,4 @@
 */
 "NSMicrophoneUsageDescription" = "TinyRecorder necessita di questo permesso per registrare l’audio dal microfono.";
 "NSCameraUsageDescription" = "TinyRecorder necessita di questo permesso per registrare video dalla fotocamera o dal dispositivo mobile.";
-"NSHumanReadableCopyright" = "Copyright © 2024 lihaoyun6 (QuickRecorder). Modifiche © 2026 33to9 (TinyRecorder). AGPL-3.0.";
+"NSHumanReadableCopyright" = "Copyright © 2024 lihaoyun6 (QuickRecorder). Modifiche © 2026–2027 33to9 (TinyRecorder). AGPL-3.0.";

@@ -7,6 +7,7 @@
 set -uo pipefail
 OUT="$1"; shift
 APP=/Applications/TinyRecorder.app
+BUNDLE_ID="${BUNDLE_ID:-com.33to9.TinyRecorder}"
 WINDOWS=/tmp/windows   # compiled from windows.swift
 
 log()  { printf '\n==> %s\n' "$*"; }

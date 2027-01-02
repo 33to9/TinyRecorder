@@ -190,11 +190,11 @@ struct GeneralView: View {
                     SDivider()
                 }
                 SToggle("Show TinyRecorder on Dock", isOn: $showOnDock)
-                    .disabled(!showMenubar && !hasMainPanelShortcut)
+                    .disabled(showOnDock && !showMenubar && !hasMainPanelShortcut)
                     .onChange(of: showOnDock) { _ in AppDelegate.shared.resizeMainPanelIfVisible() }
                 SDivider()
                 SToggle("Show TinyRecorder on Menu Bar", isOn: $showMenubar)
-                    .disabled(!showOnDock && !hasMainPanelShortcut)
+                    .disabled(showMenubar && !showOnDock && !hasMainPanelShortcut)
                     .onChange(of: showMenubar) { _ in AppDelegate.shared.resizeMainPanelIfVisible() }
                 if (!showOnDock || !showMenubar) && !hasMainPanelShortcut {
                     Text("Set an Open Main Panel shortcut to hide both icons.")

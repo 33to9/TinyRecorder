@@ -79,7 +79,7 @@ struct WindowStartBar: View {
                     }
                 }).buttonStyle(.plain)
                 Spacer()
-                OptionsView(isSystemWideAudio: true)
+                OptionsView(isSystemWideAudio: WindowHighlighter.shared.Mode == 2)
                 Spacer()
                 Button(action: {
                     isPopoverShowing = true

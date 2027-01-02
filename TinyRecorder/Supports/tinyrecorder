@@ -16,7 +16,8 @@ tinyrecorder: control TinyRecorder from the command line
 
 Usage:
   tinyrecorder doctor                          Check that everything needed is in place (permissions, folder)
-  tinyrecorder list displays|windows|apps      List what can be recorded (window IDs, display numbers)
+  tinyrecorder list displays|windows|apps [--app APP]
+                                               List what can be recorded (window IDs, display numbers)
   tinyrecorder record screen [NUMBER]          Record a display (1 = main). No number: open the picker
   tinyrecorder record window TITLE [--app APP] Record the window with this exact title
   tinyrecorder record window --id ID           Record the window with this ID (from list windows)
@@ -30,7 +31,7 @@ Usage:
   tinyrecorder discard                         Stop and discard the current recording
   tinyrecorder status                          Print the state, kind and seconds recorded
   tinyrecorder screenshot [TARGET] [--output PATH]
-                                               Save a PNG and print its path. TARGET: screen [NUMBER],
+                                               Save a PNG (or JPEG if PATH ends in .jpg/.jpeg) and print its path. TARGET: screen [NUMBER],
                                                window TITLE [--app APP], window --id ID, or
                                                area X,Y,W,H [--display N]. Default: display 1.
                                                Needs macOS 14 or later
@@ -849,7 +850,7 @@ Use \`tinyrecorder\` to record the Mac screen, capture screenshots, and extract 
    \`tinyrecorder screenshot window --id 1234 --output /tmp/shot.png --json\`
 
 ## Notes
-- Add \`--json\` to any command for structured JSON output.
+- Add \`--json\` to any command (except \`completion\` and \`help\`) for structured JSON output.
 - Put \`--\` before window/app titles that start with \`-\`.
 - Use \`tinyrecorder status --json\`, \`tinyrecorder pause\`, \`tinyrecorder resume\`, \`tinyrecorder discard\`, and \`tinyrecorder config --show --json\` to inspect or control sessions.
 - Exit codes: 0 = success, 1 = runtime/app error, 2 = invalid arguments.
@@ -879,7 +880,7 @@ _tinyrecorder() {
     'stop:Stop recording and print saved file path'
     'pause:Pause the active recording'
     'resume:Resume the paused recording'
-    'discard:Stop and move the recording to Trash'
+    'discard:Stop and permanently discard the current recording'
     'status:Print recording state, kind, and elapsed seconds'
     'screenshot:Capture a screenshot (macOS 14+)'
     'frames:Extract PNG frames or a contact sheet from a recording'

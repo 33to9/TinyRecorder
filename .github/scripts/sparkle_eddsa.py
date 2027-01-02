@@ -196,8 +196,9 @@ def main():
         sig = base64.b64decode(sys.argv[3])
         with open(sys.argv[4], "rb") as f:
             msg = f.read()
-        print("PASS" if verify(pub, msg, sig) else "FAIL")
-        sys.exit(0 if verify(pub, msg, sig) else 1)
+        ok = verify(pub, msg, sig)
+        print("PASS" if ok else "FAIL")
+        sys.exit(0 if ok else 1)
     elif cmd == "selftest":
         selftest()
     else:

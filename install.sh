@@ -127,7 +127,7 @@ main() {
     local os_ver os_major os_minor
     os_ver=$(sw_vers -productVersion)
     os_major=$(printf '%s' "$os_ver" | cut -d. -f1)
-    os_minor=$(printf '%s' "$os_ver" | cut -d. -f2)
+    os_minor=$(printf '%s' "$os_ver" | cut -s -d. -f2)
     os_minor=${os_minor:-0}
     if [ "$os_major" -lt 12 ] || { [ "$os_major" -eq 12 ] && [ "$os_minor" -lt 3 ]; }; then
         fail "TinyRecorder requires macOS 12.3 or later (found ${os_ver})."
@@ -253,7 +253,7 @@ link_cli() {
             return 0
         fi
         case "$target" in
-            */TinyRecorder.app/Contents/Resources/tinyrecorder) is_ours=1 ;;
+            */TinyRecorder.app/Contents/Resources/tinyrecorder|*/QuickRecorder.app/Contents/Resources/tinyrecorder) is_ours=1 ;;
         esac
     fi
     if [ "$is_ours" -eq 1 ] || { [ ! -e "$link" ] && [ ! -L "$link" ]; }; then

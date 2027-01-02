@@ -281,7 +281,6 @@
 "Reason: %@\nWhat was recorded until then has been saved." = "原因：%@\n在此之前錄下的內容已儲存。";
 "This Mac has no hardware H.265 encoder, which HDR recording needs." = "這台 Mac 沒有 H.265 硬體編碼器，無法錄製 HDR。";
 "Recording Discarded" = "已放棄錄製";
-"The recording was moved to the Trash." = "錄影已移到垃圾桶。";
 "Copy the recording to the clipboard" = "錄製完成後複製到剪貼簿";
 "Show on-screen controller when the menu bar icon is hidden" = "選單列圖像被遮擋時顯示螢幕控制列";
 "When the menu bar icon can't be seen (e.g. behind the notch or hidden by a menu bar manager), a small controller with the timer appears at the top of the screen. Turn this off to never show it; use the hotkeys to stop or pause." = "選單列圖像看不到時（例如被瀏海擋住，或被選單列管理工具隱藏），螢幕頂部會出現一個帶計時的小控制列。關閉後不再顯示，可用快速鍵停止或暫停。";
@@ -457,7 +456,7 @@
 "Add Application" = "加入應用程式";
 "Auto Stop Timer" = "定時停止";
 "Flip Camera" = "鏡像翻轉攝影機";
-"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "開啟「錄製 Alpha 色版」時，格式會鎖定為 H.265 / MOV。";
+"Format is locked to H.265 / MOV while \"Recording with Alpha Channel\" is enabled." = "開啟「在輸出中包含 Alpha 通道」時，格式會鎖定為 H.265 / MOV。";
 "More Info" = "更多說明";
 "Record Microphone" = "錄製麥克風";
 "Remove" = "移除";
